@@ -1,0 +1,21 @@
+{
+  "interval": 20,
+  "transitionDuration": 1,
+  "layout": "splitview",
+  "gridColumns": 4,
+  "gridRows": 3,
+  "gridChangeCount": 1,
+  "gridInterval": 2.0,
+  "imageZoom": true,
+  "imagePan": false,
+  "imageFill": false,
+  "showProgressBar": true,
+  "showPhotoDate": true,
+  "photoDateFormat": "MM/dd/yyyy",
+  "showAlbumName": false,
+  "style": "none",
+  "language": "en",
+  "primaryColor": null,
+  "secondaryColor": null,
+  "baseFontSize": null
+}

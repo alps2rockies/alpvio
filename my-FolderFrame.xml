@@ -1,0 +1,20 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>FolderFrame</Name>
+  <Repository>folderframe:latest</Repository>
+  <Network>bridge</Network>
+  <Shell>sh</Shell>
+  <Privileged>false</Privileged>
+  <Overview>Photo frame slideshow from a folder tree, based on ImmichFrame.</Overview>
+  <Category>MediaApp:Photos</Category>
+  <WebUI>http://[IP]:[PORT:8080]/</WebUI>
+  <Config Name="Web port" Target="8080" Default="8090" Mode="tcp" Type="Port" Display="always" Required="true" Mask="false">8090</Config>
+  <Config Name="Photos" Target="/photos" Default="/mnt/user/photos" Mode="ro" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/photos</Config>
+  <Config Name="Appdata" Target="/config" Default="/mnt/user/appdata/folderframe" Mode="rw" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/folderframe</Config>
+  <Config Name="Auth token" Target="AUTH_TOKEN" Default="" Description="Letters and numbers only. Open the page with ?authsecret=TOKEN. Blank disables protection." Type="Variable" Display="always" Required="false" Mask="true"></Config>
+  <Config Name="Admin password" Target="ADMIN_PASSWORD" Default="" Description="Enables the settings page at /admin. Blank keeps it off." Type="Variable" Display="always" Required="false" Mask="true"></Config>
+  <Config Name="PUID" Target="PUID" Default="99" Type="Variable" Display="advanced" Required="true" Mask="false">99</Config>
+  <Config Name="PGID" Target="PGID" Default="100" Type="Variable" Display="advanced" Required="true" Mask="false">100</Config>
+  <Config Name="Max image size" Target="MAX_SIZE" Default="2560" Type="Variable" Display="advanced" Required="false" Mask="false">2560</Config>
+  <Config Name="Rescan seconds" Target="RESCAN" Default="300" Type="Variable" Display="advanced" Required="false" Mask="false">300</Config>
+</Container>

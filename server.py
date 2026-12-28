@@ -1,0 +1,306 @@
+#!/usr/bin/env python3
+"""FolderFrame: serves the ImmichFrame slideshow UI from a folder tree (GPL-3.0)."""
+import argparse, hashlib, hmac, io, json, mimetypes, os, random, re, threading, time, uuid
+from datetime import datetime
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+from pathlib import Path
+from urllib.parse import urlsplit, parse_qs, unquote
+
+from PIL import Image, ImageOps
+
+EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
+BATCH = 25
+HERE = Path(__file__).resolve().parent
+WEB = HERE / "web" / "build"
+
+DEFAULTS = {
+    "interval": 20, "transitionDuration": 1, "layout": "splitview",
+    "gridColumns": 4, "gridRows": 3, "gridChangeCount": 1, "gridInterval": 2.0,
+    "imageZoom": True, "imagePan": False, "imageFill": False,
+    "showProgressBar": True, "showPhotoDate": True, "photoDateFormat": "MM/dd/yyyy",
+    "showAlbumName": False, "style": "none", "language": "en",
+    "primaryColor": None, "secondaryColor": None, "baseFontSize": None,
+}
+# Features the folder version does not have
+FIXED = {"showClock": False, "showImageDesc": False, "showPeopleDesc": False,
+         "showTagsDesc": False, "showImageLocation": False, "playAudio": False}
+
+
+class Library:
+    def __init__(self, root, rescan_seconds):
+        self.root, self.rescan = root, rescan_seconds
+        self.files, self.decks, self.scanned = {}, {}, 0.0
+        self.lock = threading.Lock()
+
+    def scan(self):
+        found = {}
+        for folder, dirs, names in os.walk(self.root):
+            dirs[:] = [d for d in dirs if not d.startswith((".", "@"))]
+            for name in names:
+                if not name.startswith(".") and Path(name).suffix.lower() in EXTENSIONS:
+                    path = Path(folder) / name
+                    key = str(uuid.uuid5(uuid.NAMESPACE_URL, path.relative_to(self.root).as_posix()))
+                    found[key] = path
+        self.files, self.scanned = found, time.time()
+
+    def batch(self, client):
+        """Shuffled playback: every photo is shown once before any repeats."""
+        with self.lock:
+            if not self.files or time.time() - self.scanned > self.rescan:
+                self.scan()
+            deck = [k for k in self.decks.get(client, []) if k in self.files]
+            if not deck:
+                deck = list(self.files)
+                random.shuffle(deck)
+            self.decks[client] = deck[BATCH:]
+            return [(k, self.files[k]) for k in deck[:BATCH]]
+
+
+def describe(key, path):
+    """Asset JSON in the shape the UI expects, or None if the file is unreadable."""
+    try:
+        with Image.open(path) as img:
+            width, height = img.size
+            exif = img.getexif()
+            orientation = exif.get(0x0112, 1)
+            taken = exif.get_ifd(0x8769).get(0x9003) or exif.get(0x0132)
+        try:
+            date = datetime.strptime(str(taken), "%Y:%m:%d %H:%M:%S")
+        except ValueError:
+            date = datetime.fromtimestamp(path.stat().st_mtime)
+    except Exception as error:
+        print(f"Skipping {path}: {error}")
+        return None
+    if orientation in (5, 6, 7, 8):
+        width, height = height, width
+    stamp = date.isoformat()
+    return {"id": key, "type": "image", "originalFileName": path.name, "localDateTime": stamp,
+            "exifInfo": {"dateTimeOriginal": stamp, "exifImageWidth": width,
+                         "exifImageHeight": height, "orientation": "1",
+                         "fileSizeInByte": path.stat().st_size}}
+
+
+# Limits memory use when a grid asks for many photos at once
+RENDER_SLOTS = threading.BoundedSemaphore(4)
+
+
+def render(path, max_size, cache):
+    """Returns (bytes, mime type): rotated upright and downscaled, cached on disk."""
+    with Image.open(path) as img:
+        if getattr(img, "is_animated", False):
+            return path.read_bytes(), mimetypes.guess_type(path.name)[0] or "image/gif"
+        stat = path.stat()
+        digest = hashlib.sha256(f"{path}|{stat.st_mtime_ns}|{stat.st_size}|{max_size}".encode()).hexdigest()
+        cached = cache / f"{digest}.jpg"
+        if cached.exists():
+            return cached.read_bytes(), "image/jpeg"
+        img.draft("RGB", (max_size, max_size))
+        out = ImageOps.exif_transpose(img)
+        out.thumbnail((max_size, max_size))
+        if out.mode != "RGB":
+            rgba = out.convert("RGBA")
+            out = Image.new("RGB", rgba.size, "black")
+            out.paste(rgba, mask=rgba.getchannel("A"))
+        buffer = io.BytesIO()
+        out.save(buffer, "JPEG", quality=88)
+    data = buffer.getvalue()
+    temp = cache / f"{digest}.{threading.get_ident()}.tmp"
+    temp.write_bytes(data)
+    temp.replace(cached)
+    return data, "image/jpeg"
+
+
+BOOLEANS = ("imageZoom", "imagePan", "imageFill", "showProgressBar", "showPhotoDate", "showAlbumName")
+NUMBERS = {"interval": (3, 3600), "transitionDuration": (0, 5), "gridInterval": (0.1, 5), "gridChangeCount": (1, 10),
+           "gridColumns": (1, 10), "gridRows": (1, 10)}
+INTEGERS = ("gridColumns", "gridRows", "gridChangeCount")
+TENTHS = ("transitionDuration", "gridInterval")
+CHOICES = {"layout": ("splitview", "tripleview", "grid", "single"), "style": ("none", "solid", "transition", "blur")}
+PATTERNS = {
+    "photoDateFormat": r"(?:dd?|M{1,4}|yyyy|yy|E{1,4}|HH?|hh?|mm|a|[ ,./:-]){1,40}",
+    "language": r"[a-z]{2}([A-Z]{2})?",
+    "primaryColor": r"#[0-9a-fA-F]{6}",
+    "secondaryColor": r"#[0-9a-fA-F]{6}",
+    "baseFontSize": r"\d{1,3}(px|%|em|rem)",
+}
+OPTIONAL = ("primaryColor", "secondaryColor", "baseFontSize")
+
+
+def validate(changes):
+    """Checks settings sent by the admin page. Raises ValueError naming the bad one."""
+    if not isinstance(changes, dict):
+        raise ValueError("Expected an object")
+    clean = {}
+    for key, value in changes.items():
+        if key in BOOLEANS:
+            valid = isinstance(value, bool)
+        elif key in NUMBERS:
+            low, high = NUMBERS[key]
+            valid = type(value) in ((int,) if key in INTEGERS else (int, float)) and low <= value <= high
+            if valid and key in TENTHS:
+                value = round(value, 1)
+        elif key in CHOICES:
+            valid = value in CHOICES[key]
+        elif key in PATTERNS:
+            if key in OPTIONAL and value in ("", None):
+                value, valid = None, True
+            else:
+                valid = isinstance(value, str) and re.fullmatch(PATTERNS[key], value) is not None
+        else:
+            raise ValueError(f"Unknown setting: {key}")
+        if not valid:
+            raise ValueError(f"Invalid value for {key}")
+        clean[key] = value
+    return clean
+
+
+def make_handler(library, settings, max_size, cache, token, admin_password, config_path):
+    save_lock = threading.Lock()
+
+    class Handler(BaseHTTPRequestHandler):
+        def send(self, data, mime, status=200):
+            self.send_response(status)
+            self.send_header("Content-Type", mime)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def json(self, value):
+            self.send(json.dumps(value).encode(), "application/json")
+
+        def authorized(self):
+            if not token:
+                return True
+            sent = self.headers.get("Authorization", "")
+            return hmac.compare_digest(sent.encode(), f"Bearer {token}".encode())
+
+        def is_admin(self):
+            sent = self.headers.get("Authorization", "")
+            ok = bool(admin_password) and hmac.compare_digest(
+                sent.encode(), f"Bearer {admin_password}".encode())
+            if not ok:
+                time.sleep(1)  # slows down password guessing
+                self.send(b"Unauthorized", "text/plain", 401)
+            return ok
+
+        def status(self):
+            self.json({"settings": {k: settings[k] for k in DEFAULTS}, "photos": len(library.files),
+                       "scanned": library.scanned})
+
+        def do_POST(self):
+            path = urlsplit(self.path).path
+            try:
+                if not self.is_admin():
+                    return
+                if path == "/api/admin/settings":
+                    length = int(self.headers.get("Content-Length", 0))
+                    if not 0 < length <= 10000:
+                        raise ValueError("Bad request size")
+                    changes = validate(json.loads(self.rfile.read(length)))
+                    with save_lock:
+                        saved = json.loads(config_path.read_text()) if config_path.exists() else {}
+                        saved.update(changes)
+                        temp = config_path.with_suffix(".tmp")
+                        temp.write_text(json.dumps(saved, indent=2))
+                        temp.replace(config_path)
+                        settings.update(changes)
+                elif path == "/api/admin/rescan":
+                    with library.lock:
+                        library.scan()
+                        library.decks.clear()
+                elif path == "/api/admin/clear-cache":
+                    for file in cache.glob("*.jpg"):
+                        file.unlink(missing_ok=True)
+                else:
+                    return self.send(b"Not found", "text/plain", 404)
+                self.status()
+            except ValueError as error:
+                self.send(str(error).encode(), "text/plain", 400)
+            except Exception as error:
+                print(f"Error on {path}: {error}")
+                self.send(b"Could not complete the request; see the server log", "text/plain", 500)
+
+        def do_GET(self):
+            url = urlsplit(self.path)
+            parts = unquote(url.path).strip("/").split("/")
+            client = parse_qs(url.query).get("clientIdentifier", [""])[0]
+            try:
+                if parts == ["api", "Config"]:
+                    return self.json(settings)  # display settings only, so left public
+                if parts == ["admin"]:
+                    return self.send((HERE / "admin.html").read_bytes(), "text/html; charset=utf-8")
+                if parts == ["api", "admin", "settings"]:
+                    return self.status() if self.is_admin() else None
+                if parts[0] == "api" and not self.authorized():
+                    return self.send(b"Unauthorized", "text/plain", 401)
+                if parts == ["api", "Asset"]:
+                    assets = (describe(k, p) for k, p in library.batch(client))
+                    return self.json([a for a in assets if a])
+                if len(parts) == 4 and parts[:2] == ["api", "Asset"]:
+                    path = library.files.get(parts[2])
+                    if path and parts[3] == "Asset":
+                        size = max_size
+                        wanted = parse_qs(url.query).get("size", [""])[0]
+                        if wanted.isdigit():
+                            # Steps of 128 keep the number of cached variants small
+                            size = min(max_size, max(1, -(-int(wanted) // 128)) * 128)
+                        with RENDER_SLOTS:
+                            data, mime = render(path, size, cache)
+                        return self.send(data, mime)
+                    if path and parts[3] == "AlbumInfo":
+                        return self.json([{"id": parts[2], "albumName": path.parent.name}])
+                    if path and parts[3] == "AssetFaces":
+                        return self.json([])
+                    return self.send(b"Not found", "text/plain", 404)
+                if parts == ["static", "custom.css"]:
+                    return self.send(b"", "text/css")
+                file = (WEB / unquote(url.path).lstrip("/")).resolve()
+                if not (file.is_relative_to(WEB) and file.is_file()):
+                    file = WEB / "index.html"
+                self.send(file.read_bytes(), mimetypes.guess_type(file.name)[0] or "application/octet-stream")
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            except Exception as error:
+                print(f"Error on {url.path}: {error}")
+                self.send(b"Error", "text/plain", 500)
+
+        def log_message(self, *args):
+            pass
+
+    return Handler
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Photo frame slideshow from a folder tree")
+    ap.add_argument("photos", type=Path, help="folder to read, including subfolders")
+    ap.add_argument("--host", default="127.0.0.1", help="use 0.0.0.0 to allow other devices")
+    ap.add_argument("--port", type=int, default=8080)
+    ap.add_argument("--config", type=Path, default=HERE / "config.json")
+    ap.add_argument("--max-size", type=int, default=2560, help="longest image edge in pixels")
+    ap.add_argument("--rescan", type=int, default=300, help="seconds between folder rescans")
+    ap.add_argument("--cache", type=Path, default=HERE / ".cache")
+    args = ap.parse_args()
+    if not args.photos.is_dir():
+        ap.error(f"not a folder: {args.photos}")
+    user = json.loads(args.config.read_text()) if args.config.exists() else {}
+    if "transitionDuration" in user:  # older versions allowed up to 10
+        user["transitionDuration"] = min(5, user["transitionDuration"])
+    args.cache.mkdir(parents=True, exist_ok=True)
+    library = Library(args.photos.resolve(), args.rescan)
+    library.scan()
+    print(f"Found {len(library.files)} photos. Open http://{args.host}:{args.port}")
+    token = os.environ.get("AUTH_TOKEN", "").strip()
+    if token:
+        print("Token required: add ?authsecret=YOUR_TOKEN to the address")
+    else:
+        print("WARNING: AUTH_TOKEN is not set, so anyone who can reach this server can view the photos")
+    admin_password = os.environ.get("ADMIN_PASSWORD", "")
+    print("Admin page: /admin" if admin_password else "Admin page is off: set ADMIN_PASSWORD to enable it")
+    handler = make_handler(library, {**DEFAULTS, **user, **FIXED}, args.max_size, args.cache, token,
+                           admin_password, args.config)
+    ThreadingHTTPServer.request_queue_size = 128
+    ThreadingHTTPServer((args.host, args.port), handler).serve_forever()
+
+
+if __name__ == "__main__":
+    main()

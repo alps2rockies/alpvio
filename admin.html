@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FolderFrame admin</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 16px system-ui, sans-serif; max-width: 32rem; margin: 2rem auto; padding: 0 16px; }
+  label { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin: .6rem 0; }
+  input, select, button { font: inherit; padding: .35rem .6rem; }
+  input:not([type=checkbox]), select { width: 12rem; box-sizing: border-box; }
+  fieldset { border: 1px solid #8886; border-radius: 8px; margin: 0 0 1rem; }
+  #message { min-height: 1.4em; }
+</style>
+<h1>FolderFrame admin</h1>
+<form id="login">
+  <label>Admin password <input type="password" id="password" required autocomplete="current-password"></label>
+  <button>Sign in</button>
+</form>
+<div id="panel" hidden>
+  <p id="info"></p>
+  <form id="settings">
+    <div id="fields"></div>
+    <button>Save</button>
+  </form>
+  <p>
+    <button type="button" data-action="rescan">Rescan photos</button>
+    <button type="button" data-action="clear-cache">Clear image cache</button>
+    <button type="button" id="logout">Sign out</button>
+  </p>
+</div>
+<p id="message" role="status"></p>
+<script>
+const GROUPS = {
+  Slideshow: [
+    ["interval", "Seconds per photo (not grid)", "number"],
+    ["transitionDuration", "Transition seconds (0-5)", "number"],
+    ["layout", "Layout", ["splitview", "tripleview", "grid", "single"]],
+    ["gridColumns", "Grid columns (1-10)", "number"],
+    ["gridRows", "Grid rows (1-10)", "number"],
+    ["gridChangeCount", "Grid: photos changed at once (1-10)", "number"],
+    ["gridInterval", "Grid: seconds between changes (0.1-5)", "number"],
+    ["imageZoom", "Zoom", "checkbox"],
+    ["imagePan", "Pan", "checkbox"],
+    ["imageFill", "Fill the screen (crops)", "checkbox"],
+    ["showProgressBar", "Progress bar", "checkbox"],
+  ],
+  Captions: [
+    ["showPhotoDate", "Show photo date", "checkbox"],
+    ["photoDateFormat", "Date format", "text", "MM/dd/yyyy"],
+    ["showAlbumName", "Show folder name", "checkbox"],
+    ["style", "Caption background", ["none", "solid", "transition", "blur"]],
+    ["language", "Date language", "text", "en, de, fr"],
+  ],
+  Appearance: [
+    ["primaryColor", "Text color", "text", "#f5deb3"],
+    ["secondaryColor", "Background color", "text", "#000000"],
+    ["baseFontSize", "Font size", "text", "17px"],
+  ],
+};
+const $ = (id) => document.getElementById(id);
+const inputs = {};
+for (const [title, fields] of Object.entries(GROUPS)) {
+  const set = document.createElement("fieldset");
+  set.append(Object.assign(document.createElement("legend"), { textContent: title }));
+  for (const [key, text, type, hint] of fields) {
+    const label = document.createElement("label");
+    let input;
+    if (Array.isArray(type)) {
+      input = document.createElement("select");
+      for (const option of type) input.add(new Option(option));
+    } else {
+      input = Object.assign(document.createElement("input"), { type, placeholder: hint || "" });
+      if (type === "number") {
+        const tenths = key === "transitionDuration" || key === "gridInterval";
+        input.step = tenths ? "0.1" : key === "interval" ? "any" : "1";
+      }
+    }
+    inputs[key] = input;
+    label.append(text, input);
+    set.append(label);
+  }
+  $("fields").append(set);
+}
+
+let password = sessionStorage.getItem("admin") || "";
+
+function show(signedIn) {
+  $("login").hidden = signedIn;
+  $("panel").hidden = !signedIn;
+}
+
+async function call(path, body) {
+  const response = await fetch("/api/admin/" + path, {
+    method: body === undefined ? "GET" : "POST",
+    headers: { Authorization: "Bearer " + password },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (response.status === 401) {
+    sessionStorage.removeItem("admin");
+    show(false);
+    throw new Error("Wrong password, or the admin page is turned off.");
+  }
+  if (!response.ok) throw new Error(await response.text());
+  const data = await response.json();
+  for (const [key, input] of Object.entries(inputs)) {
+    if (input.type === "checkbox") input.checked = data.settings[key];
+    else input.value = data.settings[key] ?? "";
+  }
+  $("info").textContent = `${data.photos} photos, last scanned ${new Date(data.scanned * 1000).toLocaleString()}`;
+  sessionStorage.setItem("admin", password);
+  show(true);
+}
+
+async function run(path, body, done) {
+  $("message").textContent = "";
+  try {
+    await call(path, body);
+    $("message").textContent = done || "";
+  } catch (error) {
+    $("message").textContent = error.message;
+  }
+}
+
+$("login").onsubmit = (event) => {
+  event.preventDefault();
+  password = $("password").value;
+  $("password").value = "";
+  run("settings");
+};
+$("settings").onsubmit = (event) => {
+  event.preventDefault();
+  const changes = {};
+  for (const [key, input] of Object.entries(inputs)) {
+    changes[key] = input.type === "checkbox" ? input.checked
+      : input.type === "number" ? Number(input.value) : input.value.trim();
+  }
+  run("settings", changes, "Saved. Frames will update within a minute.");
+};
+for (const button of document.querySelectorAll("[data-action]")) {
+  button.onclick = () => run(button.dataset.action, {}, "Done.");
+}
+$("logout").onclick = () => {
+  password = "";
+  sessionStorage.removeItem("admin");
+  show(false);
+};
+if (password) run("settings");
+</script>
+</html>
