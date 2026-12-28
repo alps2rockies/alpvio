@@ -84,6 +84,7 @@ JPEG, PNG, WebP and GIF only. Photos are never modified.
     cd web && npm ci && npm run build
 
 Derived from https://github.com/immichFrame/ImmichFrame, modified December 2026.
+Developed with [Claude](https://claude.com/claude-code), Anthropic's AI model, as a contributor.
 Licensed GPL-3.0 (see LICENSE.txt).
 
 ## Unraid
