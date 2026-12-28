@@ -7,7 +7,7 @@
 	import { authSecretStore, clientIdentifierStore } from '$lib/stores/persist.store';
 	import { applyBaseFontSize } from '$lib/hooks/useTheme';
 	import { page } from '$app/state';
-	import OverlayControls from '../elements/overlay-controls.svelte';
+	import KeyboardShortcuts from '../elements/keyboard-shortcuts.svelte';
 	import ErrorElement from '../elements/error-element.svelte';
 	import LoadingElement from '../elements/LoadingElement.svelte';
 	import { ProgressBarStatus } from '../elements/progress-bar.types';
@@ -396,12 +396,6 @@
 		{#if loading}
 			<LoadingElement />
 		{/if}
-		<OverlayControls
-			{next}
-			{back}
-			pause={togglePause}
-			bind:status
-			overlayVisible={cursorVisible}
-		/>
+		<KeyboardShortcuts {next} {back} pause={togglePause} />
 	{/if}
 </section>

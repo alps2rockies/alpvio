@@ -4,7 +4,7 @@
 	import { slideshowStore } from '$lib/stores/slideshow.store';
 	import { clientIdentifierStore, authSecretStore } from '$lib/stores/persist.store';
 	import { onDestroy, onMount, tick } from 'svelte';
-	import OverlayControls from '../elements/overlay-controls.svelte';
+	import KeyboardShortcuts from '../elements/keyboard-shortcuts.svelte';
 	import AssetComponent from '../elements/asset-component.svelte';
 	import type AssetComponentInstance from '../elements/asset-component.svelte';
 	import { configStore } from '$lib/stores/config.store';
@@ -562,7 +562,7 @@
 			/>
 		</div>
 
-		<OverlayControls
+		<KeyboardShortcuts
 			next={async () => {
 				await handleDone(false, true);
 			}}
@@ -580,8 +580,6 @@
 					await progressBar.pause();
 				}
 			}}
-			bind:status={progressBarStatus}
-			overlayVisible={cursorVisible}
 		/>
 
 		<ProgressBar

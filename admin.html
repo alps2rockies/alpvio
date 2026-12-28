@@ -173,7 +173,6 @@ for (const [title, fields] of Object.entries(GROUPS)) {
 // Only one of the grid's two sizes may be above this, so going there pushes the other one back
 const GRID_LIMIT = 10;
 for (const [key, other] of [["gridColumns", "gridRows"], ["gridRows", "gridColumns"]]) {
-  inputs[key].title = `Only one of Vertical and Horizontal Photos can be above ${GRID_LIMIT}`;
   inputs[key].addEventListener("input", () => {
     if (Math.min(inputs[key].value, inputs[other].value) > GRID_LIMIT) {
       inputs[other].value = GRID_LIMIT;

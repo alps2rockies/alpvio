@@ -37,6 +37,8 @@ page, so sign out on shared screens. "Sign out all browsers" or a new `ADMIN_PAS
 sign-in. Sign-ins are kept as hashes in `sessions.json`, beside `config.json`.
 
 ## Quick settings and screens
+On a keyboard, the right and left arrows show the next or previous photo and the space bar pauses.
+
 Move the mouse or tap the slideshow, then open the menu at the top right. It changes the layout, its
 timing or grid size, the transition, zoom, pan, cropping, background, border size and Day / Night mode for that screen only,
 and has a full screen button in browsers that allow it (Safari on iPhone does not). It needs the

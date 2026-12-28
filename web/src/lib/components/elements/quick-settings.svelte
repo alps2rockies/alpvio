@@ -278,7 +278,6 @@
 						/>
 					</label>
 				{/each}
-				<p class="-mt-2 text-sm opacity-75">Moving Vertical or Horizontal above 8 sets the other to 8 or less.</p>
 			{:else}
 				<label class="block">
 					<span class="flex justify-between">
