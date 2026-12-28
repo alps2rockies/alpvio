@@ -30,6 +30,10 @@
 		['gridRows', 'Horizontal Photos', 16],
 		['gridChangeCount', 'Photos changed at once', 10]
 	] as const;
+	// Only one of the grid's two sizes may be larger than this
+	const GRID_LIMIT = 8;
+	const otherSize = { gridColumns: 'gridRows', gridRows: 'gridColumns' } as const;
+
 	// Small steps for short times, larger ones up to an hour
 	const intervals = [
 		3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20, 25, 30, 40, 50, 60, 90, 120, 180, 300, 600, 900, 1800, 3600
@@ -80,6 +84,14 @@
 			},
 			open ? MENU_HIDE_MS : BUTTON_HIDE_MS
 		);
+	}
+
+	function changeGrid(event: Event, key: (typeof gridSliders)[number][0]) {
+		const input = event.currentTarget as HTMLInputElement;
+		if (key !== 'gridChangeCount' && (values[otherSize[key]] ?? 0) > GRID_LIMIT) {
+			input.value = String(Math.min(GRID_LIMIT, input.valueAsNumber));
+		}
+		change({ [key]: input.valueAsNumber });
 	}
 
 	function formatSeconds(seconds: number) {
@@ -259,10 +271,11 @@
 							min="1"
 							{max}
 							value={values[key]}
-							oninput={(event) => change({ [key]: event.currentTarget.valueAsNumber })}
+							oninput={(event) => changeGrid(event, key)}
 						/>
 					</label>
 				{/each}
+				<p class="-mt-2 text-sm opacity-75">Only one of Vertical and Horizontal can go above 8.</p>
 			{:else}
 				<label class="block">
 					<span class="flex justify-between">

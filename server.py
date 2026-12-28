@@ -155,6 +155,17 @@ def validate(changes):
     return clean
 
 
+GRID_LIMIT = 8  # only one of the grid's two sizes may be larger
+
+
+def limit_grid(values, chosen=()):
+    """Returns the change that brings a grid within the limit. A size in `chosen` is kept if possible."""
+    if min(values["gridColumns"], values["gridRows"]) <= GRID_LIMIT:
+        return {}
+    keep_rows = "gridRows" in chosen and "gridColumns" not in chosen
+    return {"gridColumns" if keep_rows else "gridRows": GRID_LIMIT}
+
+
 # What a screen's own menu may change. It needs only the access token, not the admin password.
 QUICK_SETTINGS = ("interval", "transitionDuration", "layout", "gridColumns", "gridRows",
                   "gridChangeCount", "imageZoom", "imagePan", "imageFill", "theme", "background",
@@ -362,7 +373,9 @@ def make_handler(library, settings, max_size, cache, token, admin_password, conf
                        "scanned": library.scanned, "devices": devices.listing()})
 
         def config_for(self, client):
-            return {**settings, **devices.settings(client)}
+            own = devices.settings(client)
+            values = {**settings, **own}
+            return {**values, **limit_grid(values, own)}
 
         def read_json(self):
             length = int(self.headers.get("Content-Length", 0))
@@ -383,6 +396,8 @@ def make_handler(library, settings, max_size, cache, token, admin_password, conf
             blocked = [key for key in changes if key not in QUICK_SETTINGS]
             if blocked:
                 raise ValueError(f"Only the admin page can change {blocked[0]}")
+            if "gridColumns" in changes or "gridRows" in changes:
+                changes.update(limit_grid({**settings, **devices.settings(client), **changes}, changes))
             devices.update(client, changes)
             self.json(self.config_for(client))
 
@@ -407,6 +422,7 @@ def make_handler(library, settings, max_size, cache, token, admin_password, conf
                     changes = validate(self.read_json())
                     with save_lock:
                         saved = json.loads(config_path.read_text()) if config_path.exists() else {}
+                        changes.update(limit_grid({**settings, **changes}, changes))
                         saved.update(changes)
                         temp = config_path.with_suffix(".tmp")
                         temp.write_text(json.dumps(saved, indent=2))
@@ -420,8 +436,11 @@ def make_handler(library, settings, max_size, cache, token, admin_password, conf
                     if path.endswith("/remove"):
                         devices.remove(key)
                     else:
-                        devices.update(key, validate(body.get("settings", {})), body.get("name"),
-                                       body.get("reset") is True)
+                        changes, reset = validate(body.get("settings", {})), body.get("reset") is True
+                        own = {} if reset else devices.settings(key)
+                        if "gridColumns" in changes or "gridRows" in changes:
+                            changes.update(limit_grid({**settings, **own, **changes}, changes))
+                        devices.update(key, changes, body.get("name"), reset)
                 elif path == "/api/admin/rescan":
                     with library.lock:
                         library.scan()
@@ -511,6 +530,8 @@ def main():
         user["transitionDuration"] = min(5, user["transitionDuration"])
     for key in RETIRED:
         user.pop(key, None)
+    settings = {**DEFAULTS, **user, **FIXED}
+    settings.update(limit_grid(settings))  # older versions allowed 16 by 16
     args.cache.mkdir(parents=True, exist_ok=True)
     library = Library(args.photos.resolve(), args.rescan)
     library.scan()
@@ -522,7 +543,7 @@ def main():
         print("WARNING: AUTH_TOKEN is not set, so anyone who can reach this server can view the photos")
     admin_password = os.environ.get("ADMIN_PASSWORD", "")
     print("Admin page: /admin" if admin_password else "Admin page is off: set ADMIN_PASSWORD to enable it")
-    handler = make_handler(library, {**DEFAULTS, **user, **FIXED}, args.max_size, args.cache, token,
+    handler = make_handler(library, settings, args.max_size, args.cache, token,
                            admin_password, args.config, Devices(args.config.with_name("devices.json")),
                            Sessions(args.config.with_name("sessions.json"), admin_password))
     ThreadingHTTPServer.request_queue_size = 128

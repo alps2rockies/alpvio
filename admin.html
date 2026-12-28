@@ -161,6 +161,15 @@ for (const [title, fields] of Object.entries(GROUPS)) {
   $("fields").append(set);
 }
 
+// Only one of the grid's two sizes may go above 8
+for (const [key, other] of [["gridColumns", "gridRows"], ["gridRows", "gridColumns"]]) {
+  inputs[key].title = "Only one of Vertical and Horizontal Photos can go above 8";
+  inputs[key].addEventListener("input", () => {
+    if (Number(inputs[other].value) > 8) inputs[key].value = Math.min(8, inputs[key].value);
+    inputs[key].oninput();
+  });
+}
+
 let data = null; // the server's last answer
 let target = ""; // id of the screen being edited, or "" for the shared settings
 let thisScreen = "";
@@ -222,6 +231,11 @@ function render() {
     ? `Last seen ${new Date(device.seen * 1000).toLocaleString()}. Settings marked "own" are set for this screen; the rest follow the shared ones.`
     : "Used by every screen, except where a screen has its own setting.";
   const values = { ...data.settings, ...(device && device.settings) };
+  if (Math.min(values.gridColumns, values.gridRows) > 8) {
+    // The same choice as the server: a screen's own size wins over a shared one
+    const own = device ? device.settings : {};
+    values["gridRows" in own && !("gridColumns" in own) ? "gridColumns" : "gridRows"] = 8;
+  }
   for (const [key, input] of Object.entries(inputs)) {
     if (input.type === "checkbox") input.checked = values[key];
     else input.value = values[key] ?? "";
