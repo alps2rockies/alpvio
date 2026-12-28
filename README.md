@@ -52,44 +52,41 @@ Derived from https://github.com/immichFrame/ImmichFrame, modified December 2026.
 Licensed GPL-3.0 (see LICENSE.txt).
 
 ## Unraid
-### Install
-1. In the Unraid terminal, download the source and build the image:
+The ready-made image is `ghcr.io/alps2rockies/folder-to-display:latest` (64-bit Intel/AMD). GitHub
+rebuilds it whenever `main` changes.
 
-       mkdir -p /mnt/user/appdata/folder-to-display-src
-       cd /mnt/user/appdata/folder-to-display-src
-       curl -fL https://github.com/alps2rockies/folder-to-display/archive/refs/heads/main.tar.gz | tar xz --strip-components=1
-       docker build -t folder-to-display:latest .
-       cp my-folder-to-display.xml /boot/config/plugins/dockerMan/templates-user/
+### Install
+1. In the Unraid terminal, download the template:
+
+       curl -fL -o /boot/config/plugins/dockerMan/templates-user/my-folder-to-display.xml https://raw.githubusercontent.com/alps2rockies/folder-to-display/main/my-folder-to-display.xml
 
 2. Docker tab > Add Container > Template: folder-to-display. Set your Photos path, then Apply.
 
 Open `http://<server-ip>:8090`. Settings are in `/mnt/user/appdata/folder-to-display/config.json`
 (restart the container after editing). Resized copies build up in `cache/` beside it;
-delete them any time. The image is local, so Unraid cannot check it for updates.
+delete them any time.
 
 ### Update
-    cd /mnt/user/appdata/folder-to-display-src
-    curl -fL https://github.com/alps2rockies/folder-to-display/archive/refs/heads/main.tar.gz | tar xz --strip-components=1
-    docker build -t folder-to-display:latest .
+Docker tab > Check for Updates, then "apply update" beside folder-to-display. Do not download the
+template again: Unraid keeps your photo path, token and password in its own copy.
 
-Then Docker tab > folder-to-display > Edit > Apply. Do not copy the template again: Unraid keeps
-your photo path, token and password in its own copy.
+### Switching from a locally built image
+If folder-to-display is already installed from a local build, go to Docker tab > folder-to-display >
+Edit, change Repository to `ghcr.io/alps2rockies/folder-to-display:latest`, then Apply.
 
 ### Moving from FolderFrame
 The app used to be called FolderFrame. These steps copy its settings, image cache and Unraid
 template (photo path, port, access token, admin password) to the new name. The old files are kept.
 
-1. In the Unraid terminal, download and build under the new name:
+1. In the Unraid terminal, download the image and the move script:
 
-       mkdir -p /mnt/user/appdata/folder-to-display-src
-       cd /mnt/user/appdata/folder-to-display-src
-       curl -fL https://github.com/alps2rockies/folder-to-display/archive/refs/heads/main.tar.gz | tar xz --strip-components=1
-       docker build -t folder-to-display:latest .
+       docker pull ghcr.io/alps2rockies/folder-to-display:latest
+       curl -fL -o /tmp/migrate-from-folderframe.sh https://raw.githubusercontent.com/alps2rockies/folder-to-display/main/migrate-from-folderframe.sh
 
-2. Stop the old container and copy its settings and template:
+2. If both downloads work, stop the old container and copy its settings and template:
 
        docker stop FolderFrame
-       sh migrate-from-folderframe.sh
+       sh /tmp/migrate-from-folderframe.sh
 
 3. Docker tab > Add Container > Template: folder-to-display. Check that the Photos path, port,
    token and password are filled in, then Apply.
@@ -98,3 +95,12 @@ template (photo path, port, access token, admin password) to the new name. The o
 
 Keep the same server address and port. Browsers store the access token per address, so screens
 then stay signed in. To go back, stop folder-to-display and start FolderFrame.
+
+### Building the image yourself
+    mkdir -p /mnt/user/appdata/folder-to-display-src
+    cd /mnt/user/appdata/folder-to-display-src
+    curl -fL https://github.com/alps2rockies/folder-to-display/archive/refs/heads/main.tar.gz | tar xz --strip-components=1
+    docker build -t folder-to-display:latest .
+
+Then set Repository to `folder-to-display:latest` in the container's settings. Unraid cannot check
+a local image for updates.
