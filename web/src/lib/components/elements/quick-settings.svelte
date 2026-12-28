@@ -291,6 +291,19 @@
 					/>
 				</label>
 			{/if}
+			{#if values.layout !== 'single'}
+				<label class="block">
+					<span class="flex justify-between">Border size<output>{values.borderSize}</output></span>
+					<input
+						class="w-full"
+						type="range"
+						min="0"
+						max="40"
+						value={values.borderSize}
+						oninput={(event) => change({ borderSize: event.currentTarget.valueAsNumber })}
+					/>
+				</label>
+			{/if}
 			<label class="row">
 				Transition seconds (0-5)
 				<input

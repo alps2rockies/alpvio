@@ -3,6 +3,7 @@
 	import { onMount } from 'svelte';
 	import { fade } from 'svelte/transition';
 	import { configStore } from '$lib/stores/config.store';
+	import { isWideAsset } from '$lib/constants/asset-type';
 	import { authSecretStore, clientIdentifierStore } from '$lib/stores/persist.store';
 	import { applyBaseFontSize } from '$lib/hooks/useTheme';
 	import { page } from '$app/state';
@@ -63,9 +64,7 @@
 
 	// Landscape photos take two cells, which needs at least two columns
 	function wantedSpan(asset: api.AssetResponseDto): 1 | 2 {
-		const width = asset.exifInfo?.exifImageWidth ?? 0;
-		const height = asset.exifInfo?.exifImageHeight ?? 0;
-		return columns > 1 && width > height ? 2 : 1;
+		return columns > 1 && isWideAsset(asset) ? 2 : 1;
 	}
 
 	async function download(asset: api.AssetResponseDto): Promise<Photo> {
@@ -371,8 +370,9 @@
 	{:else}
 		<div
 			id="image_grid"
-			class="absolute isolate grid h-dvh-safe w-screen gap-0.5 overflow-hidden"
-			style="grid-template-columns: repeat({columns}, minmax(0, 1fr));
+			class="absolute isolate grid h-dvh-safe w-screen overflow-hidden"
+			style="gap: {$configStore.borderSize ?? 2}px;
+				grid-template-columns: repeat({columns}, minmax(0, 1fr));
 				grid-template-rows: repeat({rows}, minmax(0, 1fr));"
 		>
 			{#each tiles as { id, cell, span, photo } (id)}

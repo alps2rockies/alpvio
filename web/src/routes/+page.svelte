@@ -17,6 +17,7 @@
 	const liveSettings = $derived([
 		'theme',
 		'background',
+		'borderSize',
 		'transitionDuration',
 		'imageZoom',
 		'imagePan',

@@ -75,11 +75,12 @@ const GROUPS = {
   Slideshow: [
     ["interval", "Seconds per photo (not grid)", "number"],
     ["background", "Background", "swatches"],
+    ["borderSize", "Border size (between photos)", "range", [0, 40]],
     ["transitionDuration", "Transition seconds (0-5)", "number"],
     ["layout", "Layout", [["single", "Single"], ["splitview", "Split view"],
       ["tripleview", "Triple view"], ["quadview", "Quad view"], ["grid", "Grid"]]],
-    ["gridColumns", "Vertical Photos (grid)", "range"],
-    ["gridRows", "Horizontal Photos (grid)", "range"],
+    ["gridColumns", "Vertical Photos (grid)", "range", [1, 16]],
+    ["gridRows", "Horizontal Photos (grid)", "range", [1, 16]],
     ["gridChangeCount", "Grid: photos changed at once (1-10)", "number"],
     ["gridInterval", "Grid: seconds between changes (0.1-5)", "number"],
     ["imageZoom", "Zoom", "checkbox"],
@@ -117,7 +118,7 @@ for (const [title, fields] of Object.entries(GROUPS)) {
     } else if (type === "swatches") {
       input = Object.assign(document.createElement("input"), { type: "hidden" });
     } else {
-      input = Object.assign(document.createElement("input"), { type, placeholder: hint || "" });
+      input = Object.assign(document.createElement("input"), { type, placeholder: type === "range" ? "" : hint || "" });
       if (type === "number") {
         const tenths = key === "transitionDuration" || key === "gridInterval";
         input.step = tenths ? "0.1" : key === "interval" ? "any" : "1";
@@ -127,7 +128,7 @@ for (const [title, fields] of Object.entries(GROUPS)) {
     labels[key] = label;
     label.append(Object.assign(document.createElement("span"), { textContent: text }));
     if (type === "range") {
-      Object.assign(input, { min: 1, max: 16 });
+      [input.min, input.max] = hint;
       const output = document.createElement("output");
       input.oninput = () => (output.value = input.value);
       label.append(output);

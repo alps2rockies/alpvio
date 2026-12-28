@@ -196,6 +196,7 @@ export type ClientSettingsDto = {
     gridInterval?: number;
     theme?: string;
     background?: string;
+    borderSize?: number;
     layout?: string | null;
     language?: string | null;
 };

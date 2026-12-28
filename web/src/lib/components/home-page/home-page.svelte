@@ -13,7 +13,7 @@
 	import LoadingElement from '../elements/LoadingElement.svelte';
 	import { page } from '$app/state';
 	import { ProgressBarLocation, ProgressBarStatus } from '../elements/progress-bar.types';
-	import { isImageAsset, isVideoAsset } from '$lib/constants/asset-type';
+	import { isImageAsset, isVideoAsset, isWideAsset } from '$lib/constants/asset-type';
 
 	interface AssetsState {
 		assets: [string, api.AssetResponseDto, api.AssetFaceResponseDto[], api.AlbumResponseDto[]][];
@@ -262,11 +262,11 @@
 	function takeNextGroup() {
 		const layout = $configStore.layout?.trim().toLowerCase();
 
-		const across = layout === 'quadview' ? 4 : layout === 'tripleview' ? 3 : 0;
+		if (layout === 'quadview' && assetBacklog.length) return takeQuad();
 
-		if (across && assetBacklog.length && isPortraitImage(assetBacklog[0])) {
+		if (layout === 'tripleview' && assetBacklog.length && isPortraitImage(assetBacklog[0])) {
 			// Look ahead for more portraits, so groups don't depend on them being adjacent
-			const group = assetBacklog.filter(isPortraitImage).slice(0, across);
+			const group = assetBacklog.filter(isPortraitImage).slice(0, 3);
 			assetBacklog = assetBacklog.filter((asset) => !group.includes(asset));
 			return group;
 		}
@@ -277,6 +277,28 @@
 			isPortraitImage(assetBacklog[0]) &&
 			isPortraitImage(assetBacklog[1]);
 		return assetBacklog.splice(0, pair ? 2 : 1);
+	}
+
+	// Four cells side by side, of which a wide photo takes two. The first photo waiting is always
+	// used; the others are the first ones that fit beside it.
+	function takeQuad() {
+		if (!isImageAsset(assetBacklog[0])) return assetBacklog.splice(0, 1);
+		const group: api.AssetResponseDto[] = [];
+		const cells = () => group.reduce((sum, asset) => sum + (isWideAsset(asset) ? 2 : 1), 0);
+		const add = () => {
+			for (const asset of assetBacklog) {
+				const size = isWideAsset(asset) ? 2 : 1;
+				if (isImageAsset(asset) && !group.includes(asset) && cells() + size <= 4) group.push(asset);
+			}
+		};
+		add();
+		const wide = assetBacklog.find((asset) => isImageAsset(asset) && isWideAsset(asset));
+		if (group.length === 3 && cells() === 3 && wide) {
+			// Three narrow photos and no fourth: a wide one fills the row better than an empty cell
+			group.splice(2, 1, wide);
+		}
+		assetBacklog = assetBacklog.filter((asset) => !group.includes(asset));
+		return group;
 	}
 
 	function isPortraitImage(asset: api.AssetResponseDto) {

@@ -36,7 +36,7 @@ sign-in. Sign-ins are kept as hashes in `sessions.json`, beside `config.json`.
 
 ## Quick settings and screens
 Move the mouse or tap the slideshow, then open the menu at the top right. It changes the layout, its
-timing or grid size, the transition, zoom, pan, cropping, background and Day / Night mode for that screen only,
+timing or grid size, the transition, zoom, pan, cropping, background, border size and Day / Night mode for that screen only,
 and has a full screen button in browsers that allow it (Safari on iPhone does not). It needs the
 access token but not the admin password, so anyone at a signed-in screen can use it. "All settings"
 opens the admin page.
@@ -53,7 +53,8 @@ Screens are stored in `devices.json`, beside `config.json`.
 ## Settings (config.json; restart after editing by hand)
 - `interval`, `transitionDuration`: seconds
 - `layout`: `splitview` shows two consecutive portrait photos side by side; `tripleview` shows
-  three portraits side by side and `quadview` four (fewer if not enough are available); `grid` shows many photos at
+  three portraits side by side and `quadview` four (fewer if not enough are available).
+  In `quadview` a landscape photo takes the place of two portraits; `grid` shows many photos at
   once, changing a few at a time; `single` shows one at a time
 - `gridColumns` ("Vertical Photos", the number of photos across) and `gridRows` ("Horizontal Photos",
   the number of photos down): 1 to 16 each, used by the `grid` layout. Photos repeat if there are too
@@ -66,6 +67,8 @@ Screens are stored in `devices.json`, beside `config.json`.
 - `background`: what shows around photos. `blur` is a blurred copy of the photo; in the grid it is
   plain black, or off-white in `day`. `black`, `offblack`, `darkgrey`, `grey`, `lightgrey` and `white` are
   used in every layout, whatever the `theme`
+- `borderSize`: space between photos shown together, 0 to 40 pixels. It has the color of the background;
+  with `blur` that is black, or off-white in `day`
 - `gridChangeCount`: how many grid photos change together, 1 to 10
 - `gridInterval`: seconds between grid changes, 0.1 to 5.0 (`interval` is not used by the grid)
 - `transitionDuration` is limited to 0 to 5.0

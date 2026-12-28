@@ -17,5 +17,6 @@
   "language": "en",
   "baseFontSize": null,
   "theme": "night",
-  "background": "blur"
+  "background": "blur",
+  "borderSize": 2
 }
