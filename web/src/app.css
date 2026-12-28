@@ -1,0 +1,128 @@
+/* Pulls in Tailwind itself plus the @immich/ui design tokens. */
+@import '@immich/ui/theme/default.css';
+
+/*
+  @immich/ui composes its classes at runtime (tailwind-variants), so the
+  package has to be scanned explicitly — Tailwind skips node_modules.
+*/
+@source '../node_modules/@immich/ui';
+
+/*
+  The user-configurable slideshow palette. Kept under its own `frame-` prefix
+  so it never collides with the @immich/ui tokens the admin UI is built on —
+  `bg-primary` stays Immich's, `bg-frame-primary` is the frame's.
+
+  The underlying variables are set on :root at runtime from the server config
+  (see $lib/hooks/useTheme), so they are declared inline to keep that live.
+*/
+@theme inline {
+	--color-frame-primary: var(--primary-color);
+	--color-frame-secondary: var(--secondary-color);
+}
+
+@theme {
+	--text-shadow-sm: 2px 2px 4px rgb(0 0 0 / 0.8); /* for small text */
+	--text-shadow-lg: 3px 3px 6px rgb(0 0 0 / 0.5); /* for large text */
+}
+
+/* Viewport height that accounts for mobile browser chrome, fed by useViewportHeight. */
+@utility h-dvh-safe {
+	height: calc(var(--vh) * 100);
+}
+
+@utility min-h-dvh-safe {
+	min-height: calc(var(--vh) * 100);
+}
+
+@utility max-h-dvh-safe {
+	max-height: calc(var(--vh) * 100);
+}
+
+@layer base {
+	:root {
+		/* light */
+		--immich-primary: 66 80 175;
+		--immich-bg: 255 255 255;
+		--immich-fg: 0 0 0;
+		--immich-gray: 246 246 244;
+		--immich-error: 229 115 115;
+		--immich-success: 129 199 132;
+		--immich-warning: 255 183 77;
+
+		/* dark */
+		--immich-dark-primary: 172 203 250;
+		--immich-dark-bg: 0 0 0;
+		--immich-dark-fg: 229 231 235;
+		--immich-dark-gray: 33 33 33;
+		--immich-dark-error: 211 47 47;
+		--immich-dark-success: 56 142 60;
+		--immich-dark-warning: 245 124 0;
+	}
+}
+
+@font-face {
+	font-family: 'Overpass';
+	src: url('$lib/assets/fonts/overpass/Overpass.ttf') format('truetype-variations');
+	font-weight: 1 999;
+	font-style: normal;
+	ascent-override: 100%;
+}
+
+@font-face {
+	font-family: 'Overpass Mono';
+	src: url('$lib/assets/fonts/overpass/OverpassMono.ttf') format('truetype-variations');
+	font-weight: 1 999;
+	font-style: monospace;
+	ascent-override: 100%;
+}
+
+:root {
+	/* Default colors */
+	--primary-color: #f5deb3;
+	--secondary-color: #000000;
+	font-family: 'Overpass', sans-serif;
+	/* Used by layouts to ensure proper spacing between navbar and content */
+}
+
+:root.dark {
+	color-scheme: dark;
+}
+
+:root:not(.dark) {
+	color-scheme: light;
+}
+
+html {
+	background-color: black;
+	height: 100%;
+	width: 100%;
+	font-size: 17px;
+}
+
+div.weather-info {
+	display: flex;
+	vertical-align: middle;
+}
+
+div.weather-location {
+	display: inline-block;
+	order: 2;
+	margin-right: 0.25em;
+}
+
+div.weather-temperature {
+	display: inline-block;
+	order: 3;
+}
+
+div.weather-unit {
+	display: inline-block;
+	order: 4;
+}
+
+img.icon-weather {
+	display: inline-block;
+	vertical-align: middle;
+	margin-top: -8px; /* adjust icon top to line up with text */
+	order: 1;
+}
