@@ -109,7 +109,6 @@
 	}
 
 	function close() {
-		// Moving the focus away also commits a number that is still being typed
 		(document.activeElement as HTMLElement | null)?.blur();
 		open = false;
 		onActivity();
@@ -119,17 +118,6 @@
 		unsaved = { ...unsaved, ...changes };
 		window.clearTimeout(saveTimer);
 		saveTimer = window.setTimeout(save, SAVE_DELAY_MS);
-	}
-
-	function changeTransition(event: Event) {
-		const input = event.currentTarget as HTMLInputElement;
-		if (input.value && input.validity.valid) {
-			message = '';
-			change({ transitionDuration: input.valueAsNumber });
-		} else {
-			message = `Enter a number from ${input.min} to ${input.max}.`;
-			input.value = String(values.transitionDuration);
-		}
 	}
 
 	// One request at a time, so that an older reply can't undo a newer change
@@ -304,15 +292,18 @@
 					/>
 				</label>
 			{/if}
-			<label class="row">
-				Transition seconds (0-5)
+			<label class="block">
+				<span class="flex justify-between">
+					Transition<output>{values.transitionDuration} s</output>
+				</span>
 				<input
-					type="number"
+					class="w-full"
+					type="range"
 					min="0"
 					max="5"
 					step="0.1"
 					value={values.transitionDuration}
-					onchange={changeTransition}
+					oninput={(event) => change({ transitionDuration: event.currentTarget.valueAsNumber })}
 				/>
 			</label>
 
@@ -347,7 +338,6 @@
 		justify-content: space-between;
 		gap: 0.75rem;
 	}
-	.row input,
 	select {
 		width: 7.5rem;
 		flex: none;
