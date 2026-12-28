@@ -62,7 +62,9 @@
 	);
 	let transitionDelay = $derived($instantTransition ? 0 : transitionDuration / 2 + 25);
 
-	const cells = (asset: AssetResponseDto) => (isWideAsset(asset) ? 2 : 1);
+	// Triple and quad view give wide photos two places; split view has equal halves
+	const cells = (asset: AssetResponseDto) =>
+		$configStore.layout !== 'splitview' && isWideAsset(asset) ? 2 : 1;
 	const cellCount = $derived(assets.reduce((sum, item) => sum + cells(item[1]), 0));
 
 	// One entry per photo on screen

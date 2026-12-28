@@ -132,9 +132,14 @@
 			}
 
 			error = false;
-			assetBacklog = assetRequest.data.filter(
-				(asset) => isImageAsset(asset) || isVideoAsset(asset)
-			);
+			// Photos still waiting come first, and aren't added twice in a small library
+			const waiting = new Set(assetBacklog.map((asset) => asset.id));
+			assetBacklog = [
+				...assetBacklog,
+				...assetRequest.data.filter(
+					(asset) => (isImageAsset(asset) || isVideoAsset(asset)) && !waiting.has(asset.id)
+				)
+			];
 		} catch {
 			error = true;
 		}
@@ -204,8 +209,9 @@
 	};
 
 	async function getNextAssets() {
-		if (!assetBacklog.length) {
+		if (assetBacklog.length < photosToChooseFrom()) {
 			await loadAssets();
+			if (assetBacklog.length) error = false; // those can still be shown
 		}
 
 		if (!error && !assetBacklog.length) {
@@ -245,64 +251,51 @@
 		assetsState = await pickAssets(next);
 	}
 
-	function isPortrait(asset: api.AssetResponseDto) {
-		if (isVideoAsset(asset)) {
-			return false;
-		}
+	const layout = () => $configStore.layout?.trim().toLowerCase();
 
-		const isFlipped = (orientation: number) => [5, 6, 7, 8].includes(orientation);
-		let assetHeight = asset.exifInfo?.exifImageHeight ?? 0;
-		let assetWidth = asset.exifInfo?.exifImageWidth ?? 0;
-		if (isFlipped(Number(asset.exifInfo?.orientation ?? 0))) {
-			[assetHeight, assetWidth] = [assetWidth, assetHeight];
-		}
-		return assetHeight > assetWidth;
+	// How many photos should be waiting, so that the last ones of a batch don't end up alone
+	function photosToChooseFrom() {
+		return { splitview: 2, tripleview: 8, quadview: 8 }[layout() ?? ''] ?? 1;
 	}
 
 	function takeNextGroup() {
-		const layout = $configStore.layout?.trim().toLowerCase();
+		if (!assetBacklog.length) return [];
+		if (layout() === 'quadview') return takePlaces(4);
+		if (layout() === 'tripleview') return takePlaces(3);
 
-		if (layout === 'quadview' && assetBacklog.length) return takeQuad();
-
-		if (layout === 'tripleview' && assetBacklog.length && isPortraitImage(assetBacklog[0])) {
-			// Look ahead for more portraits, so groups don't depend on them being adjacent
-			const group = assetBacklog.filter(isPortraitImage).slice(0, 3);
-			assetBacklog = assetBacklog.filter((asset) => !group.includes(asset));
-			return group;
-		}
-
-		const pair =
-			layout === 'splitview' &&
-			assetBacklog.length > 1 &&
-			isPortraitImage(assetBacklog[0]) &&
-			isPortraitImage(assetBacklog[1]);
-		return assetBacklog.splice(0, pair ? 2 : 1);
-	}
-
-	// Four cells side by side, of which a wide photo takes two. The first photo waiting is always
-	// used; the others are the first ones that fit beside it.
-	function takeQuad() {
+		// Split view shows the next two photos side by side, whatever their shape
+		const size = layout() === 'splitview' ? 2 : 1;
 		if (!isImageAsset(assetBacklog[0])) return assetBacklog.splice(0, 1);
-		const group: api.AssetResponseDto[] = [];
-		const cells = () => group.reduce((sum, asset) => sum + (isWideAsset(asset) ? 2 : 1), 0);
-		const add = () => {
-			for (const asset of assetBacklog) {
-				const size = isWideAsset(asset) ? 2 : 1;
-				if (isImageAsset(asset) && !group.includes(asset) && cells() + size <= 4) group.push(asset);
-			}
-		};
-		add();
-		const wide = assetBacklog.find((asset) => isImageAsset(asset) && isWideAsset(asset));
-		if (group.length === 3 && cells() === 3 && wide) {
-			// Three narrow photos and no fourth: a wide one fills the row better than an empty cell
-			group.splice(2, 1, wide);
-		}
+		const group = assetBacklog.filter(isImageAsset).slice(0, size);
 		assetBacklog = assetBacklog.filter((asset) => !group.includes(asset));
 		return group;
 	}
 
-	function isPortraitImage(asset: api.AssetResponseDto) {
-		return isImageAsset(asset) && isPortrait(asset);
+	// Three or four places side by side, of which a wide photo takes two. The first photo waiting is
+	// always used; the others are the first ones that fit beside it.
+	function takePlaces(places: number) {
+		if (!isImageAsset(assetBacklog[0])) return assetBacklog.splice(0, 1);
+		const images = assetBacklog.filter(isImageAsset);
+		const group: api.AssetResponseDto[] = [];
+		let taken = 0;
+		for (const asset of images) {
+			const size = isWideAsset(asset) ? 2 : 1;
+			if (taken + size > places) continue;
+			group.push(asset);
+			taken += size;
+		}
+		const other = images.find((asset) => isWideAsset(asset) && !group.includes(asset));
+		if (taken === places - 1 && other) {
+			if (group.length === 1) {
+				// Triple view without a narrow photo: two wide ones share the screen in halves
+				group.push(other);
+			} else if (!group.some(isWideAsset)) {
+				// Only narrow ones and one place left: a wide one replaces the last
+				group.splice(-1, 1, other);
+			}
+		}
+		assetBacklog = assetBacklog.filter((asset) => !group.includes(asset));
+		return group;
 	}
 
 	function hasBirthday(assets: api.AssetResponseDto[]) {

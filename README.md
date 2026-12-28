@@ -60,10 +60,9 @@ Screens are stored in `devices.json`, beside `config.json`.
 
 ## Settings (config.json; restart after editing by hand)
 - `interval`, `transitionDuration`: seconds
-- `layout`: `splitview` shows two consecutive portrait photos side by side; `tripleview` shows
-  three portraits side by side and `quadview` four (fewer if not enough are available).
-  In `quadview` a landscape photo takes the place of two portraits; `grid` shows many photos at
-  once, changing a few at a time; `single` shows one at a time
+- `layout`: `splitview` shows two photos side by side, whatever their shape. `tripleview` shows three
+  portrait photos and `quadview` four, of which a landscape photo takes the place of two;
+  `grid` shows many photos at once, changing a few at a time; `single` shows one at a time
 - `gridSize`: 1 to 20, the number of square frames along the longer side of the screen. A larger number
   gives more and smaller photos. The numbers across and down follow the window, also when a device is
   rotated, up to about 240 frames. Photos repeat if there are too few to fill the grid. Captions, zoom and
@@ -71,7 +70,7 @@ Screens are stored in `devices.json`, beside `config.json`.
 - `gridShape`: the shape of the frames, from tall to wide: `9:16`, `2:3`, `3:4`, `4:5`, `1:1`, `5:4`, `4:3`,
   `3:2` or `16:9`. It doesn't affect which photos are shown
 - `gridWideCells`: `true` lets a wide photo take two tall frames side by side, and a tall photo take two
-  wide frames, one above the other. In square frames, or with `false`, every photo takes one
+  wide frames, one above the other. Other layouts ignore it. In square frames, or with `false`, every photo takes one
 - `gridColumns` and `gridRows` from older versions are converted to the nearest size and shape
 - `theme`: `night` (dark, the default), `day` (light) or `auto` (follows the light or dark setting of
   each device), for the slideshow, its menu and the admin page
