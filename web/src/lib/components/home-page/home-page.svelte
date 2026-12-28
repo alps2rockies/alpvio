@@ -3,7 +3,7 @@
 	import ProgressBar from '$lib/components/elements/progress-bar.svelte';
 	import { slideshowStore } from '$lib/stores/slideshow.store';
 	import { clientIdentifierStore, authSecretStore } from '$lib/stores/persist.store';
-	import { onDestroy, onMount, setContext, tick } from 'svelte';
+	import { onDestroy, onMount, tick } from 'svelte';
 	import OverlayControls from '../elements/overlay-controls.svelte';
 	import AssetComponent from '../elements/asset-component.svelte';
 	import type AssetComponentInstance from '../elements/asset-component.svelte';
@@ -52,7 +52,6 @@
 	let userPaused: boolean = $state(false);
 
 	let error: boolean = $state(false);
-	let infoVisible: boolean = $state(false);
 	let authError: boolean = $state(false);
 	let errorMessage: string = $state('');
 	let assetsState: AssetsState = $state({
@@ -84,15 +83,6 @@
 	const hideCursor = () => {
 		cursorVisible = false;
 	};
-
-	setContext('close', provideClose);
-
-	async function provideClose() {
-		infoVisible = false;
-		userPaused = false;
-		await assetComponent?.play?.();
-		await progressBar.play();
-	}
 
 	const showCursor = () => {
 		cursorVisible = true;
@@ -472,6 +462,7 @@
 		getNextAssets();
 
 		return () => {
+			transitionEpoch++; // an unfinished transition must not touch the closed page
 			window.removeEventListener('mousemove', showCursor);
 			window.removeEventListener('click', showCursor);
 			window.clearInterval(refreshInterval);
@@ -522,7 +513,6 @@
 				imageZoom={$configStore.imageZoom}
 				imagePan={$configStore.imagePan}
 				bind:this={assetComponent}
-				bind:showInfo={infoVisible}
 				playAudio={$configStore.playAudio}
 				onVideoWaiting={async () => {
 					await progressBar.pause();
@@ -568,14 +558,11 @@
 		<OverlayControls
 			next={async () => {
 				await handleDone(false, true);
-				infoVisible = false;
 			}}
 			back={async () => {
 				await handleDone(true, true);
-				infoVisible = false;
 			}}
 			pause={async () => {
-				infoVisible = false;
 				if (progressBarStatus == ProgressBarStatus.Paused) {
 					userPaused = false;
 					await assetComponent?.play?.();
@@ -586,21 +573,7 @@
 					await progressBar.pause();
 				}
 			}}
-			showInfo={async () => {
-				if (infoVisible) {
-					infoVisible = false;
-					userPaused = false;
-					await assetComponent?.play?.();
-					await progressBar.play();
-				} else {
-					infoVisible = true;
-					userPaused = true;
-					await assetComponent?.pause?.();
-					await progressBar.pause();
-				}
-			}}
 			bind:status={progressBarStatus}
-			bind:infoVisible
 			overlayVisible={cursorVisible}
 		/>
 

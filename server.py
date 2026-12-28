@@ -112,7 +112,7 @@ def render(path, max_size, cache):
 
 BOOLEANS = ("imageZoom", "imagePan", "imageFill", "showProgressBar", "showPhotoDate", "showAlbumName")
 NUMBERS = {"interval": (3, 3600), "transitionDuration": (0, 5), "gridInterval": (0.1, 5), "gridChangeCount": (1, 10),
-           "gridColumns": (1, 10), "gridRows": (1, 10)}
+           "gridColumns": (1, 16), "gridRows": (1, 16)}
 INTEGERS = ("gridColumns", "gridRows", "gridChangeCount")
 TENTHS = ("transitionDuration", "gridInterval")
 CHOICES = {"layout": ("splitview", "tripleview", "grid", "single"), "style": ("none", "solid", "transition", "blur")}
@@ -154,7 +154,103 @@ def validate(changes):
     return clean
 
 
-def make_handler(library, settings, max_size, cache, token, admin_password, config_path):
+# What a screen's own menu may change. It needs only the access token, not the admin password.
+QUICK_SETTINGS = ("interval", "transitionDuration", "layout", "gridColumns", "gridRows",
+                  "imageZoom", "imagePan", "imageFill")
+
+
+class Devices:
+    """Screens that have opened the slideshow, each with a name and its own settings.
+
+    Only settings that differ on purpose are stored, so everything else follows the shared ones.
+    """
+    LIMIT = 200
+    SAVE_SEEN = 86400  # "last seen" alone is written once a day, to spare the disk
+
+    def __init__(self, path):
+        self.path, self.items, self.saved = path, {}, time.time()
+        self.lock = threading.Lock()
+        if not path.exists():
+            return
+        try:
+            for key, item in json.loads(path.read_text()).items():
+                self.items[key] = {"name": str(item["name"]), "seen": float(item["seen"]),
+                                   "settings": validate(item["settings"])}
+        except (ValueError, KeyError, TypeError, AttributeError) as error:
+            self.items = {}
+            backup = path.with_suffix(".bad")
+            path.replace(backup)
+            print(f"Could not read {path.name} ({error}); moved it to {backup.name}")
+
+    def save(self):
+        temp = self.path.with_suffix(".tmp")
+        temp.write_text(json.dumps(self.items, indent=2))
+        temp.replace(self.path)
+        self.saved = time.time()
+
+    def register(self, key):
+        """Returns the screen, adding it if it is new, or None if it can't be added."""
+        if key in self.items:
+            return self.items[key]
+        if not re.fullmatch(r"[\w. -]{1,64}", key):
+            return None
+        if len(self.items) >= self.LIMIT:
+            unused = [k for k, v in self.items.items() if not v["settings"] and v["name"] == self.default_name(k)]
+            if not unused:
+                return None
+            del self.items[min(unused, key=lambda k: self.items[k]["seen"])]
+        self.items[key] = {"name": self.default_name(key), "seen": time.time(), "settings": {}}
+        return self.items[key]
+
+    @staticmethod
+    def default_name(key):
+        # Browsers make up a UUID; ?client=kitchen gives a readable name
+        return f"Screen {key[:4].upper()}" if re.fullmatch(r"[0-9a-f-]{36}", key) else key[:40]
+
+    def touch(self, key):
+        with self.lock:
+            new = key not in self.items
+            device = self.register(key)
+            if device:
+                device["seen"] = time.time()
+                if new or time.time() - self.saved > self.SAVE_SEEN:
+                    self.save()
+
+    def name(self, key):
+        with self.lock:
+            return self.items[key]["name"] if key in self.items else ""
+
+    def settings(self, key):
+        with self.lock:
+            return dict(self.items[key]["settings"]) if key in self.items else {}
+
+    def update(self, key, changes=None, name=None, reset=False):
+        with self.lock:
+            device = self.register(key)
+            if not device:
+                raise ValueError("This screen can't be saved. Remove unused screens on the admin page.")
+            if name is not None:
+                name = name.strip() if isinstance(name, str) else ""
+                if not 0 < len(name) <= 40 or not name.isprintable():
+                    raise ValueError("The name must have 1 to 40 characters")
+                device["name"] = name
+            if reset:
+                device["settings"] = {}
+            device["settings"].update(changes or {})
+            self.save()
+
+    def remove(self, key):
+        with self.lock:
+            if self.items.pop(key, None):
+                self.save()
+
+    def listing(self):
+        with self.lock:
+            return sorted(({"id": k, **v, "settings": dict(v["settings"])} for k, v in self.items.items()),
+                          key=lambda d: d["name"].lower())
+
+
+def make_handler(library, settings, max_size, cache, token, admin_password, config_path, devices):
     save_lock = threading.Lock()
 
     class Handler(BaseHTTPRequestHandler):
@@ -185,18 +281,43 @@ def make_handler(library, settings, max_size, cache, token, admin_password, conf
 
         def status(self):
             self.json({"settings": {k: settings[k] for k in DEFAULTS}, "photos": len(library.files),
-                       "scanned": library.scanned})
+                       "scanned": library.scanned, "devices": devices.listing()})
+
+        def config_for(self, client):
+            return {**settings, **devices.settings(client)}
+
+        def read_json(self):
+            length = int(self.headers.get("Content-Length", 0))
+            if not 0 < length <= 10000:
+                raise ValueError("Bad request size")
+            body = json.loads(self.rfile.read(length))
+            if not isinstance(body, dict):
+                raise ValueError("Expected an object")
+            return body
+
+        def save_quick_settings(self, client):
+            if not self.authorized():
+                return self.send(b"Unauthorized", "text/plain", 401)
+            # Other websites can't send this type, which matters when no access token is set
+            if self.headers.get_content_type() != "application/json":
+                raise ValueError("Expected JSON")
+            changes = validate(self.read_json())
+            blocked = [key for key in changes if key not in QUICK_SETTINGS]
+            if blocked:
+                raise ValueError(f"Only the admin page can change {blocked[0]}")
+            devices.update(client, changes)
+            self.json(self.config_for(client))
 
         def do_POST(self):
-            path = urlsplit(self.path).path
+            url = urlsplit(self.path)
+            path = url.path
             try:
+                if path == "/api/Device":
+                    return self.save_quick_settings(parse_qs(url.query).get("clientIdentifier", [""])[0])
                 if not self.is_admin():
                     return
                 if path == "/api/admin/settings":
-                    length = int(self.headers.get("Content-Length", 0))
-                    if not 0 < length <= 10000:
-                        raise ValueError("Bad request size")
-                    changes = validate(json.loads(self.rfile.read(length)))
+                    changes = validate(self.read_json())
                     with save_lock:
                         saved = json.loads(config_path.read_text()) if config_path.exists() else {}
                         saved.update(changes)
@@ -204,6 +325,16 @@ def make_handler(library, settings, max_size, cache, token, admin_password, conf
                         temp.write_text(json.dumps(saved, indent=2))
                         temp.replace(config_path)
                         settings.update(changes)
+                elif path in ("/api/admin/device", "/api/admin/device/remove"):
+                    body = self.read_json()
+                    key = body.get("id")
+                    if key not in [d["id"] for d in devices.listing()]:
+                        raise ValueError("That screen is no longer in the list")
+                    if path.endswith("/remove"):
+                        devices.remove(key)
+                    else:
+                        devices.update(key, validate(body.get("settings", {})), body.get("name"),
+                                       body.get("reset") is True)
                 elif path == "/api/admin/rescan":
                     with library.lock:
                         library.scan()
@@ -226,14 +357,20 @@ def make_handler(library, settings, max_size, cache, token, admin_password, conf
             client = parse_qs(url.query).get("clientIdentifier", [""])[0]
             try:
                 if parts == ["api", "Config"]:
-                    return self.json(settings)  # display settings only, so left public
+                    if client and self.authorized():
+                        devices.touch(client)
+                    return self.json(self.config_for(client))  # display settings only, so left public
                 if parts == ["admin"]:
                     return self.send((HERE / "admin.html").read_bytes(), "text/html; charset=utf-8")
                 if parts == ["api", "admin", "settings"]:
                     return self.status() if self.is_admin() else None
                 if parts[0] == "api" and not self.authorized():
                     return self.send(b"Unauthorized", "text/plain", 401)
+                if parts == ["api", "Device"]:
+                    return self.json({"name": devices.name(client)})
                 if parts == ["api", "Asset"]:
+                    if client:
+                        devices.touch(client)
                     assets = (describe(k, p) for k, p in library.batch(client))
                     return self.json([a for a in assets if a])
                 if len(parts) == 4 and parts[:2] == ["api", "Asset"]:
@@ -297,7 +434,7 @@ def main():
     admin_password = os.environ.get("ADMIN_PASSWORD", "")
     print("Admin page: /admin" if admin_password else "Admin page is off: set ADMIN_PASSWORD to enable it")
     handler = make_handler(library, {**DEFAULTS, **user, **FIXED}, args.max_size, args.cache, token,
-                           admin_password, args.config)
+                           admin_password, args.config, Devices(args.config.with_name("devices.json")))
     ThreadingHTTPServer.request_queue_size = 128
     ThreadingHTTPServer((args.host, args.port), handler).serve_forever()
 

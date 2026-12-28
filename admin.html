@@ -10,6 +10,11 @@
   input, select, button { font: inherit; padding: .35rem .6rem; }
   input:not([type=checkbox]), select { width: 12rem; box-sizing: border-box; }
   fieldset { border: 1px solid #8886; border-radius: 8px; margin: 0 0 1rem; }
+  output { font-variant-numeric: tabular-nums; margin-left: auto; }
+  .own { font-weight: 600; }
+  .own span::after { content: "own"; font-size: .7rem; font-weight: 400; padding: .1rem .4rem; border: 1px solid; border-radius: 1rem; margin-left: .5rem; }
+  #target { width: 20rem; min-width: 0; }
+  .hint { font-size: .85rem; opacity: .75; }
   #message { min-height: 1.4em; }
 </style>
 <h1>Folder to Display admin</h1>
@@ -20,12 +25,25 @@
 <div id="panel" hidden>
   <p id="info"></p>
   <form id="settings">
+    <fieldset>
+      <legend>Screens</legend>
+      <label>Settings for <select id="target"></select></label>
+      <p class="hint" id="target-hint"></p>
+      <div id="device" hidden>
+        <label>Screen name <input id="name" maxlength="40"></label>
+        <p>
+          <button type="button" id="reset">Use shared settings</button>
+          <button type="button" id="remove">Remove screen</button>
+        </p>
+      </div>
+    </fieldset>
     <div id="fields"></div>
     <button>Save</button>
   </form>
   <p>
     <button type="button" data-action="rescan">Rescan photos</button>
     <button type="button" data-action="clear-cache">Clear image cache</button>
+    <a href="/">Open slideshow</a>
     <button type="button" id="logout">Sign out</button>
   </p>
 </div>
@@ -36,13 +54,13 @@ const GROUPS = {
     ["interval", "Seconds per photo (not grid)", "number"],
     ["transitionDuration", "Transition seconds (0-5)", "number"],
     ["layout", "Layout", ["splitview", "tripleview", "grid", "single"]],
-    ["gridColumns", "Grid columns (1-10)", "number"],
-    ["gridRows", "Grid rows (1-10)", "number"],
+    ["gridColumns", "Vertical Photos (grid)", "range"],
+    ["gridRows", "Horizontal Photos (grid)", "range"],
     ["gridChangeCount", "Grid: photos changed at once (1-10)", "number"],
     ["gridInterval", "Grid: seconds between changes (0.1-5)", "number"],
     ["imageZoom", "Zoom", "checkbox"],
     ["imagePan", "Pan", "checkbox"],
-    ["imageFill", "Fill the screen (crops)", "checkbox"],
+    ["imageFill", "Crop/Fill Space", "checkbox"],
     ["showProgressBar", "Progress bar", "checkbox"],
   ],
   Captions: [
@@ -60,6 +78,7 @@ const GROUPS = {
 };
 const $ = (id) => document.getElementById(id);
 const inputs = {};
+const labels = {};
 for (const [title, fields] of Object.entries(GROUPS)) {
   const set = document.createElement("fieldset");
   set.append(Object.assign(document.createElement("legend"), { textContent: title }));
@@ -77,11 +96,27 @@ for (const [title, fields] of Object.entries(GROUPS)) {
       }
     }
     inputs[key] = input;
-    label.append(text, input);
+    labels[key] = label;
+    label.append(Object.assign(document.createElement("span"), { textContent: text }));
+    if (type === "range") {
+      Object.assign(input, { min: 1, max: 16 });
+      const output = document.createElement("output");
+      input.oninput = () => (output.value = input.value);
+      label.append(output);
+    }
+    label.append(input);
     set.append(label);
   }
   $("fields").append(set);
 }
+
+let data = null; // the server's last answer
+let target = ""; // id of the screen being edited, or "" for the shared settings
+let thisScreen = "";
+try {
+  thisScreen = JSON.parse(localStorage.getItem("clientIdentifier")) || "";
+} catch { /* this browser has never shown the slideshow */ }
+if (location.hash === "#this-screen") target = thisScreen;
 
 let password = sessionStorage.getItem("admin") || "";
 
@@ -102,14 +137,38 @@ async function call(path, body) {
     throw new Error("Wrong password, or the admin page is turned off.");
   }
   if (!response.ok) throw new Error(await response.text());
-  const data = await response.json();
-  for (const [key, input] of Object.entries(inputs)) {
-    if (input.type === "checkbox") input.checked = data.settings[key];
-    else input.value = data.settings[key] ?? "";
-  }
+  data = await response.json();
+  render();
   $("info").textContent = `${data.photos} photos, last scanned ${new Date(data.scanned * 1000).toLocaleString()}`;
   sessionStorage.setItem("admin", password);
   show(true);
+}
+
+function read(input) {
+  if (input.type === "checkbox") return input.checked;
+  return ["number", "range"].includes(input.type) ? Number(input.value) : input.value.trim();
+}
+
+function render() {
+  const device = data.devices.find((item) => item.id === target);
+  if (!device) target = "";
+  $("target").replaceChildren(new Option("All screens (shared settings)", ""), ...data.devices.map((item) =>
+    new Option(item.name + (item.id === thisScreen ? " (this browser)" : ""), item.id)));
+  $("target").value = target;
+  $("device").hidden = !device;
+  $("name").required = !!device;
+  $("name").value = device ? device.name : "";
+  $("target-hint").textContent = device
+    ? `Last seen ${new Date(device.seen * 1000).toLocaleString()}. Settings marked "own" are set for this screen; the rest follow the shared ones.`
+    : "Used by every screen, except where a screen has its own setting.";
+  const values = { ...data.settings, ...(device && device.settings) };
+  for (const [key, input] of Object.entries(inputs)) {
+    if (input.type === "checkbox") input.checked = values[key];
+    else input.value = values[key] ?? "";
+    if (input.oninput) input.oninput();
+    input.shown = read(input);
+    labels[key].classList.toggle("own", !!device && key in device.settings);
+  }
 }
 
 async function run(path, body, done) {
@@ -132,11 +191,21 @@ $("settings").onsubmit = (event) => {
   event.preventDefault();
   const changes = {};
   for (const [key, input] of Object.entries(inputs)) {
-    changes[key] = input.type === "checkbox" ? input.checked
-      : input.type === "number" ? Number(input.value) : input.value.trim();
+    // A screen stores only what was changed for it, and follows the shared settings otherwise
+    if (!target || read(input) !== input.shown) changes[key] = read(input);
   }
-  run("settings", changes, "Saved. Frames will update within a minute.");
+  const done = "Saved. Frames will update within a minute.";
+  if (target) run("device", { id: target, name: $("name").value, settings: changes }, done);
+  else run("settings", changes, done);
 };
+$("target").onchange = () => {
+  target = $("target").value;
+  $("message").textContent = "";
+  render();
+};
+$("reset").onclick = () => run("device", { id: target, reset: true }, "This screen now follows the shared settings.");
+$("remove").onclick = () => run("device/remove", { id: target },
+  "Removed. A screen that is still open comes back with the shared settings.");
 for (const button of document.querySelectorAll("[data-action]")) {
   button.onclick = () => run(button.dataset.action, {}, "Done.");
 }
