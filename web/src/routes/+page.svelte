@@ -1,6 +1,7 @@
 <script lang="ts">
 	import * as api from '$lib/index';
 	import { onMount } from 'svelte';
+	import { MediaQuery } from 'svelte/reactivity';
 	import HomePage from '$lib/components/home-page/home-page.svelte';
 	import GridPage from '$lib/components/grid-page/grid-page.svelte';
 	import QuickSettings from '$lib/components/elements/quick-settings.svelte';
@@ -28,7 +29,9 @@
 		JSON.stringify(Object.entries($configStore).filter(([key]) => !liveSettings.includes(key)))
 	);
 
-	$effect(() => applyTheme($configStore));
+	// Followed by the automatic mode, also when it changes during the day
+	const deviceIsDark = new MediaQuery('(prefers-color-scheme: dark)');
+	$effect(() => applyTheme($configStore, deviceIsDark.current));
 
 	// Picks up changes made on the admin page. Reloading would leave full screen, so that is only
 	// done when the server was updated and has other settings than this page knows.

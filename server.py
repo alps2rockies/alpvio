@@ -116,7 +116,7 @@ NUMBERS = {"interval": (3, 3600), "transitionDuration": (0, 5), "gridInterval": 
 INTEGERS = ("gridColumns", "gridRows", "gridChangeCount")
 TENTHS = ("transitionDuration", "gridInterval")
 CHOICES = {"layout": ("single", "splitview", "tripleview", "quadview", "grid"), "style": ("none", "solid", "transition", "blur"),
-           "theme": ("night", "day"),
+           "theme": ("night", "day", "auto"),
            "background": ("blur", "black", "offblack", "darkgrey", "grey", "lightgrey", "white")}
 PATTERNS = {
     "photoDateFormat": r"(?:dd?|M{1,4}|yyyy|yy|E{1,4}|HH?|hh?|mm|a|[ ,./:-]){1,40}",

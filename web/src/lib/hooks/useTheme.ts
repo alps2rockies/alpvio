@@ -14,9 +14,9 @@ const lightBackgrounds = ['grey', 'lightgrey', 'white'];
 
 // The looks are defined in app.css. A chosen background color wins over the day or night one, and
 // the tone picks captions and buttons that stand out on it.
-export function applyTheme({ theme, background }: ClientSettingsDto) {
+export function applyTheme({ theme, background }: ClientSettingsDto, deviceIsDark: boolean) {
 	const data = document.documentElement.dataset;
-	data.theme = theme === 'day' ? 'day' : 'night';
+	data.theme = theme === 'day' || (theme === 'auto' && !deviceIsDark) ? 'day' : 'night';
 	data.background = background ?? 'blur';
 	const light =
 		data.background === 'blur'

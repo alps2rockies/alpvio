@@ -6,6 +6,7 @@
 		mdiFullscreen,
 		mdiFullscreenExit,
 		mdiMenu,
+		mdiThemeLightDark,
 		mdiWeatherNight,
 		mdiWhiteBalanceSunny
 	} from '@mdi/js';
@@ -33,6 +34,12 @@
 	const intervals = [
 		3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20, 25, 30, 40, 50, 60, 90, 120, 180, 300, 600, 900, 1800, 3600
 	];
+	// Each press of the mode button goes to the next one
+	const modes = [
+		{ theme: 'day', text: 'Day mode', icon: mdiWhiteBalanceSunny, next: 'night' },
+		{ theme: 'night', text: 'Night mode', icon: mdiWeatherNight, next: 'auto' },
+		{ theme: 'auto', text: 'Automatic mode (follows this device)', icon: mdiThemeLightDark, next: 'day' }
+	];
 	const checkboxes = [
 		['imageZoom', 'Zoom'],
 		['imagePan', 'Pan'],
@@ -46,7 +53,7 @@
 	let message = $state('');
 	let unsaved: api.ClientSettingsDto = $state({});
 	let values = $derived({ ...$configStore, ...unsaved });
-	const isDay = $derived(values.theme === 'day');
+	const mode = $derived(modes.find((x) => x.theme === values.theme) ?? modes[1]);
 	const isGrid = $derived(values.layout === 'grid');
 
 	// The slider position nearest to a time that was typed on the admin page
@@ -197,9 +204,21 @@
 			aria-label="Quick settings"
 			class="fixed top-18 right-3 z-200 flex max-h-[calc(100vh-5.5rem)] w-80 max-w-[calc(100vw-1.5rem)] flex-col gap-3 overflow-y-auto rounded-xl bg-frame-panel/95 p-4 text-base text-frame-panel-text shadow-2xl"
 		>
-			<div>
-				<h2 class="text-lg font-semibold">{screenName || 'This screen'}</h2>
-				<p class="text-sm opacity-75">Changes apply to this screen only.</p>
+			<div class="flex items-start justify-between gap-3">
+				<div class="min-w-0">
+					<h2 class="text-lg font-semibold wrap-break-word">{screenName || 'This screen'}</h2>
+					<p class="text-sm opacity-75">Changes apply to this screen only.</p>
+				</div>
+				<button
+					type="button"
+					id="mode"
+					class="action flex-none"
+					title={mode.text}
+					aria-label={mode.text}
+					onclick={() => change({ theme: mode.next })}
+				>
+					<Icon path={mode.icon} size="1.5rem" ariaHidden />
+				</button>
 			</div>
 
 			{#if canFullscreen}
@@ -212,15 +231,6 @@
 					{isFullscreen ? 'Exit full screen' : 'Full screen'}
 				</button>
 			{/if}
-			<button
-				type="button"
-				class="action flex items-center justify-center gap-2"
-				onclick={() => change({ theme: isDay ? 'night' : 'day' })}
-			>
-				<Icon path={isDay ? mdiWeatherNight : mdiWhiteBalanceSunny} size="1.3rem" ariaHidden />
-				{isDay ? 'Switch to Night mode' : 'Switch to Day mode'}
-			</button>
-
 			<div role="group" aria-label="Background">
 				<span class="flex justify-between">
 					Background<output>{backgrounds.find(([value]) => value === values.background)?.[1]}</output>

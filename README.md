@@ -61,7 +61,8 @@ Screens are stored in `devices.json`, beside `config.json`.
   off in the grid; `imageFill` crops photos to fill each cell
 - In the grid, a landscape photo takes two cells side by side. In a grid one photo across, or in a
   cell left over when only landscape photos are available, it takes one
-- `theme`: `night` (dark, the default) or `day` (light), for the slideshow, its menu and the admin page
+- `theme`: `night` (dark, the default), `day` (light) or `auto` (follows the light or dark setting of
+  each device), for the slideshow, its menu and the admin page
 - `background`: what shows around photos. `blur` is a blurred copy of the photo; in the grid it is
   plain black, or off-white in `day`. `black`, `offblack`, `darkgrey`, `grey`, `lightgrey` and `white` are
   used in every layout, whatever the `theme`
