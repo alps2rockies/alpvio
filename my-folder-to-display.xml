@@ -1,7 +1,8 @@
 <?xml version="1.0"?>
 <Container version="2">
   <Name>folder-to-display</Name>
-  <Repository>folder-to-display:latest</Repository>
+  <Repository>ghcr.io/alps2rockies/folder-to-display:latest</Repository>
+  <Registry>https://github.com/alps2rockies/folder-to-display/pkgs/container/folder-to-display</Registry>
   <Network>bridge</Network>
   <Shell>sh</Shell>
   <Privileged>false</Privileged>
