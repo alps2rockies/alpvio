@@ -22,13 +22,11 @@
   .own > span:first-child::after { content: "own"; font-size: .7rem; font-weight: 400; padding: .1rem .4rem; border: 1px solid; border-radius: 1rem; margin-left: .5rem; }
   #target { flex: 1; min-width: 0; max-width: 20rem; }
   .hint { font-size: .85rem; opacity: .75; }
-  /* Wide displays: screens on the left, their settings in as many columns as fit */
+  /* Wide displays: screens on the left, their settings in one list on the right */
   @media (min-width: 60rem) {
-    body.signed-in { max-width: 100rem; padding: 0 2rem; }
-    #settings { display: grid; grid-template-columns: minmax(24rem, 1fr) 2.5fr; gap: 0 1.5rem; align-items: start; }
+    body.signed-in { max-width: 80rem; padding: 0 2rem; }
+    #settings { display: grid; grid-template-columns: minmax(24rem, 2fr) 3fr; gap: 0 1.5rem; align-items: start; }
     #settings .actions { grid-column: 1 / -1; }
-    .fields { columns: 22rem; column-gap: 2.5rem; }
-    .fields .field { break-inside: avoid; margin: 0; padding: .3rem 0; }
   }
   #message { min-height: 1.4em; }
 </style>
