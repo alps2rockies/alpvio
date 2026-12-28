@@ -88,8 +88,8 @@ const GROUPS = {
     ["transitionDuration", "Transition seconds (0-5)", "number"],
     ["layout", "Layout", [["single", "Single"], ["splitview", "Split view"],
       ["tripleview", "Triple view"], ["quadview", "Quad view"], ["grid", "Grid"]]],
-    ["gridColumns", "Vertical Photos (grid)", "range", [1, 16]],
-    ["gridRows", "Horizontal Photos (grid)", "range", [1, 16]],
+    ["gridColumns", "Vertical Photos (grid)", "range", [1, 20]],
+    ["gridRows", "Horizontal Photos (grid)", "range", [1, 20]],
     ["gridChangeCount", "Grid: photos changed at once (1-10)", "number"],
     ["gridInterval", "Grid: seconds between changes (0.1-5)", "number"],
     ["imageZoom", "Zoom", "checkbox"],
@@ -170,12 +170,13 @@ for (const [title, fields] of Object.entries(GROUPS)) {
   $("fields").append(set);
 }
 
-// Only one of the grid's two sizes may be above 8, so going there pushes the other one back
+// Only one of the grid's two sizes may be above this, so going there pushes the other one back
+const GRID_LIMIT = 10;
 for (const [key, other] of [["gridColumns", "gridRows"], ["gridRows", "gridColumns"]]) {
-  inputs[key].title = "Only one of Vertical and Horizontal Photos can be above 8";
+  inputs[key].title = `Only one of Vertical and Horizontal Photos can be above ${GRID_LIMIT}`;
   inputs[key].addEventListener("input", () => {
-    if (Math.min(inputs[key].value, inputs[other].value) > 8) {
-      inputs[other].value = 8;
+    if (Math.min(inputs[key].value, inputs[other].value) > GRID_LIMIT) {
+      inputs[other].value = GRID_LIMIT;
       inputs[other].oninput();
     }
   });
@@ -245,10 +246,10 @@ function render() {
     ? `Last seen ${new Date(device.seen * 1000).toLocaleString()}. Settings marked "own" are set for this screen; the rest follow the shared ones.`
     : "Used by every screen, except where a screen has its own setting.";
   const values = { ...data.settings, ...(device && device.settings) };
-  if (Math.min(values.gridColumns, values.gridRows) > 8) {
+  if (Math.min(values.gridColumns, values.gridRows) > GRID_LIMIT) {
     // The same choice as the server: a screen's own size wins over a shared one
     const own = device ? device.settings : {};
-    values["gridRows" in own && !("gridColumns" in own) ? "gridColumns" : "gridRows"] = 8;
+    values["gridRows" in own && !("gridColumns" in own) ? "gridColumns" : "gridRows"] = GRID_LIMIT;
   }
   for (const [key, input] of Object.entries(inputs)) {
     if (input.type === "checkbox") input.checked = values[key];

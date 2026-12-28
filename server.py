@@ -206,7 +206,7 @@ def render(path, max_size, cache):
 
 BOOLEANS = ("imageZoom", "imagePan", "imageFill", "showProgressBar", "showPhotoDate", "showAlbumName")
 NUMBERS = {"interval": (3, 3600), "transitionDuration": (0, 5), "gridInterval": (0.1, 5), "gridChangeCount": (1, 10),
-           "gridColumns": (1, 16), "gridRows": (1, 16), "borderSize": (0, 40), "cacheLimit": (0, 1000)}
+           "gridColumns": (1, 20), "gridRows": (1, 20), "borderSize": (0, 40), "cacheLimit": (0, 1000)}
 INTEGERS = ("gridColumns", "gridRows", "gridChangeCount", "borderSize")
 TENTHS = ("transitionDuration", "gridInterval", "cacheLimit")
 SERVER_ONLY = ("cacheLimit",)  # about the server, so not part of what a screen gets or stores
@@ -250,7 +250,7 @@ def validate(changes):
     return clean
 
 
-GRID_LIMIT = 8  # only one of the grid's two sizes may be larger
+GRID_LIMIT = 10  # only one of the grid's two sizes may be larger
 
 
 def limit_grid(values, chosen=()):
@@ -310,6 +310,9 @@ class Devices:
             newer = {k: known.pop(k) for k in ("theme", "background", "borderSize") if k in known}
             if known.get("layout") == "quadview":
                 newer["layout"], known["layout"] = "quadview", "tripleview"
+            for size in ("gridColumns", "gridRows"):
+                if known.get(size, 0) > 16:
+                    newer[size], known[size] = known[size], 16
             stored[key] = {**item, "settings": known, **({"newer": newer} if newer else {})}
         temp = self.path.with_suffix(".tmp")
         temp.write_text(json.dumps(stored, indent=2))
