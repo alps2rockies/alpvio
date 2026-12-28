@@ -38,6 +38,8 @@
 	const fadeMs = $derived(($configStore.transitionDuration ?? 1) * 1000);
 
 	const cellCount = columns * rows;
+	// Landscape photos can take two cells, which needs at least two columns
+	const doubleWide = $configStore.gridWideCells !== false && columns > 1;
 	const MAX_WAITING = 8;
 
 	let tiles: Tile[] = $state.raw([]);
@@ -62,9 +64,8 @@
 	let timer: number | undefined;
 	let cursorTimer: number | undefined;
 
-	// Landscape photos take two cells, which needs at least two columns
 	function wantedSpan(asset: api.AssetResponseDto): 1 | 2 {
-		return columns > 1 && isWideAsset(asset) ? 2 : 1;
+		return doubleWide && isWideAsset(asset) ? 2 : 1;
 	}
 
 	async function download(asset: api.AssetResponseDto): Promise<Photo> {

@@ -278,6 +278,15 @@
 						/>
 					</label>
 				{/each}
+				<label class="flex items-center gap-3">
+					<input
+						class="size-5"
+						type="checkbox"
+						checked={values.gridWideCells !== false}
+						onchange={(event) => change({ gridWideCells: event.currentTarget.checked })}
+					/>
+					Landscape photos take two spaces
+				</label>
 			{:else}
 				<label class="block">
 					<span class="flex justify-between">

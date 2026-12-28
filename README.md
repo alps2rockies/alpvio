@@ -68,7 +68,8 @@ Screens are stored in `devices.json`, beside `config.json`.
   the number of photos down): 1 to 20, used by the `grid` layout. Only one of the two can be above 12. Photos repeat if there are too
   few to fill the grid. Captions, zoom and pan are
   off in the grid; `imageFill` crops photos to fill each cell
-- In the grid, a landscape photo takes two cells side by side. In a grid one photo across, or in a
+- `gridWideCells`: `true` lets a landscape photo take two cells side by side, so a row holds fewer
+  photos than the number across. With `false` every photo takes one. In a grid one photo across, or in a
   cell left over when only landscape photos are available, it takes one
 - `theme`: `night` (dark, the default), `day` (light) or `auto` (follows the light or dark setting of
   each device), for the slideshow, its menu and the admin page

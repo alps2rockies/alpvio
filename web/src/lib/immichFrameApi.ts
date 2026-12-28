@@ -197,6 +197,7 @@ export type ClientSettingsDto = {
     theme?: string;
     background?: string;
     borderSize?: number;
+    gridWideCells?: boolean;
     layout?: string | null;
     language?: string | null;
 };

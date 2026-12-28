@@ -21,6 +21,7 @@ DEFAULTS = {
     "showProgressBar": True, "showPhotoDate": True, "photoDateFormat": "MM/dd/yyyy",
     "showAlbumName": False, "style": "none", "language": "en",
     "baseFontSize": None, "theme": "night", "background": "blur", "borderSize": 2,
+    "gridWideCells": True,
     "cacheLimit": 0, "maxImageSize": 2560, "rescanSeconds": 300,
 }
 # Features the folder version does not have
@@ -204,7 +205,7 @@ def render(path, max_size, cache):
     return data, "image/jpeg"
 
 
-BOOLEANS = ("imageZoom", "imagePan", "imageFill", "showProgressBar", "showPhotoDate", "showAlbumName")
+BOOLEANS = ("gridWideCells", "imageZoom", "imagePan", "imageFill", "showProgressBar", "showPhotoDate", "showAlbumName")
 NUMBERS = {"interval": (3, 3600), "transitionDuration": (0, 5), "gridInterval": (0.1, 5), "gridChangeCount": (1, 30),
            "gridColumns": (1, 20), "gridRows": (1, 20), "borderSize": (0, 40), "cacheLimit": (0, 1000),
            "maxImageSize": (256, 7680), "rescanSeconds": (10, 86400)}
@@ -266,7 +267,7 @@ def limit_grid(values, chosen=()):
 # What a screen's own menu may change. It needs only the access token, not the admin password.
 QUICK_SETTINGS = ("interval", "transitionDuration", "layout", "gridColumns", "gridRows",
                   "gridChangeCount", "imageZoom", "imagePan", "imageFill", "theme", "background",
-                  "borderSize")
+                  "borderSize", "gridWideCells")
 
 
 class Devices:
@@ -309,7 +310,7 @@ class Devices:
             # The first version with screens rejects the whole file over a setting it doesn't know, so
             # later settings are kept apart. That makes it safe to go back to it.
             known = dict(item["settings"])
-            newer = {k: known.pop(k) for k in ("theme", "background", "borderSize") if k in known}
+            newer = {k: known.pop(k) for k in ("theme", "background", "borderSize", "gridWideCells") if k in known}
             if known.get("layout") == "quadview":
                 newer["layout"], known["layout"] = "quadview", "tripleview"
             for number, highest in (("gridColumns", 16), ("gridRows", 16), ("gridChangeCount", 10)):

@@ -19,5 +19,6 @@
   "theme": "night",
   "background": "blur",
   "borderSize": 2,
+  "gridWideCells": true,
   "cacheLimit": 0
 }
