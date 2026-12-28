@@ -12,7 +12,8 @@
 	} from '@mdi/js';
 	import Icon from './icon.svelte';
 	import { configStore } from '$lib/stores/config.store';
-	import { frameShape, gridLayout } from '$lib/constants/grid';
+	import { FRAME_SHAPES, frameShape } from '$lib/constants/grid';
+	import { gridPhotoCount } from '$lib/stores/grid.store';
 	import { backgrounds } from '$lib/hooks/useTheme';
 
 	const SAVE_DELAY_MS = 300;
@@ -51,9 +52,6 @@
 	let values = $derived({ ...$configStore, ...unsaved });
 	const mode = $derived(modes.find((x) => x.theme === values.theme) ?? modes[1]);
 	const isGrid = $derived(values.layout === 'grid');
-	let innerWidth = $state(window.innerWidth);
-	let innerHeight = $state(window.innerHeight);
-	const grid = $derived(gridLayout(values, innerWidth, innerHeight));
 
 	// The slider position nearest to a time that was typed on the admin page
 	const intervalStep = $derived.by(() => {
@@ -172,8 +170,6 @@
 	});
 </script>
 
-<svelte:window bind:innerWidth bind:innerHeight />
-
 <div bind:this={root} data-quick-settings>
 	{#if buttonVisible || open}
 		<button
@@ -253,7 +249,7 @@
 			{#if isGrid}
 				<label class="block">
 					<span class="flex justify-between">
-						Grid size<output>{grid.columns} across, {grid.rows} down</output>
+						Grid size<output>{$gridPhotoCount} {$gridPhotoCount === 1 ? 'photo' : 'photos'}</output>
 					</span>
 					<input
 						class="w-full"
@@ -269,11 +265,11 @@
 					<input
 						class="w-full"
 						type="range"
-						min="-3"
-						max="3"
-						value={values.gridShape}
+						min="0"
+						max={FRAME_SHAPES.length - 1}
+						value={FRAME_SHAPES.indexOf(frameShape(values))}
 						aria-valuetext={frameShape(values).text}
-						oninput={(event) => change({ gridShape: event.currentTarget.valueAsNumber })}
+						oninput={(event) => change({ gridShape: FRAME_SHAPES[event.currentTarget.valueAsNumber].value })}
 					/>
 				</label>
 				<label class="block">

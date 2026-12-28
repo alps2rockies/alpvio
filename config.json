@@ -3,7 +3,7 @@
   "transitionDuration": 1,
   "layout": "splitview",
   "gridSize": 5,
-  "gridShape": 1,
+  "gridShape": "4:3",
   "gridChangeCount": 1,
   "gridInterval": 2.0,
   "imageZoom": true,

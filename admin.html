@@ -95,8 +95,8 @@ const GROUPS = {
     ["layout", "Layout", [["single", "Single"], ["splitview", "Split view"],
       ["tripleview", "Triple view"], ["quadview", "Quad view"], ["grid", "Grid"]]],
     ["gridSize", "Grid size (photos along the longer side)", "range", [1, 20]],
-    ["gridShape", "Grid: frame shape", "range", [-3, 3],
-      ["Tall 9:16", "Tall 2:3", "Tall 3:4", "Square", "Wide 4:3", "Wide 3:2", "Wide 16:9"]],
+    ["gridShape", "Grid: frame shape", "range", [0, 8],
+      ["9:16", "2:3", "3:4", "4:5", "1:1", "5:4", "4:3", "3:2", "16:9"]],
     ["gridWideCells", "Grid: photos can take two frames", "checkbox"],
     ["gridChangeCount", "Grid: photos changed at once (1-30)", "number"],
     ["gridInterval", "Grid: seconds between changes (0.1-5)", "number"],
@@ -124,7 +124,7 @@ for (const [title, fields] of Object.entries(GROUPS)) {
   set.append(Object.assign(document.createElement("legend"), { textContent: title }));
   const box = Object.assign(document.createElement("div"), { className: "fields" });
   set.append(box);
-  for (const [key, text, type, hint, names] of fields) {
+  for (const [key, text, type, hint, choices] of fields) {
     // A label would pass clicks beside the buttons on to the first one
     const label = document.createElement(type === "swatches" ? "div" : "label");
     label.className = "field";
@@ -148,9 +148,12 @@ for (const [title, fields] of Object.entries(GROUPS)) {
       [input.min, input.max] = hint;
       const output = document.createElement("output");
       input.oninput = () => {
-        output.value = names ? names[input.value - input.min] : input.value;
-        if (names) input.setAttribute("aria-valuetext", output.value);
+        const position = Number(input.value);
+        output.value = !choices ? position
+          : position === 4 ? "Square" : `${position < 4 ? "Tall" : "Wide"} ${choices[position]}`;
+        if (choices) input.setAttribute("aria-valuetext", output.value);
       };
+      input.choices = choices;
       label.append(output);
     }
     if (type === "swatches") {
@@ -234,6 +237,7 @@ async function call(path, body) {
 
 function read(input) {
   if (input.type === "checkbox") return input.checked;
+  if (input.choices) return input.choices[input.value];
   return ["number", "range"].includes(input.type) ? Number(input.value) : input.value.trim();
 }
 
@@ -252,7 +256,7 @@ function render() {
   const values = { ...data.settings, ...(device && device.settings) };
   for (const [key, input] of Object.entries(inputs)) {
     if (input.type === "checkbox") input.checked = values[key];
-    else input.value = values[key] ?? "";
+    else input.value = input.choices ? input.choices.indexOf(values[key]) : values[key] ?? "";
     if (input.oninput) input.oninput();
     input.shown = read(input);
     labels[key].classList.toggle("own", !!device && key in device.settings);

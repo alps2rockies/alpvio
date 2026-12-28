@@ -191,7 +191,7 @@ export type ClientSettingsDto = {
     imageFill?: boolean;
     playAudio?: boolean;
     gridSize?: number;
-    gridShape?: number;
+    gridShape?: string;
     gridChangeCount?: number;
     gridInterval?: number;
     theme?: string;

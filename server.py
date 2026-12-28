@@ -16,7 +16,7 @@ WEB = HERE / "web" / "build"
 
 DEFAULTS = {
     "interval": 20, "transitionDuration": 1, "layout": "splitview",
-    "gridSize": 5, "gridShape": 1, "gridChangeCount": 1, "gridInterval": 2.0,
+    "gridSize": 5, "gridShape": "4:3", "gridChangeCount": 1, "gridInterval": 2.0,
     "imageZoom": True, "imagePan": False, "imageFill": False,
     "showProgressBar": True, "showPhotoDate": True, "photoDateFormat": "MM/dd/yyyy",
     "showAlbumName": False, "style": "none", "language": "en",
@@ -207,14 +207,16 @@ def render(path, max_size, cache):
 
 BOOLEANS = ("gridWideCells", "imageZoom", "imagePan", "imageFill", "showProgressBar", "showPhotoDate", "showAlbumName")
 NUMBERS = {"interval": (1, 3600), "transitionDuration": (0, 5), "gridInterval": (0.1, 5), "gridChangeCount": (1, 30),
-           "gridColumns": (1, 20), "gridRows": (1, 20), "gridSize": (1, 20), "gridShape": (-3, 3),
+           "gridColumns": (1, 20), "gridRows": (1, 20), "gridSize": (1, 20),
            "borderSize": (0, 40), "cacheLimit": (0, 1000),
            "maxImageSize": (256, 7680), "rescanSeconds": (10, 86400)}
-INTEGERS = ("gridColumns", "gridRows", "gridSize", "gridShape", "gridChangeCount", "borderSize", "maxImageSize",
+INTEGERS = ("gridColumns", "gridRows", "gridSize", "gridChangeCount", "borderSize", "maxImageSize",
             "rescanSeconds")
 TENTHS = ("transitionDuration", "gridInterval", "cacheLimit")
 SERVER_ONLY = ("cacheLimit", "maxImageSize", "rescanSeconds")  # about the server, so not part of what a screen gets or stores
-CHOICES = {"layout": ("single", "splitview", "tripleview", "quadview", "grid"), "style": ("none", "solid", "transition", "blur"),
+FRAME_SHAPES = {"9:16": 9 / 16, "2:3": 2 / 3, "3:4": 3 / 4, "4:5": 4 / 5, "1:1": 1,
+                "5:4": 5 / 4, "4:3": 4 / 3, "3:2": 3 / 2, "16:9": 16 / 9}
+CHOICES = {"gridShape": tuple(FRAME_SHAPES), "layout": ("single", "splitview", "tripleview", "quadview", "grid"), "style": ("none", "solid", "transition", "blur"),
            "theme": ("night", "day", "auto"),
            "background": ("blur", "black", "offblack", "darkgrey", "grey", "lightgrey", "white")}
 PATTERNS = {
@@ -255,11 +257,12 @@ def validate(changes):
 
 
 OLD_GRID = ("gridColumns", "gridRows")  # kept in the files for older versions, but no longer used
-FRAME_SHAPES = {-3: 9 / 16, -2: 2 / 3, -1: 3 / 4, 0: 1, 1: 4 / 3, 2: 3 / 2, 3: 16 / 9}
 
 
 def convert_grid(own, shared):
     """Adds the grid size and frame shape that match older column and row numbers on a 16:9 screen."""
+    if type(own.get("gridShape")) is int:  # one beta stored a slider position
+        own["gridShape"] = {-3: "9:16", -2: "2:3", -1: "3:4", 0: "1:1", 2: "3:2", 3: "16:9"}.get(own["gridShape"], "4:3")
     if any(k in own for k in OLD_GRID) and not ("gridSize" in own or "gridShape" in own):
         columns, rows = ({"gridColumns": 4, "gridRows": 3, **shared, **own}[k] for k in OLD_GRID)
         ratio = (16 / columns) / (9 / rows)
@@ -300,6 +303,8 @@ class Devices:
     def readable(settings):
         """Drops settings this version doesn't know, instead of losing every screen over one."""
         clean = {}
+        if type(settings.get("gridShape")) is int:
+            convert_grid(settings, {})
         for key, value in settings.items():
             try:
                 clean.update(validate({key: value}))

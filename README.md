@@ -68,8 +68,8 @@ Screens are stored in `devices.json`, beside `config.json`.
   gives more and smaller photos. The numbers across and down follow the window, also when a device is
   rotated, up to about 240 frames. Photos repeat if there are too few to fill the grid. Captions, zoom and
   pan are off in the grid; `imageFill` crops photos to fill each frame
-- `gridShape`: the shape of the frames. -3, -2, -1 are tall (9:16, 2:3, 3:4), 0 is square and 1, 2, 3 are
-  wide (4:3, 3:2, 16:9). It doesn't affect which photos are shown
+- `gridShape`: the shape of the frames, from tall to wide: `9:16`, `2:3`, `3:4`, `4:5`, `1:1`, `5:4`, `4:3`,
+  `3:2` or `16:9`. It doesn't affect which photos are shown
 - `gridWideCells`: `true` lets a wide photo take two tall frames side by side, and a tall photo take two
   wide frames, one above the other. In square frames, or with `false`, every photo takes one
 - `gridColumns` and `gridRows` from older versions are converted to the nearest size and shape

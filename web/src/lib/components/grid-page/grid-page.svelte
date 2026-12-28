@@ -5,6 +5,7 @@
 	import { configStore } from '$lib/stores/config.store';
 	import { isTallAsset, isWideAsset } from '$lib/constants/asset-type';
 	import { gridLayout } from '$lib/constants/grid';
+	import { gridPhotoCount } from '$lib/stores/grid.store';
 	import { authSecretStore, clientIdentifierStore } from '$lib/stores/persist.store';
 	import { applyBaseFontSize } from '$lib/hooks/useTheme';
 	import { page } from '$app/state';
@@ -430,6 +431,7 @@
 		cursorTimer = window.setTimeout(() => (cursorVisible = false), 2000);
 	}
 
+	$effect(() => gridPhotoCount.set(tiles.length));
 	$effect(() => applyBaseFontSize($configStore.baseFontSize));
 
 	onMount(() => {
