@@ -22,6 +22,7 @@ DEFAULTS = {
     "showAlbumName": False, "style": "none", "language": "en",
     "baseFontSize": None, "theme": "night", "background": "blur", "borderSize": 2,
     "gridWideCells": True, "accentColor": 0,
+    "fullscreenOnTap": True, "keepAwake": True,
     "cacheLimit": 0, "maxImageSize": 2560, "rescanSeconds": 300,
 }
 # Features the folder version does not have
@@ -205,7 +206,7 @@ def render(path, max_size, cache):
     return data, "image/jpeg"
 
 
-BOOLEANS = ("gridWideCells", "imageZoom", "imagePan", "imageFill", "showProgressBar", "showPhotoDate", "showAlbumName")
+BOOLEANS = ("fullscreenOnTap", "keepAwake", "gridWideCells", "imageZoom", "imagePan", "imageFill", "showProgressBar", "showPhotoDate", "showAlbumName")
 NUMBERS = {"interval": (1, 3600), "transitionDuration": (0, 5), "gridInterval": (0.1, 5), "gridChangeCount": (1, 30),
            "gridColumns": (1, 20), "gridRows": (1, 20), "gridSize": (1, 20),
            "borderSize": (0, 40), "accentColor": (0, 35), "cacheLimit": (0, 1000),
@@ -321,7 +322,7 @@ class Devices:
             known = dict(item["settings"])
             newer = {k: known.pop(k) for k in (
                 "theme", "background", "borderSize", "gridWideCells", "gridSize", "gridShape",
-                "accentColor") if k in known}
+                "accentColor", "fullscreenOnTap", "keepAwake") if k in known}
             if known.get("layout") == "quadview":
                 newer["layout"], known["layout"] = "quadview", "tripleview"
             for number, low, high in (("gridColumns", 1, 16), ("gridRows", 1, 16), ("gridChangeCount", 1, 10),

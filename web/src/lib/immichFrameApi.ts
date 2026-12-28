@@ -198,6 +198,8 @@ export type ClientSettingsDto = {
     background?: string;
     borderSize?: number;
     accentColor?: number;
+    fullscreenOnTap?: boolean;
+    keepAwake?: boolean;
     gridWideCells?: boolean;
     layout?: string | null;
     language?: string | null;

@@ -21,6 +21,9 @@
   .own { font-weight: 600; }
   .own > span:first-child::after { content: "own"; font-size: .7rem; font-weight: 400; padding: .1rem .4rem; border: 1px solid; border-radius: 1rem; margin-left: .5rem; }
   #target { flex: 1; min-width: 0; max-width: 20rem; }
+  /* Checkboxes side by side, each in front of its text */
+  .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 0 1rem; }
+  .pair .field { flex-direction: row-reverse; justify-content: flex-end; gap: .75rem; }
   .unused { opacity: .45; }
   .hint { font-size: .85rem; opacity: .75; }
   /* Wide displays: screens on the left, their settings in one list on the right */
@@ -169,6 +172,10 @@ const GROUPS = {
     ["imagePan", "Pan", "checkbox"],
     ["imageFill", "Crop Images / Fill Frame", "checkbox"],
   ],
+  "Phones and tablets": [
+    ["fullscreenOnTap", "Fullscreen on first tap", "checkbox"],
+    ["keepAwake", "Keep screen on (HTTPS)", "checkbox"],
+  ],
 };
 const BACKGROUNDS = {
   blur: ["Blur", "radial-gradient(circle at 30% 30%, #f9a8d4, transparent 60%), radial-gradient(circle at 75% 70%, #60a5fa, #6d28d9)"],
@@ -246,6 +253,13 @@ for (const [title, fields] of Object.entries(GROUPS)) {
     box.append(label);
   }
   $("fields").append(set);
+  if (title === "Phones and tablets") {
+    box.classList.add("pair");
+    set.append(Object.assign(document.createElement("p"), { className: "hint", textContent:
+      "Computers and TVs ignore these. iPhones have no full screen for web pages. " + (isSecureContext
+        ? "Keeping the screen on works on screens that open the slideshow with an https:// address."
+        : "This page is open without HTTPS. At this address, phones and tablets can't keep the screen on.") }));
+  }
 }
 
 inputs.cacheLimit = $("cache-limit");

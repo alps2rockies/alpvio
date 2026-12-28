@@ -4,6 +4,7 @@
 	import { MediaQuery } from 'svelte/reactivity';
 	import HomePage from '$lib/components/home-page/home-page.svelte';
 	import GridPage from '$lib/components/grid-page/grid-page.svelte';
+	import TouchScreen from '$lib/components/elements/touch-screen.svelte';
 	import QuickSettings from '$lib/components/elements/quick-settings.svelte';
 	import { configStore } from '$lib/stores/config.store';
 	import { clientIdentifierStore } from '$lib/stores/persist.store';
@@ -19,6 +20,8 @@
 		'background',
 		'borderSize',
 		'accentColor',
+		'fullscreenOnTap',
+		'keepAwake',
 		'transitionDuration',
 		'imageZoom',
 		'imagePan',
@@ -70,3 +73,4 @@
 	{/if}
 {/key}
 <QuickSettings />
+<TouchScreen />

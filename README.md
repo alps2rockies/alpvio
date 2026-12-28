@@ -82,6 +82,10 @@ Screens are stored in `devices.json`, beside `config.json`.
   with `blur` that is black, or off-white in `day`
 - `accentColor`: 0 to 35, the color of captions, the menu button and the controls. 0 is tan, and each step
   is 10 degrees further around the color wheel. It gets lighter or darker to stay readable
+- `fullscreenOnTap`, `keepAwake`: for phones and tablets; computers and TVs ignore them. The first tap opens
+  full screen (not on iPhones, which don't offer it to web pages), and the screen doesn't go to sleep.
+  Browsers offer the second one over HTTPS only, so it needs a reverse proxy with a certificate that the
+  device trusts. Without that, set the device itself to stay on
 - `gridChangeCount`: how many grid photos change together, 1 to 30. More than the grid holds changes all of it
 - `gridInterval`: seconds between grid changes, 0.1 to 5.0 (`interval` is not used by the grid)
 - `transitionDuration` is limited to 0 to 5.0
