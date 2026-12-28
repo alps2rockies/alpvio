@@ -8,16 +8,18 @@
 @source '../node_modules/@immich/ui';
 
 /*
-  The user-configurable slideshow palette. Kept under its own `frame-` prefix
+  The slideshow palette, for day and night. Kept under its own `frame-` prefix
   so it never collides with the @immich/ui tokens the admin UI is built on —
   `bg-primary` stays Immich's, `bg-frame-primary` is the frame's.
 
-  The underlying variables are set on :root at runtime from the server config
+  The underlying variables follow the data-theme attribute on :root
   (see $lib/hooks/useTheme), so they are declared inline to keep that live.
 */
 @theme inline {
 	--color-frame-primary: var(--primary-color);
 	--color-frame-secondary: var(--secondary-color);
+	--color-frame-panel: var(--panel-color);
+	--color-frame-panel-text: var(--panel-text-color);
 }
 
 @theme {
@@ -80,8 +82,24 @@
 	/* Default colors */
 	--primary-color: #f5deb3;
 	--secondary-color: #000000;
+	--panel-color: #171717;
+	--panel-text-color: #ffffff;
+	--panel-field-color: #262626;
+	--backdrop-filter: blur(40px) brightness(0.5);
+	--frame-halo: none;
 	font-family: 'Overpass', sans-serif;
 	/* Used by layouts to ensure proper spacing between navbar and content */
+}
+
+:root[data-theme='day'] {
+	--primary-color: #1f2937;
+	--secondary-color: #f7f5f0;
+	--panel-color: #ffffff;
+	--panel-text-color: #1f2937;
+	--panel-field-color: #f3f4f6;
+	--backdrop-filter: blur(40px) brightness(1.1) opacity(0.45);
+	/* Keeps dark text and buttons readable on dark photos */
+	--frame-halo: drop-shadow(0 0 2px #fff) drop-shadow(0 0 4px #fff);
 }
 
 :root.dark {
@@ -93,7 +111,7 @@
 }
 
 html {
-	background-color: black;
+	background-color: var(--secondary-color);
 	height: 100%;
 	width: 100%;
 	font-size: 17px;

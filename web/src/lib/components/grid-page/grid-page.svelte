@@ -4,7 +4,7 @@
 	import { fade } from 'svelte/transition';
 	import { configStore } from '$lib/stores/config.store';
 	import { authSecretStore, clientIdentifierStore } from '$lib/stores/persist.store';
-	import { applyBaseFontSize, applyFrameColors } from '$lib/hooks/useTheme';
+	import { applyBaseFontSize } from '$lib/hooks/useTheme';
 	import { page } from '$app/state';
 	import OverlayControls from '../elements/overlay-controls.svelte';
 	import ErrorElement from '../elements/error-element.svelte';
@@ -15,6 +15,15 @@
 	interface Photo {
 		asset: api.AssetResponseDto;
 		url: string;
+		span: 1 | 2; // cells it should cover, side by side
+	}
+
+	// A photo on screen, covering `span` cells from `cell` to the right
+	interface Tile {
+		id: number;
+		cell: number;
+		span: 1 | 2;
+		photo: Photo;
 	}
 
 	const authsecret = page.url.searchParams.get('authsecret');
@@ -27,7 +36,10 @@
 	const intervalMs = ($configStore.gridInterval ?? 2) * 1000;
 	const fadeMs = $derived(($configStore.transitionDuration ?? 1) * 1000);
 
-	let cells: (Photo | null)[] = $state(Array(columns * rows).fill(null));
+	const cellCount = columns * rows;
+	const MAX_WAITING = 8;
+
+	let tiles: Tile[] = $state.raw([]);
 	let status: ProgressBarStatus = $state(ProgressBarStatus.Playing);
 	let cursorVisible = $state(false);
 	let authError = $state(false);
@@ -41,14 +53,26 @@
 	let repeats = false; // there are too few photos to fill the grid without repeating some
 	let stopped = false;
 	let order: number[] = []; // cells not yet changed in this round
-	const busyUntil: number[] = Array(columns * rows).fill(0);
-	const history: { cell: number; asset: api.AssetResponseDto }[][] = [];
+	const busyUntil: number[] = Array(cellCount).fill(0);
+	const history: { cell: number; span: 1 | 2; asset: api.AssetResponseDto }[][] = [];
+	let nextId = 1;
+	let sinceNarrow = 0; // photos downloaded since the last one that needs a single cell
+	let goingBack = false;
 	let timer: number | undefined;
 	let cursorTimer: number | undefined;
 
+	// Landscape photos take two cells, unless one cell is already as wide as the photo
+	function wantedSpan(asset: api.AssetResponseDto): 1 | 2 {
+		const width = asset.exifInfo?.exifImageWidth ?? 0;
+		const height = asset.exifInfo?.exifImageHeight ?? 0;
+		const cellShape = window.innerWidth / columns / (window.innerHeight / rows);
+		return columns > 1 && width > height && width / height > cellShape * 1.05 ? 2 : 1;
+	}
+
 	async function download(asset: api.AssetResponseDto): Promise<Photo> {
-		const cell = Math.max(window.innerWidth / columns, window.innerHeight / rows);
-		const size = Math.ceil(cell * window.devicePixelRatio * 1.5); // sharp even when cropped
+		const span = wantedSpan(asset);
+		const longest = Math.max((window.innerWidth / columns) * span, window.innerHeight / rows);
+		const size = Math.ceil(longest * window.devicePixelRatio * 1.5); // sharp even when cropped
 		const address = api.getAssetStreamUrl(asset.id, $clientIdentifierStore);
 		const res = await fetch(`${address}&size=${size}`, {
 			headers: { Authorization: 'Bearer ' + $authSecretStore }
@@ -58,12 +82,12 @@
 		const image = new Image();
 		image.src = url;
 		await image.decode();
-		return { asset, url };
+		return { asset, url, span };
 	}
 
 	function inUse() {
 		const ids = new Set(ready.map((x) => x.asset.id));
-		for (const photo of cells) if (photo) ids.add(photo.asset.id);
+		for (const tile of tiles) ids.add(tile.photo.asset.id);
 		return ids;
 	}
 
@@ -82,21 +106,21 @@
 		queue = res.data;
 	}
 
-	// Keep `wanted` photos downloaded ahead of time, a few requests at once
-	async function fill(wanted: number, onReady?: () => void) {
+	// Downloads photos, a few at once, while more than those on their way are needed
+	async function fill(needed: () => number, onReady?: () => void) {
 		if (filling) return;
 		filling = true;
 		try {
 			let fetches = 0;
 			const pending = new Set<string>();
 			const worker = async () => {
-				while (!stopped && ready.length + pending.size < wanted) {
+				while (!stopped && pending.size < needed()) {
 					const used = inUse();
 					let index = queue.findIndex((x) => !used.has(x.id) && !pending.has(x.id));
 					if (index < 0 && repeats && queue.length) index = 0;
 					if (index < 0) {
 						// Everything queued is already on screen: ask for more, within reason
-						if (!fetching && ++fetches > Math.ceil((columns * rows) / 25) + 4) {
+						if (!fetching && ++fetches > Math.ceil(cellCount / 25) + 4) {
 							if (repeats || !queue.length) return;
 							repeats = true;
 							fetches = 0;
@@ -111,6 +135,7 @@
 						const photo = await download(asset);
 						if (stopped) return URL.revokeObjectURL(photo.url);
 						ready.push(photo);
+						sinceNarrow = photo.span === 1 ? 0 : sinceNarrow + 1;
 						fetches = 0;
 						onReady?.();
 					} catch (err) {
@@ -129,43 +154,101 @@
 		}
 	}
 
-	function show(cell: number, photo: Photo) {
-		const old = cells[cell];
-		cells[cell] = photo;
-		busyUntil[cell] = performance.now() + fadeMs;
-		// Free the old image once it has faded out
-		if (old) window.setTimeout(() => URL.revokeObjectURL(old.url), fadeMs + 500);
-	}
-
-	// Random cells, each changed once per round; cells still fading are left alone
-	function pickCells(count: number) {
-		const picked: number[] = [];
-		const now = performance.now();
-		for (let pass = 0; pass < 2 && picked.length < count; pass++) {
-			if (!order.length) {
-				order = cells.map((_, i) => i).sort(() => Math.random() - 0.5);
-			}
-			order = order.filter((cell) => {
-				if (picked.length >= count || picked.includes(cell) || busyUntil[cell] > now) return true;
-				picked.push(cell);
-				return false;
-			});
-			if (picked.length < count && pass === 0) order = [];
+	// The tile covering each cell
+	function owners() {
+		const covering: (Tile | undefined)[] = Array(cellCount).fill(undefined);
+		for (const tile of tiles) {
+			for (let i = 0; i < tile.span; i++) covering[tile.cell + i] = tile;
 		}
-		return picked;
+		return covering;
 	}
 
+	// Puts photos on screen in place of the tiles they cover, and returns those tiles
+	function show(added: { cell: number; span: 1 | 2; photo: Photo }[]) {
+		const covered = new Set(
+			added.flatMap(({ cell, span }) => (span === 2 ? [cell, cell + 1] : [cell]))
+		);
+		const removed = tiles.filter(
+			(tile) => covered.has(tile.cell) || (tile.span === 2 && covered.has(tile.cell + 1))
+		);
+		tiles = [
+			...tiles.filter((tile) => !removed.includes(tile)),
+			...added.map((tile) => ({ ...tile, id: nextId++ }))
+		];
+		for (const cell of covered) busyUntil[cell] = performance.now() + fadeMs;
+		// Free the old images once they have faded out
+		for (const { photo } of removed) {
+			window.setTimeout(() => URL.revokeObjectURL(photo.url), fadeMs + 500);
+		}
+		return removed;
+	}
+
+	const sameRow = (a: number, b: number) =>
+		Math.floor(a / columns) === Math.floor(b / columns) && b >= 0 && b < cellCount;
+
+	// The other cell of a pair that a two-cell photo could take, or -1
+	function partner(cell: number, isFree: (cell: number) => boolean) {
+		const sides = Math.random() < 0.5 ? [cell + 1, cell - 1] : [cell - 1, cell + 1];
+		return sides.find((side) => sameRow(cell, side) && isFree(side)) ?? -1;
+	}
+
+	// Finds photos in `ready` that fit exactly at this cell
+	function placeAt(cell: number, covering: (Tile | undefined)[], now: number) {
+		const idle = (i: number) => busyUntil[i] <= now;
+		const tile = covering[cell];
+		const first = tile?.cell ?? cell;
+		if (!idle(first) || (tile?.span === 2 && !idle(first + 1))) return;
+		const narrow = ready.filter((photo) => photo.span === 1);
+
+		// The photo that has waited longest goes first, if it fits here
+		for (const photo of ready) {
+			if (tile?.span === 2) {
+				if (photo.span === 2) return [{ cell: first, span: 2 as const, photo }];
+				if (narrow.length > 1) {
+					return narrow.slice(0, 2).map((x, i) => ({ cell: first + i, span: 1 as const, photo: x }));
+				}
+			} else if (photo.span === 1) {
+				return [{ cell, span: 1 as const, photo }];
+			} else {
+				const other = partner(cell, (i) => covering[i]?.span !== 2 && idle(i));
+				if (other >= 0) return [{ cell: Math.min(cell, other), span: 2 as const, photo }];
+				// With only wide photos, a leftover single cell would never change
+				const alone = partner(cell, (i) => covering[i]?.span !== 2) < 0;
+				if (alone && sinceNarrow > 20) return [{ cell, span: 1 as const, photo }];
+			}
+		}
+	}
+
+	// Changes photos in random places, each cell once per round; cells still fading are left alone
 	function change() {
 		const changed: (typeof history)[number] = [];
-		for (const cell of pickCells(Math.min(changeCount, ready.length))) {
-			const old = cells[cell];
-			show(cell, ready.shift()!);
-			if (old) changed.push({ cell, asset: old.asset });
+		let count = 0;
+		for (let pass = 0; pass < 2 && count < changeCount; pass++) {
+			if (pass || !order.length) {
+				order = Array.from({ length: cellCount }, (_, i) => i).sort(() => Math.random() - 0.5);
+			}
+			for (const cell of [...order]) {
+				if (count >= changeCount || !ready.length) break;
+				if (!order.includes(cell)) continue; // changed together with another cell
+				const added = placeAt(cell, owners(), performance.now());
+				if (!added) continue;
+				const used = added.map((x) => x.photo);
+				ready = ready.filter((photo) => !used.includes(photo));
+				for (const old of show(added)) {
+					changed.push({ cell: old.cell, span: old.span, asset: old.photo.asset });
+				}
+				const covered = added.flatMap((x) => (x.span === 2 ? [x.cell, x.cell + 1] : [x.cell]));
+				order = order.filter((x) => !covered.includes(x));
+				count += added.length;
+			}
+			if (!ready.length) break;
 		}
 		if (changed.length) history.push(changed);
 		if (history.length > 50) history.shift();
-		fill(changeCount * 3);
+		stockUp();
 	}
+
+	const stockUp = () => fill(() => changeCount * 3 - ready.length);
 
 	function schedule() {
 		window.clearTimeout(timer);
@@ -183,37 +266,66 @@
 	}
 
 	function next() {
+		if (goingBack) return;
 		change();
 		schedule();
 	}
 
 	async function back() {
+		if (goingBack) return;
 		window.clearTimeout(timer);
 		const previous = history.pop();
 		if (previous) {
-			await Promise.all(
-				previous.map(async ({ cell, asset }) => {
-					try {
-						show(cell, await download(asset));
-					} catch (err) {
-						console.warn(err);
-					}
-				})
-			);
+			goingBack = true;
+			try {
+				const added = await Promise.all(
+					previous.map(async ({ cell, span, asset }) => ({ cell, span, photo: await download(asset) }))
+				);
+				if (stopped) added.forEach(({ photo }) => URL.revokeObjectURL(photo.url));
+				else show(added);
+			} catch (err) {
+				console.warn(err);
+			} finally {
+				goingBack = false;
+			}
 		}
 		schedule();
 	}
 
+	// Puts downloaded photos into empty cells. Wide ones wait a little for two free neighbours.
+	function fillEmptyCells(waiting: number) {
+		for (;;) {
+			const covering = owners();
+			const empty = (cell: number) => sameRow(cell, cell) && !covering[cell];
+			const free = covering.flatMap((tile, cell) => (tile ? [] : [cell]));
+			if (!free.length || !ready.length) return;
+			const pair = free.find((cell) => sameRow(cell, cell + 1) && empty(cell + 1));
+			const alone = free.find(
+				(cell) =>
+					!(sameRow(cell, cell + 1) && empty(cell + 1)) &&
+					!(sameRow(cell, cell - 1) && empty(cell - 1))
+			);
+			let index = ready.findIndex((photo) => photo.span === 1 || pair !== undefined);
+			if (index < 0) {
+				if (ready.length <= waiting) return;
+				index = 0;
+			}
+			const [photo] = ready.splice(index, 1);
+			const wide = photo.span === 2 && pair !== undefined;
+			show([{ cell: wide ? pair : (alone ?? free[0]), span: wide ? 2 : 1, photo }]);
+			loading = false;
+		}
+	}
+
 	// Fill the screen as photos arrive, then start changing them
 	async function start() {
-		let cell = 0;
-		await fill(cells.length, () => {
-			while (ready.length && cell < cells.length) show(cell++, ready.shift()!);
-			loading = false;
-		});
-		if (cell === 0) failed = true;
+		const emptyCells = () => owners().filter((tile) => !tile).length;
+		await fill(emptyCells, () => fillEmptyCells(MAX_WAITING));
+		if (stopped) return;
+		fillEmptyCells(0);
+		if (!tiles.length) failed = true;
 		loading = false;
-		await fill(changeCount * 3);
+		await stockUp();
 		schedule();
 	}
 
@@ -228,7 +340,6 @@
 		cursorTimer = window.setTimeout(() => (cursorVisible = false), 2000);
 	}
 
-	$effect(() => applyFrameColors($configStore));
 	$effect(() => applyBaseFontSize($configStore.baseFontSize));
 
 	onMount(() => {
@@ -261,34 +372,38 @@
 			window.clearTimeout(cursorTimer);
 			window.clearInterval(retry);
 			window.clearInterval(settings);
-			for (const photo of [...cells, ...ready]) if (photo) URL.revokeObjectURL(photo.url);
+			for (const photo of [...tiles.map((tile) => tile.photo), ...ready]) {
+				URL.revokeObjectURL(photo.url);
+			}
 		};
 	});
 </script>
 
-<section class="fixed grid h-dvh-safe w-screen bg-black" class:cursor-none={!cursorVisible}>
+<section class="fixed grid h-dvh-safe w-screen bg-frame-secondary" class:cursor-none={!cursorVisible}>
 	{#if failed}
 		<ErrorElement {authError} message={authError ? '' : 'No photos could be loaded.'} />
 	{:else}
 		<div
 			id="image_grid"
-			class="absolute grid h-dvh-safe w-screen gap-0.5 overflow-hidden"
+			class="absolute isolate grid h-dvh-safe w-screen gap-0.5 overflow-hidden"
 			style="grid-template-columns: repeat({columns}, minmax(0, 1fr));
 				grid-template-rows: repeat({rows}, minmax(0, 1fr));"
 		>
-			{#each cells as photo, i (i)}
-				<div class="relative isolate min-h-0 min-w-0 overflow-hidden">
-					{#if photo}
-						{#key photo.url}
-							<div class="absolute inset-0 bg-black" in:fade={{ duration: fadeMs }} out:hold={{ duration: fadeMs }}>
-								<img
-									class="h-full w-full {$configStore.imageFill ? 'object-cover' : 'object-contain'}"
-									src={photo.url}
-									alt={photo.asset.originalFileName}
-								/>
-							</div>
-						{/key}
-					{/if}
+			{#each tiles as { id, cell, span, photo } (id)}
+				<!-- A newer photo is stacked above the one it replaces, which stays until the fade ends -->
+				<div
+					class="min-h-0 min-w-0 overflow-hidden bg-frame-secondary"
+					style="grid-row: {Math.floor(cell / columns) + 1};
+						grid-column: {(cell % columns) + 1} / span {span}; z-index: {id};"
+					data-span={span}
+					in:fade={{ duration: fadeMs }}
+					out:hold={{ duration: fadeMs }}
+				>
+					<img
+						class="h-full w-full {$configStore.imageFill ? 'object-cover' : 'object-contain'}"
+						src={photo.url}
+						alt={photo.asset.originalFileName}
+					/>
 				</div>
 			{/each}
 		</div>

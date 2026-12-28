@@ -1,7 +1,7 @@
 <script lang="ts">
 	import * as api from '$lib/index';
 	import { onMount } from 'svelte';
-	import { mdiClose, mdiMenu } from '@mdi/js';
+	import { mdiClose, mdiMenu, mdiWeatherNight, mdiWhiteBalanceSunny } from '@mdi/js';
 	import Icon from './icon.svelte';
 	import { configStore } from '$lib/stores/config.store';
 
@@ -32,6 +32,7 @@
 	let message = $state('');
 	let unsaved: api.ClientSettingsDto = $state({});
 	let values = $derived({ ...$configStore, ...unsaved });
+	const isDay = $derived(values.theme === 'day');
 	const isGrid = $derived(values.layout === 'grid');
 
 	let hideTimer: number | undefined;
@@ -139,7 +140,7 @@
 <div bind:this={root} data-quick-settings>
 	{#if buttonVisible || open}
 		<button
-			class="fixed top-3 right-3 z-200 grid size-12 cursor-pointer place-items-center rounded-lg bg-black/50 text-frame-primary hover:bg-black/80"
+			class="fixed top-3 right-3 z-200 grid size-12 cursor-pointer place-items-center rounded-lg bg-frame-secondary/50 text-frame-primary hover:bg-frame-secondary/80"
 			aria-label={open ? 'Close quick settings' : 'Quick settings'}
 			aria-expanded={open}
 			onclick={toggle}
@@ -153,12 +154,21 @@
 			id="quick-settings"
 			role="dialog"
 			aria-label="Quick settings"
-			class="fixed top-18 right-3 z-200 flex max-h-[calc(100vh-5.5rem)] w-80 max-w-[calc(100vw-1.5rem)] flex-col gap-3 overflow-y-auto rounded-xl bg-neutral-900/95 p-4 text-base text-white shadow-2xl"
+			class="fixed top-18 right-3 z-200 flex max-h-[calc(100vh-5.5rem)] w-80 max-w-[calc(100vw-1.5rem)] flex-col gap-3 overflow-y-auto rounded-xl bg-frame-panel/95 p-4 text-base text-frame-panel-text shadow-2xl"
 		>
 			<div>
 				<h2 class="text-lg font-semibold">{screenName || 'This screen'}</h2>
-				<p class="text-sm text-neutral-300">Changes apply to this screen only.</p>
+				<p class="text-sm opacity-75">Changes apply to this screen only.</p>
 			</div>
+
+			<button
+				type="button"
+				class="action flex items-center justify-center gap-2"
+				onclick={() => change({ theme: isDay ? 'night' : 'day' })}
+			>
+				<Icon path={isDay ? mdiWeatherNight : mdiWhiteBalanceSunny} size="1.3rem" ariaHidden />
+				{isDay ? 'Switch to Night mode' : 'Switch to Day mode'}
+			</button>
 
 			<label class="row" class:unused={isGrid}>
 				Seconds per photo (not grid)
@@ -210,7 +220,7 @@
 				</label>
 			{/each}
 			{#if !isGrid}
-				<p class="-mt-2 text-sm text-neutral-300">The two sliders work in the Grid layout.</p>
+				<p class="-mt-2 text-sm opacity-75">The two sliders work in the Grid layout.</p>
 			{/if}
 
 			{#each checkboxes as [key, text] (key)}
@@ -227,9 +237,9 @@
 				</label>
 			{/each}
 
-			<p role="status" class="text-sm text-amber-300 empty:hidden">{message}</p>
+			<p role="status" class="text-sm font-semibold empty:hidden">{message}</p>
 			<a
-				class="rounded-lg bg-white/15 p-2 text-center hover:bg-white/25"
+				class="action"
 				href="/admin#this-screen"
 				onclick={openAdmin}>All settings</a
 			>
@@ -251,9 +261,24 @@
 		padding: 0.35rem 0.5rem;
 		border: 1px solid #777;
 		border-radius: 0.4rem;
-		background: #262626;
-		color: white;
+		background: var(--panel-field-color);
+		color: inherit;
+	}
+	.action {
+		padding: 0.5rem;
+		border-radius: 0.5rem;
+		text-align: center;
+		cursor: pointer;
+		background: color-mix(in srgb, currentColor 14%, transparent);
+	}
+	.action:hover {
+		background: color-mix(in srgb, currentColor 24%, transparent);
+	}
+	#quick-settings {
 		color-scheme: dark;
+	}
+	:global([data-theme='day']) #quick-settings {
+		color-scheme: light;
 	}
 	.unused {
 		opacity: 0.45;

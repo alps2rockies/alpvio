@@ -15,7 +15,6 @@
   "showAlbumName": false,
   "style": "none",
   "language": "en",
-  "primaryColor": null,
-  "secondaryColor": null,
-  "baseFontSize": null
+  "baseFontSize": null,
+  "theme": "night"
 }

@@ -288,7 +288,7 @@
 />
 {#if !isVideo}
 	<img
-		class="absolute w-full h-full z-[-1] object-cover blur-2xl brightness-50"
+		class="absolute w-full h-full z-[-1] object-cover [filter:var(--backdrop-filter)]"
 		src={asset[0]}
 		alt=""
 	/>

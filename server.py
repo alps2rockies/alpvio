@@ -19,7 +19,7 @@ DEFAULTS = {
     "imageZoom": True, "imagePan": False, "imageFill": False,
     "showProgressBar": True, "showPhotoDate": True, "photoDateFormat": "MM/dd/yyyy",
     "showAlbumName": False, "style": "none", "language": "en",
-    "primaryColor": None, "secondaryColor": None, "baseFontSize": None,
+    "baseFontSize": None, "theme": "night",
 }
 # Features the folder version does not have
 FIXED = {"showClock": False, "showImageDesc": False, "showPeopleDesc": False,
@@ -115,15 +115,15 @@ NUMBERS = {"interval": (3, 3600), "transitionDuration": (0, 5), "gridInterval": 
            "gridColumns": (1, 16), "gridRows": (1, 16)}
 INTEGERS = ("gridColumns", "gridRows", "gridChangeCount")
 TENTHS = ("transitionDuration", "gridInterval")
-CHOICES = {"layout": ("splitview", "tripleview", "grid", "single"), "style": ("none", "solid", "transition", "blur")}
+CHOICES = {"layout": ("splitview", "tripleview", "grid", "single"), "style": ("none", "solid", "transition", "blur"),
+           "theme": ("night", "day")}
 PATTERNS = {
     "photoDateFormat": r"(?:dd?|M{1,4}|yyyy|yy|E{1,4}|HH?|hh?|mm|a|[ ,./:-]){1,40}",
     "language": r"[a-z]{2}([A-Z]{2})?",
-    "primaryColor": r"#[0-9a-fA-F]{6}",
-    "secondaryColor": r"#[0-9a-fA-F]{6}",
     "baseFontSize": r"\d{1,3}(px|%|em|rem)",
 }
-OPTIONAL = ("primaryColor", "secondaryColor", "baseFontSize")
+OPTIONAL = ("baseFontSize",)
+RETIRED = ("primaryColor", "secondaryColor")  # replaced by the day and night looks
 
 
 def validate(changes):
@@ -156,7 +156,7 @@ def validate(changes):
 
 # What a screen's own menu may change. It needs only the access token, not the admin password.
 QUICK_SETTINGS = ("interval", "transitionDuration", "layout", "gridColumns", "gridRows",
-                  "imageZoom", "imagePan", "imageFill")
+                  "imageZoom", "imagePan", "imageFill", "theme")
 
 
 class Devices:
@@ -175,12 +175,23 @@ class Devices:
         try:
             for key, item in json.loads(path.read_text()).items():
                 self.items[key] = {"name": str(item["name"]), "seen": float(item["seen"]),
-                                   "settings": validate(item["settings"])}
+                                   "settings": self.readable(item["settings"])}
         except (ValueError, KeyError, TypeError, AttributeError) as error:
             self.items = {}
             backup = path.with_suffix(".bad")
             path.replace(backup)
             print(f"Could not read {path.name} ({error}); moved it to {backup.name}")
+
+    @staticmethod
+    def readable(settings):
+        """Drops settings this version doesn't know, instead of losing every screen over one."""
+        clean = {}
+        for key, value in settings.items():
+            try:
+                clean.update(validate({key: value}))
+            except ValueError:
+                print(f"Ignoring {key} in devices.json")
+        return clean
 
     def save(self):
         temp = self.path.with_suffix(".tmp")
@@ -422,6 +433,8 @@ def main():
     user = json.loads(args.config.read_text()) if args.config.exists() else {}
     if "transitionDuration" in user:  # older versions allowed up to 10
         user["transitionDuration"] = min(5, user["transitionDuration"])
+    for key in RETIRED:
+        user.pop(key, None)
     args.cache.mkdir(parents=True, exist_ok=True)
     library = Library(args.photos.resolve(), args.rescan)
     library.scan()

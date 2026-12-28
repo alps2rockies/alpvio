@@ -194,6 +194,7 @@ export type ClientSettingsDto = {
     gridRows?: number;
     gridChangeCount?: number;
     gridInterval?: number;
+    theme?: string;
     layout?: string | null;
     language?: string | null;
 };

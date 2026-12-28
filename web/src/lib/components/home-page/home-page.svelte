@@ -8,7 +8,7 @@
 	import AssetComponent from '../elements/asset-component.svelte';
 	import type AssetComponentInstance from '../elements/asset-component.svelte';
 	import { configStore } from '$lib/stores/config.store';
-	import { applyBaseFontSize, applyFrameColors } from '$lib/hooks/useTheme';
+	import { applyBaseFontSize } from '$lib/hooks/useTheme';
 	import ErrorElement from '../elements/error-element.svelte';
 	import LoadingElement from '../elements/LoadingElement.svelte';
 	import { page } from '$app/state';
@@ -419,9 +419,6 @@
 		}
 	}
 
-	// The configured theme applies to the slideshow only — the admin UI keeps
-	// the @immich/ui defaults.
-	$effect(() => applyFrameColors($configStore));
 	$effect(() => applyBaseFontSize($configStore.baseFontSize));
 
 	onMount(() => {
@@ -495,7 +492,7 @@
 	});
 </script>
 
-<section class="fixed grid h-dvh-safe w-screen bg-black" class:cursor-none={!cursorVisible}>
+<section class="fixed grid h-dvh-safe w-screen bg-frame-secondary" class:cursor-none={!cursorVisible}>
 	{#if error}
 		<ErrorElement {authError} message={errorMessage} />
 	{:else if displayingAssets}

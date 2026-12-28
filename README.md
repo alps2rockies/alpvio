@@ -31,7 +31,7 @@ no password is set. Use a password different from the access token.
 
 ## Quick settings and screens
 Move the mouse or tap the slideshow, then open the menu at the top right. It changes the seconds per
-photo, transition, layout, grid size, zoom, pan and cropping for that screen only. It needs the
+photo, transition, layout, grid size, zoom, pan, cropping and Day / Night mode for that screen only. It needs the
 access token but not the admin password, so anyone at a signed-in screen can use it. "All settings"
 opens the admin page.
 
@@ -53,12 +53,17 @@ Screens are stored in `devices.json`, beside `config.json`.
   the number of photos down): 1 to 16 each, used by the `grid` layout. Photos repeat if there are too
   few to fill the grid. Captions, zoom and pan are
   off in the grid; `imageFill` crops photos to fill each cell
+- In the grid, a landscape photo takes two cells side by side, unless one cell is already as wide as
+  the photo
+- `theme`: `night` (dark, the default) or `day` (light), for the slideshow, its menu and the admin page
 - `gridChangeCount`: how many grid photos change together, 1 to 10
 - `gridInterval`: seconds between grid changes, 0.1 to 5.0 (`interval` is not used by the grid)
 - `transitionDuration` is limited to 0 to 5.0
 - `imageZoom`, `imagePan`, `imageFill`, `showProgressBar`: true or false
 - `showPhotoDate`, `photoDateFormat`: date from EXIF, else file modified time
 - `showAlbumName`: shows the parent folder name
+- `showProgressBar`, the caption settings (`showPhotoDate`, `photoDateFormat`, `showAlbumName`, `style`,
+  `language`) and `baseFontSize` are not on the admin page; change them here
 
 JPEG, PNG, WebP and GIF only. Photos are never modified.
 

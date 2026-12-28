@@ -3,6 +3,7 @@
 	import GridPage from '$lib/components/grid-page/grid-page.svelte';
 	import QuickSettings from '$lib/components/elements/quick-settings.svelte';
 	import { configStore } from '$lib/stores/config.store';
+	import { applyTheme } from '$lib/hooks/useTheme';
 
 	// Settings that need the slideshow to start over. The others apply while it runs.
 	const restartOn = $derived(
@@ -10,6 +11,8 @@
 			? `grid ${$configStore.gridColumns} ${$configStore.gridRows}`
 			: `${$configStore.layout} ${$configStore.interval}`
 	);
+
+	$effect(() => applyTheme($configStore.theme));
 </script>
 
 <svelte:head>

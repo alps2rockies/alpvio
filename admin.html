@@ -5,16 +5,26 @@
 <title>Folder to Display admin</title>
 <style>
   :root { color-scheme: light dark; }
+  :root[data-theme=day] { color-scheme: light; }
+  :root[data-theme=night] { color-scheme: dark; }
   body { font: 16px system-ui, sans-serif; max-width: 32rem; margin: 2rem auto; padding: 0 16px; }
   label { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin: .6rem 0; }
   input, select, button { font: inherit; padding: .35rem .6rem; }
   input:not([type=checkbox]), select { width: 12rem; box-sizing: border-box; }
-  fieldset { border: 1px solid #8886; border-radius: 8px; margin: 0 0 1rem; }
+  fieldset { border: 1px solid #8886; border-radius: 8px; margin: 0 0 1rem; min-width: 0; }
   output { font-variant-numeric: tabular-nums; margin-left: auto; }
   .own { font-weight: 600; }
   .own span::after { content: "own"; font-size: .7rem; font-weight: 400; padding: .1rem .4rem; border: 1px solid; border-radius: 1rem; margin-left: .5rem; }
-  #target { width: 20rem; min-width: 0; }
+  #target { flex: 1; min-width: 0; max-width: 20rem; }
   .hint { font-size: .85rem; opacity: .75; }
+  /* Wide displays: screens on the left, their settings in as many columns as fit */
+  @media (min-width: 60rem) {
+    body.signed-in { max-width: 100rem; padding: 0 2rem; }
+    #settings { display: grid; grid-template-columns: minmax(24rem, 1fr) 2.5fr; gap: 0 1.5rem; align-items: start; }
+    #settings .actions { grid-column: 1 / -1; }
+    .fields { columns: 22rem; column-gap: 2.5rem; }
+    .fields label { break-inside: avoid; margin: 0; padding: .3rem 0; }
+  }
   #message { min-height: 1.4em; }
 </style>
 <h1>Folder to Display admin</h1>
@@ -29,6 +39,7 @@
       <legend>Screens</legend>
       <label>Settings for <select id="target"></select></label>
       <p class="hint" id="target-hint"></p>
+      <p><button type="button" id="theme"></button></p>
       <div id="device" hidden>
         <label>Screen name <input id="name" maxlength="40"></label>
         <p>
@@ -38,12 +49,14 @@
       </div>
     </fieldset>
     <div id="fields"></div>
-    <button>Save</button>
+    <p class="actions">
+      <button>Save</button>
+      <button type="button" id="open">Open Slideshow</button>
+    </p>
   </form>
   <p>
     <button type="button" data-action="rescan">Rescan photos</button>
     <button type="button" data-action="clear-cache">Clear image cache</button>
-    <a href="/">Open slideshow</a>
     <button type="button" id="logout">Sign out</button>
   </p>
 </div>
@@ -61,19 +74,6 @@ const GROUPS = {
     ["imageZoom", "Zoom", "checkbox"],
     ["imagePan", "Pan", "checkbox"],
     ["imageFill", "Crop/Fill Space", "checkbox"],
-    ["showProgressBar", "Progress bar", "checkbox"],
-  ],
-  Captions: [
-    ["showPhotoDate", "Show photo date", "checkbox"],
-    ["photoDateFormat", "Date format", "text", "MM/dd/yyyy"],
-    ["showAlbumName", "Show folder name", "checkbox"],
-    ["style", "Caption background", ["none", "solid", "transition", "blur"]],
-    ["language", "Date language", "text", "en, de, fr"],
-  ],
-  Appearance: [
-    ["primaryColor", "Text color", "text", "#f5deb3"],
-    ["secondaryColor", "Background color", "text", "#000000"],
-    ["baseFontSize", "Font size", "text", "17px"],
   ],
 };
 const $ = (id) => document.getElementById(id);
@@ -82,6 +82,8 @@ const labels = {};
 for (const [title, fields] of Object.entries(GROUPS)) {
   const set = document.createElement("fieldset");
   set.append(Object.assign(document.createElement("legend"), { textContent: title }));
+  const box = Object.assign(document.createElement("div"), { className: "fields" });
+  set.append(box);
   for (const [key, text, type, hint] of fields) {
     const label = document.createElement("label");
     let input;
@@ -105,7 +107,7 @@ for (const [title, fields] of Object.entries(GROUPS)) {
       label.append(output);
     }
     label.append(input);
-    set.append(label);
+    box.append(label);
   }
   $("fields").append(set);
 }
@@ -123,6 +125,8 @@ let password = sessionStorage.getItem("admin") || "";
 function show(signedIn) {
   $("login").hidden = signedIn;
   $("panel").hidden = !signedIn;
+  document.body.classList.toggle("signed-in", signedIn);
+  if (!signedIn) delete document.documentElement.dataset.theme;
 }
 
 async function call(path, body) {
@@ -169,6 +173,8 @@ function render() {
     input.shown = read(input);
     labels[key].classList.toggle("own", !!device && key in device.settings);
   }
+  document.documentElement.dataset.theme = values.theme;
+  $("theme").textContent = values.theme === "day" ? "Switch to Night mode" : "Switch to Day mode";
 }
 
 async function run(path, body, done) {
@@ -203,6 +209,21 @@ $("target").onchange = () => {
   $("message").textContent = "";
   render();
 };
+$("theme").onclick = async () => {
+  const theme = document.documentElement.dataset.theme === "day" ? "night" : "day";
+  // This saves only the mode, so keep other edits that have not been saved yet
+  const edits = Object.values(inputs).filter((input) => read(input) !== input.shown)
+    .map((input) => [input, input.type === "checkbox" ? input.checked : input.value]);
+  const name = $("name").value;
+  await run(target ? "device" : "settings", target ? { id: target, settings: { theme } } : { theme },
+    "Saved. Frames will update within a minute.");
+  for (const [input, value] of edits) {
+    input[input.type === "checkbox" ? "checked" : "value"] = value;
+    if (input.oninput) input.oninput();
+  }
+  if (target) $("name").value = name;
+};
+$("open").onclick = () => (location.href = "/");
 $("reset").onclick = () => run("device", { id: target, reset: true }, "This screen now follows the shared settings.");
 $("remove").onclick = () => run("device/remove", { id: target },
   "Removed. A screen that is still open comes back with the shared settings.");

@@ -59,7 +59,7 @@
 <svelte:window use:shortcuts={shortcutList} />
 
 {#if overlayVisible}
-	<div class="inset-0 z-100 grid grid-cols-3 gap-2">
+	<div class="inset-0 z-100 grid grid-cols-3 gap-2 [filter:var(--frame-halo)]">
 		<div id="overlayback" class="group grid place-items-center">
 			<button class="opacity-0 group-hover:opacity-100 text-frame-primary" onclick={back}
 				><Icon
