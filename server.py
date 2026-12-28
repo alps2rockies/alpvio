@@ -21,7 +21,7 @@ DEFAULTS = {
     "showProgressBar": True, "showPhotoDate": True, "photoDateFormat": "MM/dd/yyyy",
     "showAlbumName": False, "style": "none", "language": "en",
     "baseFontSize": None, "theme": "night", "background": "blur", "borderSize": 2,
-    "cacheLimit": 0,
+    "cacheLimit": 0, "maxImageSize": 2560,
 }
 # Features the folder version does not have
 FIXED = {"showClock": False, "showImageDesc": False, "showPeopleDesc": False,
@@ -206,10 +206,11 @@ def render(path, max_size, cache):
 
 BOOLEANS = ("imageZoom", "imagePan", "imageFill", "showProgressBar", "showPhotoDate", "showAlbumName")
 NUMBERS = {"interval": (3, 3600), "transitionDuration": (0, 5), "gridInterval": (0.1, 5), "gridChangeCount": (1, 10),
-           "gridColumns": (1, 20), "gridRows": (1, 20), "borderSize": (0, 40), "cacheLimit": (0, 1000)}
-INTEGERS = ("gridColumns", "gridRows", "gridChangeCount", "borderSize")
+           "gridColumns": (1, 20), "gridRows": (1, 20), "borderSize": (0, 40), "cacheLimit": (0, 1000),
+           "maxImageSize": (256, 7680)}
+INTEGERS = ("gridColumns", "gridRows", "gridChangeCount", "borderSize", "maxImageSize")
 TENTHS = ("transitionDuration", "gridInterval", "cacheLimit")
-SERVER_ONLY = ("cacheLimit",)  # about the server, so not part of what a screen gets or stores
+SERVER_ONLY = ("cacheLimit", "maxImageSize")  # about the server, so not part of what a screen gets or stores
 CHOICES = {"layout": ("single", "splitview", "tripleview", "quadview", "grid"), "style": ("none", "solid", "transition", "blur"),
            "theme": ("night", "day", "auto"),
            "background": ("blur", "black", "offblack", "darkgrey", "grey", "lightgrey", "white")}
@@ -430,7 +431,7 @@ class Sessions:
             self.save()
 
 
-def make_handler(library, settings, max_size, cache, token, admin_password, config_path, devices, sessions):
+def make_handler(library, settings, cache, token, admin_password, config_path, devices, sessions):
     save_lock = threading.Lock()
 
     class Handler(BaseHTTPRequestHandler):
@@ -525,9 +526,12 @@ def make_handler(library, settings, max_size, cache, token, admin_password, conf
                         temp = config_path.with_suffix(".tmp")
                         temp.write_text(json.dumps(saved, indent=2))
                         temp.replace(config_path)
+                        resized = changes.get("maxImageSize", settings["maxImageSize"]) != settings["maxImageSize"]
                         settings.update(changes)
                         if "cacheLimit" in changes:
                             cache.set_limit(changes["cacheLimit"])
+                        if resized:
+                            cache.clear()  # copies of the old size would never be used again
                 elif path in ("/api/admin/device", "/api/admin/device/remove"):
                     body = self.read_json()
                     key = body.get("id")
@@ -538,7 +542,7 @@ def make_handler(library, settings, max_size, cache, token, admin_password, conf
                     else:
                         changes, reset = validate(body.get("settings", {})), body.get("reset") is True
                         if any(k in changes for k in SERVER_ONLY):
-                            raise ValueError("The cache limit is shared by all screens")
+                            raise ValueError("The cache and image size settings are shared by all screens")
                         own = {} if reset else devices.settings(key)
                         if "gridColumns" in changes or "gridRows" in changes:
                             changes.update(limit_grid({**settings, **own, **changes}, changes))
@@ -583,7 +587,7 @@ def make_handler(library, settings, max_size, cache, token, admin_password, conf
                 if len(parts) == 4 and parts[:2] == ["api", "Asset"]:
                     path = library.files.get(parts[2])
                     if path and parts[3] == "Asset":
-                        size = max_size
+                        size = max_size = settings["maxImageSize"]
                         wanted = parse_qs(url.query).get("size", [""])[0]
                         if wanted.isdigit():
                             # Steps of 128 keep the number of cached variants small
@@ -620,7 +624,8 @@ def main():
     ap.add_argument("--host", default="127.0.0.1", help="use 0.0.0.0 to allow other devices")
     ap.add_argument("--port", type=int, default=8080)
     ap.add_argument("--config", type=Path, default=HERE / "config.json")
-    ap.add_argument("--max-size", type=int, default=2560, help="longest image edge in pixels")
+    ap.add_argument("--max-size", type=int, default=os.environ.get("MAX_SIZE") or None,
+                    help="longest image edge in pixels, until it is saved in the config (the admin page changes it)")
     ap.add_argument("--rescan", type=int, default=300, help="seconds between folder rescans")
     ap.add_argument("--cache", type=Path, default=HERE / ".cache")
     args = ap.parse_args()
@@ -631,6 +636,13 @@ def main():
         user["transitionDuration"] = min(5, user["transitionDuration"])
     for key in RETIRED:
         user.pop(key, None)
+    if args.max_size and "maxImageSize" not in user:
+        # This was a Docker setting before. It is saved once, and the admin page decides from then on.
+        low, high = NUMBERS["maxImageSize"]
+        user["maxImageSize"] = min(high, max(low, args.max_size))
+        temp = args.config.with_suffix(".tmp")
+        temp.write_text(json.dumps(user, indent=2))
+        temp.replace(args.config)
     settings = {**DEFAULTS, **user, **FIXED}
     settings.update(limit_grid(settings))  # older versions allowed 16 by 16
     cache = Cache(args.cache, settings["cacheLimit"])
@@ -644,7 +656,7 @@ def main():
         print("WARNING: AUTH_TOKEN is not set, so anyone who can reach this server can view the photos")
     admin_password = os.environ.get("ADMIN_PASSWORD", "")
     print("Admin page: /admin" if admin_password else "Admin page is off: set ADMIN_PASSWORD to enable it")
-    handler = make_handler(library, settings, args.max_size, cache, token,
+    handler = make_handler(library, settings, cache, token,
                            admin_password, args.config, Devices(args.config.with_name("devices.json")),
                            Sessions(args.config.with_name("sessions.json"), admin_password))
     ThreadingHTTPServer.request_queue_size = 128

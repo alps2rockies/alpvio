@@ -16,6 +16,5 @@
   <Config Name="Admin password" Target="ADMIN_PASSWORD" Default="" Description="Enables the settings page at /admin. Blank keeps it off." Type="Variable" Display="always" Required="false" Mask="true"></Config>
   <Config Name="PUID" Target="PUID" Default="99" Type="Variable" Display="advanced" Required="true" Mask="false">99</Config>
   <Config Name="PGID" Target="PGID" Default="100" Type="Variable" Display="advanced" Required="true" Mask="false">100</Config>
-  <Config Name="Max image size" Target="MAX_SIZE" Default="2560" Type="Variable" Display="advanced" Required="false" Mask="false">2560</Config>
   <Config Name="Rescan seconds" Target="RESCAN" Default="300" Type="Variable" Display="advanced" Required="false" Mask="false">300</Config>
 </Container>

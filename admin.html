@@ -58,10 +58,13 @@
     </fieldset>
     <div id="fields"></div>
     <fieldset>
-      <legend>Image cache</legend>
+      <legend>Images and cache</legend>
+      <label class="field"><span>Maximum image size in pixels (longest edge, 256-7680)</span>
+        <input type="number" id="image-size" min="256" max="7680" step="1" required></label>
+      <p class="hint">Larger looks sharper on 4K screens but uses more space. Changing it clears the cache.</p>
       <p id="cache-used"></p>
       <meter id="cache-bar" min="0" aria-labelledby="cache-used"></meter>
-      <label class="field"><span>Maximum size in GB (0 = no limit)</span>
+      <label class="field"><span>Maximum cache size in GB (0 = no limit)</span>
         <input type="number" id="cache-limit" min="0" max="1000" step="0.1" required></label>
       <p class="hint">Resized copies of your photos, shared by all screens. When the cache is full, the copies
         shown longest ago are deleted and made again when needed. Your photos are never changed.</p>
@@ -183,6 +186,9 @@ for (const [key, other] of [["gridColumns", "gridRows"], ["gridRows", "gridColum
 
 inputs.cacheLimit = $("cache-limit");
 labels.cacheLimit = $("cache-limit").parentElement;
+inputs.maxImageSize = $("image-size");
+labels.maxImageSize = $("image-size").parentElement;
+const SERVER_ONLY = ["cacheLimit", "maxImageSize"]; // shared by all screens
 
 let data = null; // the server's last answer
 let target = ""; // id of the screen being edited, or "" for the shared settings
@@ -333,20 +339,19 @@ $("settings").onsubmit = async (event) => {
   event.preventDefault();
   const changes = {};
   for (const [key, input] of Object.entries(inputs)) {
-    if (target && key === "cacheLimit") continue;
+    if (target && SERVER_ONLY.includes(key)) continue;
     // A screen stores only what was changed for it, and follows the shared settings otherwise
     if (!target || read(input) !== input.shown) changes[key] = read(input);
   }
   const done = "Saved. Frames will update within a minute.";
   if (!target) return run("settings", changes, done);
-  // The cache limit isn't part of a screen's settings, so it is saved on its own
-  const limit = inputs.cacheLimit;
-  const cacheLimit = read(limit);
-  const limitChanged = cacheLimit !== limit.shown;
+  // These aren't part of a screen's settings, so they are saved on their own
+  const shared = SERVER_ONLY.filter((key) => read(inputs[key]) !== inputs[key].shown)
+    .map((key) => [key, read(inputs[key])]);
   const saved = await run("device", { id: target, name: $("name").value, settings: changes }, done);
-  if (!limitChanged || !saved) return;
-  limit.value = cacheLimit;
-  await run("settings", { cacheLimit }, done);
+  if (!shared.length || !saved) return;
+  for (const [key, value] of shared) inputs[key].value = value;
+  await run("settings", Object.fromEntries(shared), done);
 };
 $("target").onchange = () => {
   target = $("target").value;

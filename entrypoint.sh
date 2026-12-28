@@ -6,4 +6,4 @@ chown -R "$PUID:$PGID" /config
 exec setpriv --reuid="$PUID" --regid="$PGID" --clear-groups \
   python /app/server.py /photos --host 0.0.0.0 --port 8080 \
   --config /config/config.json --cache /config/cache \
-  --max-size "$MAX_SIZE" --rescan "$RESCAN"
+  --rescan "$RESCAN"

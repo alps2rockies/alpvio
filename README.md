@@ -10,7 +10,7 @@ The ImmichFrame slideshow, reading photos from a folder tree instead of Immich.
 Open http://127.0.0.1:8080. To view from another device, add `--host 0.0.0.0` and use
 the computer's IP address. Set an access token (below) when you do this.
 
-Options: `--port`, `--config`, `--max-size` (default 2560), `--rescan` (seconds, default 300),
+Options: `--port`, `--config`, `--max-size` (only until a size is saved; default 2560), `--rescan` (seconds, default 300),
 `--cache` (resized copies are stored here; it is safe to delete).
 
 ## Access token
@@ -28,6 +28,9 @@ Set `ADMIN_PASSWORD` (on Unraid: "Admin password"), then open `http://<server-ip
 You can change display settings, rescan the photo folder and manage the image cache.
 "Image cache" shows how much space the resized copies use and sets a maximum size in GB. It starts at
 0, which means no limit. When the cache is full, the copies shown longest ago are deleted first.
+"Maximum image size" is the longest edge of a resized copy in pixels (256 to 7680, default 2560).
+Changing it clears the cache. It replaces the `MAX_SIZE` container variable: a value set there is
+copied once, the first time this version starts, and the variable is ignored after that.
 Open frames check for new settings every minute. The page is off when no password is set. Use a
 password different from the access token.
 
