@@ -28,7 +28,7 @@
 	const gridSliders = [
 		['gridColumns', 'Vertical Photos', 20],
 		['gridRows', 'Horizontal Photos', 20],
-		['gridChangeCount', 'Photos changed at once', 10]
+		['gridChangeCount', 'Photos changed at once', 30]
 	] as const;
 	// Only one of the grid's two sizes may be larger than this
 	const GRID_LIMIT = 10;

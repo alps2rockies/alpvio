@@ -33,7 +33,7 @@
 
 	const columns = $configStore.gridColumns ?? 4;
 	const rows = $configStore.gridRows ?? 3;
-	const changeCount = $derived($configStore.gridChangeCount ?? 1);
+	const changeCount = $derived(Math.min($configStore.gridChangeCount ?? 1, columns * rows));
 	const intervalMs = $derived(($configStore.gridInterval ?? 2) * 1000);
 	const fadeMs = $derived(($configStore.transitionDuration ?? 1) * 1000);
 
@@ -173,7 +173,7 @@
 			...tiles.filter((tile) => !removed.includes(tile)),
 			...added.map((tile) => ({ ...tile, id: nextId++ }))
 		];
-		for (const cell of covered) busyUntil[cell] = performance.now() + fadeMs;
+		for (const cell of covered) busyUntil[cell] = performance.now() + Math.max(fadeMs, 50);
 		// Free the old images once they have faded out
 		for (const { photo } of removed) {
 			window.setTimeout(() => URL.revokeObjectURL(photo.url), fadeMs + 500);
@@ -220,6 +220,7 @@
 	// Changes photos in random places, each cell once per round; cells still fading are left alone
 	function change() {
 		const changed: (typeof history)[number] = [];
+		const now = performance.now(); // fixed, so that no cell changes twice
 		let count = 0;
 		for (let pass = 0; pass < 2 && count < changeCount; pass++) {
 			if (pass || !order.length) {
@@ -228,7 +229,7 @@
 			for (const cell of [...order]) {
 				if (count >= changeCount || !ready.length) break;
 				if (!order.includes(cell)) continue; // changed together with another cell
-				const added = placeAt(cell, owners(), performance.now());
+				const added = placeAt(cell, owners(), now);
 				if (!added) continue;
 				const used = added.map((x) => x.photo);
 				ready = ready.filter((photo) => !used.includes(photo));
@@ -246,7 +247,7 @@
 		stockUp();
 	}
 
-	const stockUp = () => fill(() => changeCount * 3 - ready.length);
+	const stockUp = () => fill(() => Math.min(changeCount * 3, changeCount + 20) - ready.length);
 
 	function schedule() {
 		window.clearTimeout(timer);

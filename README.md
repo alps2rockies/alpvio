@@ -10,7 +10,7 @@ The ImmichFrame slideshow, reading photos from a folder tree instead of Immich.
 Open http://127.0.0.1:8080. To view from another device, add `--host 0.0.0.0` and use
 the computer's IP address. Set an access token (below) when you do this.
 
-Options: `--port`, `--config`, `--max-size` (only until a size is saved; default 2560), `--rescan` (seconds, default 300),
+Options: `--port`, `--config`, `--max-size` and `--rescan` (starting values for the two admin page settings below),
 `--cache` (resized copies are stored here; it is safe to delete).
 
 ## Access token
@@ -29,8 +29,9 @@ You can change display settings, rescan the photo folder and manage the image ca
 "Image cache" shows how much space the resized copies use and sets a maximum size in GB. It starts at
 0, which means no limit. When the cache is full, the copies shown longest ago are deleted first.
 "Maximum image size" is the longest edge of a resized copy in pixels (256 to 7680, default 2560).
-Changing it clears the cache. It replaces the `MAX_SIZE` container variable: a value set there is
-copied once, the first time this version starts, and the variable is ignored after that.
+Changing it clears the cache. "Seconds between folder checks" (10 to 86400, default 300) is how often
+new photos are looked for. These two replace the `MAX_SIZE` and `RESCAN` container variables: values
+set there are copied once, the first time this version starts, and the variables are ignored after that.
 Open frames check for new settings every minute. The page is off when no password is set. Use a
 password different from the access token.
 
@@ -76,7 +77,7 @@ Screens are stored in `devices.json`, beside `config.json`.
   used in every layout, whatever the `theme`
 - `borderSize`: space between photos shown together, 0 to 40 pixels. It has the color of the background;
   with `blur` that is black, or off-white in `day`
-- `gridChangeCount`: how many grid photos change together, 1 to 10
+- `gridChangeCount`: how many grid photos change together, 1 to 30. More than the grid holds changes all of it
 - `gridInterval`: seconds between grid changes, 0.1 to 5.0 (`interval` is not used by the grid)
 - `transitionDuration` is limited to 0 to 5.0
 - `imageZoom`, `imagePan`, `imageFill`, `showProgressBar`: true or false

@@ -21,7 +21,7 @@ DEFAULTS = {
     "showProgressBar": True, "showPhotoDate": True, "photoDateFormat": "MM/dd/yyyy",
     "showAlbumName": False, "style": "none", "language": "en",
     "baseFontSize": None, "theme": "night", "background": "blur", "borderSize": 2,
-    "cacheLimit": 0, "maxImageSize": 2560,
+    "cacheLimit": 0, "maxImageSize": 2560, "rescanSeconds": 300,
 }
 # Features the folder version does not have
 FIXED = {"showClock": False, "showImageDesc": False, "showPeopleDesc": False,
@@ -205,12 +205,13 @@ def render(path, max_size, cache):
 
 
 BOOLEANS = ("imageZoom", "imagePan", "imageFill", "showProgressBar", "showPhotoDate", "showAlbumName")
-NUMBERS = {"interval": (3, 3600), "transitionDuration": (0, 5), "gridInterval": (0.1, 5), "gridChangeCount": (1, 10),
+NUMBERS = {"interval": (3, 3600), "transitionDuration": (0, 5), "gridInterval": (0.1, 5), "gridChangeCount": (1, 30),
            "gridColumns": (1, 20), "gridRows": (1, 20), "borderSize": (0, 40), "cacheLimit": (0, 1000),
-           "maxImageSize": (256, 7680)}
-INTEGERS = ("gridColumns", "gridRows", "gridChangeCount", "borderSize", "maxImageSize")
+           "maxImageSize": (256, 7680), "rescanSeconds": (10, 86400)}
+INTEGERS = ("gridColumns", "gridRows", "gridChangeCount", "borderSize", "maxImageSize",
+            "rescanSeconds")
 TENTHS = ("transitionDuration", "gridInterval", "cacheLimit")
-SERVER_ONLY = ("cacheLimit", "maxImageSize")  # about the server, so not part of what a screen gets or stores
+SERVER_ONLY = ("cacheLimit", "maxImageSize", "rescanSeconds")  # about the server, so not part of what a screen gets or stores
 CHOICES = {"layout": ("single", "splitview", "tripleview", "quadview", "grid"), "style": ("none", "solid", "transition", "blur"),
            "theme": ("night", "day", "auto"),
            "background": ("blur", "black", "offblack", "darkgrey", "grey", "lightgrey", "white")}
@@ -311,9 +312,9 @@ class Devices:
             newer = {k: known.pop(k) for k in ("theme", "background", "borderSize") if k in known}
             if known.get("layout") == "quadview":
                 newer["layout"], known["layout"] = "quadview", "tripleview"
-            for size in ("gridColumns", "gridRows"):
-                if known.get(size, 0) > 16:
-                    newer[size], known[size] = known[size], 16
+            for number, highest in (("gridColumns", 16), ("gridRows", 16), ("gridChangeCount", 10)):
+                if known.get(number, 0) > highest:
+                    newer[number], known[number] = known[number], highest
             stored[key] = {**item, "settings": known, **({"newer": newer} if newer else {})}
         temp = self.path.with_suffix(".tmp")
         temp.write_text(json.dumps(stored, indent=2))
@@ -530,6 +531,7 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                         settings.update(changes)
                         if "cacheLimit" in changes:
                             cache.set_limit(changes["cacheLimit"])
+                        library.rescan = settings["rescanSeconds"]
                         if resized:
                             cache.clear()  # copies of the old size would never be used again
                 elif path in ("/api/admin/device", "/api/admin/device/remove"):
@@ -542,7 +544,7 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                     else:
                         changes, reset = validate(body.get("settings", {})), body.get("reset") is True
                         if any(k in changes for k in SERVER_ONLY):
-                            raise ValueError("The cache and image size settings are shared by all screens")
+                            raise ValueError("The photo and cache settings are shared by all screens")
                         own = {} if reset else devices.settings(key)
                         if "gridColumns" in changes or "gridRows" in changes:
                             changes.update(limit_grid({**settings, **own, **changes}, changes))
@@ -626,7 +628,8 @@ def main():
     ap.add_argument("--config", type=Path, default=HERE / "config.json")
     ap.add_argument("--max-size", type=int, default=os.environ.get("MAX_SIZE") or None,
                     help="longest image edge in pixels, until it is saved in the config (the admin page changes it)")
-    ap.add_argument("--rescan", type=int, default=300, help="seconds between folder rescans")
+    ap.add_argument("--rescan", type=int, default=os.environ.get("RESCAN") or None,
+                    help="seconds between folder rescans, until it is saved in the config like --max-size")
     ap.add_argument("--cache", type=Path, default=HERE / ".cache")
     args = ap.parse_args()
     if not args.photos.is_dir():
@@ -636,17 +639,20 @@ def main():
         user["transitionDuration"] = min(5, user["transitionDuration"])
     for key in RETIRED:
         user.pop(key, None)
-    if args.max_size and "maxImageSize" not in user:
-        # This was a Docker setting before. It is saved once, and the admin page decides from then on.
-        low, high = NUMBERS["maxImageSize"]
-        user["maxImageSize"] = min(high, max(low, args.max_size))
+    # These were Docker settings before. They are saved once, and the admin page decides from then on.
+    moved = {"maxImageSize": args.max_size, "rescanSeconds": args.rescan}
+    moved = {k: v for k, v in moved.items() if v is not None and k not in user}
+    if moved:
+        for key, value in moved.items():
+            low, high = NUMBERS[key]
+            user[key] = min(high, max(low, value))
         temp = args.config.with_suffix(".tmp")
         temp.write_text(json.dumps(user, indent=2))
         temp.replace(args.config)
     settings = {**DEFAULTS, **user, **FIXED}
     settings.update(limit_grid(settings))  # older versions allowed 16 by 16
     cache = Cache(args.cache, settings["cacheLimit"])
-    library = Library(args.photos.resolve(), args.rescan)
+    library = Library(args.photos.resolve(), settings["rescanSeconds"])
     library.scan()
     print(f"Found {len(library.files)} photos. Open http://{args.host}:{args.port}")
     token = os.environ.get("AUTH_TOKEN", "").strip()

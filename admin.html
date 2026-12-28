@@ -58,7 +58,11 @@
     </fieldset>
     <div id="fields"></div>
     <fieldset>
-      <legend>Images and cache</legend>
+      <legend>Photos and cache</legend>
+      <label class="field"><span>Seconds between folder checks (10-86400)</span>
+        <input type="number" id="rescan-seconds" min="10" max="86400" step="1" required></label>
+      <p class="hint">How often the photo folder is checked for new and deleted photos.</p>
+      <button type="button" data-action="rescan">Rescan photos now</button>
       <label class="field"><span>Maximum image size in pixels (longest edge, 256-7680)</span>
         <input type="number" id="image-size" min="256" max="7680" step="1" required></label>
       <p class="hint">Larger looks sharper on 4K screens but uses more space. Changing it clears the cache.</p>
@@ -76,7 +80,6 @@
     </p>
   </form>
   <p>
-    <button type="button" data-action="rescan">Rescan photos</button>
     <button type="button" id="logout">Sign out</button>
     <button type="button" id="logout-all">Sign out all browsers</button>
   </p>
@@ -93,7 +96,7 @@ const GROUPS = {
       ["tripleview", "Triple view"], ["quadview", "Quad view"], ["grid", "Grid"]]],
     ["gridColumns", "Vertical Photos (grid)", "range", [1, 20]],
     ["gridRows", "Horizontal Photos (grid)", "range", [1, 20]],
-    ["gridChangeCount", "Grid: photos changed at once (1-10)", "number"],
+    ["gridChangeCount", "Grid: photos changed at once (1-30)", "number"],
     ["gridInterval", "Grid: seconds between changes (0.1-5)", "number"],
     ["imageZoom", "Zoom", "checkbox"],
     ["imagePan", "Pan", "checkbox"],
@@ -188,7 +191,9 @@ inputs.cacheLimit = $("cache-limit");
 labels.cacheLimit = $("cache-limit").parentElement;
 inputs.maxImageSize = $("image-size");
 labels.maxImageSize = $("image-size").parentElement;
-const SERVER_ONLY = ["cacheLimit", "maxImageSize"]; // shared by all screens
+inputs.rescanSeconds = $("rescan-seconds");
+labels.rescanSeconds = $("rescan-seconds").parentElement;
+const SERVER_ONLY = ["cacheLimit", "maxImageSize", "rescanSeconds"]; // shared by all screens
 
 let data = null; // the server's last answer
 let target = ""; // id of the screen being edited, or "" for the shared settings
