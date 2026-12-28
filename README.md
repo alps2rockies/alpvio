@@ -53,8 +53,8 @@ Screens are stored in `devices.json`, beside `config.json`.
   the number of photos down): 1 to 16 each, used by the `grid` layout. Photos repeat if there are too
   few to fill the grid. Captions, zoom and pan are
   off in the grid; `imageFill` crops photos to fill each cell
-- In the grid, a landscape photo takes two cells side by side, unless one cell is already as wide as
-  the photo
+- In the grid, a landscape photo takes two cells side by side. In a grid one photo across, or in a
+  cell left over when only landscape photos are available, it takes one
 - `theme`: `night` (dark, the default) or `day` (light), for the slideshow, its menu and the admin page
 - `gridChangeCount`: how many grid photos change together, 1 to 10
 - `gridInterval`: seconds between grid changes, 0.1 to 5.0 (`interval` is not used by the grid)
@@ -75,7 +75,7 @@ Licensed GPL-3.0 (see LICENSE.txt).
 
 ## Unraid
 The ready-made image is `ghcr.io/alps2rockies/folder-to-display:latest` (64-bit Intel/AMD). GitHub
-rebuilds it whenever `main` changes.
+rebuilds it whenever `main` changes, and `:beta` whenever `beta` changes.
 
 ### Install
 1. In the Unraid terminal, download the template:
@@ -91,6 +91,12 @@ delete them any time.
 ### Update
 Docker tab > Check for Updates, then "apply update" beside folder-to-display. Do not download the
 template again: Unraid keeps your photo path, token and password in its own copy.
+
+### Trying the beta
+The `beta` branch is published as `ghcr.io/alps2rockies/folder-to-display:beta`. To switch, go to
+Docker tab > folder-to-display > Edit, change Repository to that address, then Apply. To go back,
+change the end of it to `:latest` again. Both use the same settings, and a screen's name and settings
+are kept either way.
 
 ### Switching from a locally built image
 If folder-to-display is already installed from a local build, go to Docker tab > folder-to-display >

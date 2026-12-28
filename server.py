@@ -165,6 +165,7 @@ class Devices:
     Only settings that differ on purpose are stored, so everything else follows the shared ones.
     """
     LIMIT = 200
+    NEWER = ("theme",)
     SAVE_SEEN = 86400  # "last seen" alone is written once a day, to spare the disk
 
     def __init__(self, path):
@@ -175,7 +176,7 @@ class Devices:
         try:
             for key, item in json.loads(path.read_text()).items():
                 self.items[key] = {"name": str(item["name"]), "seen": float(item["seen"]),
-                                   "settings": self.readable(item["settings"])}
+                                   "settings": self.readable({**item["settings"], **item.get("newer", {})})}
         except (ValueError, KeyError, TypeError, AttributeError) as error:
             self.items = {}
             backup = path.with_suffix(".bad")
@@ -194,8 +195,15 @@ class Devices:
         return clean
 
     def save(self):
+        stored = {}
+        for key, item in self.items.items():
+            # The first version with screens rejects the whole file over a setting it doesn't know, so
+            # later settings are kept apart. That makes it safe to go back to it.
+            known = {k: v for k, v in item["settings"].items() if k not in self.NEWER}
+            newer = {k: v for k, v in item["settings"].items() if k in self.NEWER}
+            stored[key] = {**item, "settings": known, **({"newer": newer} if newer else {})}
         temp = self.path.with_suffix(".tmp")
-        temp.write_text(json.dumps(self.items, indent=2))
+        temp.write_text(json.dumps(stored, indent=2))
         temp.replace(self.path)
         self.saved = time.time()
 

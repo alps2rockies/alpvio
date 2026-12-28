@@ -61,12 +61,11 @@
 	let timer: number | undefined;
 	let cursorTimer: number | undefined;
 
-	// Landscape photos take two cells, unless one cell is already as wide as the photo
+	// Landscape photos take two cells, which needs at least two columns
 	function wantedSpan(asset: api.AssetResponseDto): 1 | 2 {
 		const width = asset.exifInfo?.exifImageWidth ?? 0;
 		const height = asset.exifInfo?.exifImageHeight ?? 0;
-		const cellShape = window.innerWidth / columns / (window.innerHeight / rows);
-		return columns > 1 && width > height && width / height > cellShape * 1.05 ? 2 : 1;
+		return columns > 1 && width > height ? 2 : 1;
 	}
 
 	async function download(asset: api.AssetResponseDto): Promise<Photo> {
