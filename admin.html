@@ -161,12 +161,14 @@ for (const [title, fields] of Object.entries(GROUPS)) {
   $("fields").append(set);
 }
 
-// Only one of the grid's two sizes may go above 8
+// Only one of the grid's two sizes may be above 8, so going there pushes the other one back
 for (const [key, other] of [["gridColumns", "gridRows"], ["gridRows", "gridColumns"]]) {
-  inputs[key].title = "Only one of Vertical and Horizontal Photos can go above 8";
+  inputs[key].title = "Only one of Vertical and Horizontal Photos can be above 8";
   inputs[key].addEventListener("input", () => {
-    if (Number(inputs[other].value) > 8) inputs[key].value = Math.min(8, inputs[key].value);
-    inputs[key].oninput();
+    if (Math.min(inputs[key].value, inputs[other].value) > 8) {
+      inputs[other].value = 8;
+      inputs[other].oninput();
+    }
   });
 }
 

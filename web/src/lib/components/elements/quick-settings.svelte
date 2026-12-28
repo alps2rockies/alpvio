@@ -87,11 +87,14 @@
 	}
 
 	function changeGrid(event: Event, key: (typeof gridSliders)[number][0]) {
-		const input = event.currentTarget as HTMLInputElement;
-		if (key !== 'gridChangeCount' && (values[otherSize[key]] ?? 0) > GRID_LIMIT) {
-			input.value = String(Math.min(GRID_LIMIT, input.valueAsNumber));
+		const value = (event.currentTarget as HTMLInputElement).valueAsNumber;
+		const changes: api.ClientSettingsDto = { [key]: value };
+		// Going above the limit pushes the other size back to it
+		if (key !== 'gridChangeCount' && value > GRID_LIMIT) {
+			const other = otherSize[key];
+			if ((values[other] ?? 0) > GRID_LIMIT) changes[other] = GRID_LIMIT;
 		}
-		change({ [key]: input.valueAsNumber });
+		change(changes);
 	}
 
 	function formatSeconds(seconds: number) {
@@ -275,7 +278,7 @@
 						/>
 					</label>
 				{/each}
-				<p class="-mt-2 text-sm opacity-75">Only one of Vertical and Horizontal can go above 8.</p>
+				<p class="-mt-2 text-sm opacity-75">Moving Vertical or Horizontal above 8 sets the other to 8 or less.</p>
 			{:else}
 				<label class="block">
 					<span class="flex justify-between">
