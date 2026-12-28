@@ -1,4 +1,4 @@
-# FolderFrame
+# Folder to Display
 
 The ImmichFrame slideshow, reading photos from a folder tree instead of Immich.
 
@@ -52,16 +52,49 @@ Derived from https://github.com/immichFrame/ImmichFrame, modified December 2026.
 Licensed GPL-3.0 (see LICENSE.txt).
 
 ## Unraid
-1. Unzip so that this folder is `/mnt/user/appdata/folderframe-src`.
-2. In the Unraid terminal:
+### Install
+1. In the Unraid terminal, download the source and build the image:
 
-       cd /mnt/user/appdata/folderframe-src
-       docker build -t folderframe:latest .
-       cp my-FolderFrame.xml /boot/config/plugins/dockerMan/templates-user/
+       mkdir -p /mnt/user/appdata/folder-to-display-src
+       cd /mnt/user/appdata/folder-to-display-src
+       curl -fL https://github.com/alps2rockies/folder-to-display/archive/refs/heads/main.tar.gz | tar xz --strip-components=1
+       docker build -t folder-to-display:latest .
+       cp my-folder-to-display.xml /boot/config/plugins/dockerMan/templates-user/
 
-3. Docker tab > Add Container > Template: FolderFrame. Set your Photos path, then Apply.
+2. Docker tab > Add Container > Template: folder-to-display. Set your Photos path, then Apply.
 
-Open `http://<server-ip>:8090`. Settings are in `/mnt/user/appdata/folderframe/config.json`
+Open `http://<server-ip>:8090`. Settings are in `/mnt/user/appdata/folder-to-display/config.json`
 (restart the container after editing). Resized copies build up in `cache/` beside it;
-delete them any time. To update, rebuild the image, then edit the container and Apply.
-The image is local, so Unraid cannot check it for updates.
+delete them any time. The image is local, so Unraid cannot check it for updates.
+
+### Update
+    cd /mnt/user/appdata/folder-to-display-src
+    curl -fL https://github.com/alps2rockies/folder-to-display/archive/refs/heads/main.tar.gz | tar xz --strip-components=1
+    docker build -t folder-to-display:latest .
+
+Then Docker tab > folder-to-display > Edit > Apply. Do not copy the template again: Unraid keeps
+your photo path, token and password in its own copy.
+
+### Moving from FolderFrame
+The app used to be called FolderFrame. These steps copy its settings, image cache and Unraid
+template (photo path, port, access token, admin password) to the new name. The old files are kept.
+
+1. In the Unraid terminal, download and build under the new name:
+
+       mkdir -p /mnt/user/appdata/folder-to-display-src
+       cd /mnt/user/appdata/folder-to-display-src
+       curl -fL https://github.com/alps2rockies/folder-to-display/archive/refs/heads/main.tar.gz | tar xz --strip-components=1
+       docker build -t folder-to-display:latest .
+
+2. Stop the old container and copy its settings and template:
+
+       docker stop FolderFrame
+       sh migrate-from-folderframe.sh
+
+3. Docker tab > Add Container > Template: folder-to-display. Check that the Photos path, port,
+   token and password are filled in, then Apply.
+4. When the new container works, turn on its Autostart, then remove the old FolderFrame container
+   so that it does not start again and take the port.
+
+Keep the same server address and port. Browsers store the access token per address, so screens
+then stay signed in. To go back, stop folder-to-display and start FolderFrame.

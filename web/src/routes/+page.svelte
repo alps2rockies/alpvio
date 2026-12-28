@@ -5,7 +5,7 @@
 </script>
 
 <svelte:head>
-	<title>immichFrame</title>
+	<title>Folder to Display</title>
 </svelte:head>
 {#if $configStore.layout === 'grid'}
 	<GridPage />
