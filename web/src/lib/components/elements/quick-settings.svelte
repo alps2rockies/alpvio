@@ -11,6 +11,7 @@
 	} from '@mdi/js';
 	import Icon from './icon.svelte';
 	import { configStore } from '$lib/stores/config.store';
+	import { backgrounds } from '$lib/hooks/useTheme';
 
 	const SAVE_DELAY_MS = 300;
 	const BUTTON_HIDE_MS = 2000;
@@ -220,6 +221,24 @@
 				{isDay ? 'Switch to Night mode' : 'Switch to Day mode'}
 			</button>
 
+			<div role="group" aria-label="Background">
+				<span class="flex justify-between">
+					Background<output>{backgrounds.find(([value]) => value === values.background)?.[1]}</output>
+				</span>
+				<div class="mt-1 flex justify-between">
+					{#each backgrounds as [value, text] (value)}
+						<button
+							type="button"
+							class="swatch {value === 'blur' ? 'blurred' : value}"
+							title={text}
+							aria-label={text}
+							aria-pressed={values.background === value}
+							onclick={() => change({ background: value })}
+						></button>
+					{/each}
+				</div>
+			</div>
+
 			<label class="row">
 				Layout
 				<select
@@ -314,6 +333,39 @@
 		border-radius: 0.4rem;
 		background: var(--panel-field-color);
 		color: inherit;
+	}
+	.swatch {
+		width: 2.1rem;
+		height: 2.1rem;
+		border: 1px solid #888;
+		border-radius: 0.4rem;
+		cursor: pointer;
+	}
+	.swatch[aria-pressed='true'] {
+		outline: 3px solid #3b82f6;
+		outline-offset: 2px;
+	}
+	.blurred {
+		background: radial-gradient(circle at 30% 30%, #f9a8d4, transparent 60%),
+			radial-gradient(circle at 75% 70%, #60a5fa, #6d28d9);
+	}
+	.black {
+		background: #000000;
+	}
+	.offblack {
+		background: #141414;
+	}
+	.darkgrey {
+		background: #333333;
+	}
+	.grey {
+		background: #808080;
+	}
+	.lightgrey {
+		background: #d3d3d3;
+	}
+	.white {
+		background: #ffffff;
 	}
 	.action {
 		padding: 0.5rem;

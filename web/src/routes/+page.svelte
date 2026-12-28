@@ -15,6 +15,7 @@
 	// These apply while the slideshow runs. A change to any other setting starts it over.
 	const liveSettings = $derived([
 		'theme',
+		'background',
 		'transitionDuration',
 		'imageZoom',
 		'imagePan',
@@ -27,7 +28,7 @@
 		JSON.stringify(Object.entries($configStore).filter(([key]) => !liveSettings.includes(key)))
 	);
 
-	$effect(() => applyTheme($configStore.theme));
+	$effect(() => applyTheme($configStore));
 
 	// Picks up changes made on the admin page. Reloading would leave full screen, so that is only
 	// done when the server was updated and has other settings than this page knows.

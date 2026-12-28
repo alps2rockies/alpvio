@@ -19,7 +19,7 @@ DEFAULTS = {
     "imageZoom": True, "imagePan": False, "imageFill": False,
     "showProgressBar": True, "showPhotoDate": True, "photoDateFormat": "MM/dd/yyyy",
     "showAlbumName": False, "style": "none", "language": "en",
-    "baseFontSize": None, "theme": "night",
+    "baseFontSize": None, "theme": "night", "background": "blur",
 }
 # Features the folder version does not have
 FIXED = {"showClock": False, "showImageDesc": False, "showPeopleDesc": False,
@@ -116,7 +116,8 @@ NUMBERS = {"interval": (3, 3600), "transitionDuration": (0, 5), "gridInterval": 
 INTEGERS = ("gridColumns", "gridRows", "gridChangeCount")
 TENTHS = ("transitionDuration", "gridInterval")
 CHOICES = {"layout": ("single", "splitview", "tripleview", "quadview", "grid"), "style": ("none", "solid", "transition", "blur"),
-           "theme": ("night", "day")}
+           "theme": ("night", "day"),
+           "background": ("blur", "black", "offblack", "darkgrey", "grey", "lightgrey", "white")}
 PATTERNS = {
     "photoDateFormat": r"(?:dd?|M{1,4}|yyyy|yy|E{1,4}|HH?|hh?|mm|a|[ ,./:-]){1,40}",
     "language": r"[a-z]{2}([A-Z]{2})?",
@@ -156,7 +157,7 @@ def validate(changes):
 
 # What a screen's own menu may change. It needs only the access token, not the admin password.
 QUICK_SETTINGS = ("interval", "transitionDuration", "layout", "gridColumns", "gridRows",
-                  "gridChangeCount", "imageZoom", "imagePan", "imageFill", "theme")
+                  "gridChangeCount", "imageZoom", "imagePan", "imageFill", "theme", "background")
 
 
 class Devices:
@@ -198,9 +199,8 @@ class Devices:
         for key, item in self.items.items():
             # The first version with screens rejects the whole file over a setting it doesn't know, so
             # later settings are kept apart. That makes it safe to go back to it.
-            known, newer = dict(item["settings"]), {}
-            if "theme" in known:
-                newer["theme"] = known.pop("theme")
+            known = dict(item["settings"])
+            newer = {k: known.pop(k) for k in ("theme", "background") if k in known}
             if known.get("layout") == "quadview":
                 newer["layout"], known["layout"] = "quadview", "tripleview"
             stored[key] = {**item, "settings": known, **({"newer": newer} if newer else {})}

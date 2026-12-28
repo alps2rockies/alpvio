@@ -92,14 +92,37 @@
 }
 
 :root[data-theme='day'] {
-	--primary-color: #1f2937;
 	--secondary-color: #f7f5f0;
 	--panel-color: #ffffff;
 	--panel-text-color: #1f2937;
 	--panel-field-color: #f3f4f6;
 	--backdrop-filter: blur(40px) brightness(1.1) opacity(0.45);
+}
+
+:root[data-tone='light'] {
+	--primary-color: #111827;
 	/* Keeps dark text and buttons readable on dark photos */
 	--frame-halo: drop-shadow(0 0 2px #fff) drop-shadow(0 0 4px #fff);
+}
+
+/* Chosen backgrounds, which win over the day and night ones above */
+:root[data-background='black'] {
+	--secondary-color: #000000;
+}
+:root[data-background='offblack'] {
+	--secondary-color: #141414;
+}
+:root[data-background='darkgrey'] {
+	--secondary-color: #333333;
+}
+:root[data-background='grey'] {
+	--secondary-color: #808080;
+}
+:root[data-background='lightgrey'] {
+	--secondary-color: #d3d3d3;
+}
+:root[data-background='white'] {
+	--secondary-color: #ffffff;
 }
 
 :root.dark {

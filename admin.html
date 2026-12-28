@@ -8,13 +8,16 @@
   :root[data-theme=day] { color-scheme: light; }
   :root[data-theme=night] { color-scheme: dark; }
   body { font: 16px system-ui, sans-serif; max-width: 32rem; margin: 2rem auto; padding: 0 16px; }
-  label { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin: .6rem 0; }
+  label, .field { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin: .6rem 0; }
   input, select, button { font: inherit; padding: .35rem .6rem; }
   input:not([type=checkbox]), select { width: 12rem; box-sizing: border-box; }
   fieldset { border: 1px solid #8886; border-radius: 8px; margin: 0 0 1rem; min-width: 0; }
   output { font-variant-numeric: tabular-nums; margin-left: auto; }
+  .swatches { display: flex; flex-wrap: wrap; gap: .4rem; }
+  .swatches button { width: 1.8rem; height: 1.8rem; padding: 0; border: 1px solid #888; border-radius: .4rem; cursor: pointer; }
+  .swatches button[aria-pressed=true] { outline: 3px solid #3b82f6; outline-offset: 1px; }
   .own { font-weight: 600; }
-  .own span::after { content: "own"; font-size: .7rem; font-weight: 400; padding: .1rem .4rem; border: 1px solid; border-radius: 1rem; margin-left: .5rem; }
+  .own > span:first-child::after { content: "own"; font-size: .7rem; font-weight: 400; padding: .1rem .4rem; border: 1px solid; border-radius: 1rem; margin-left: .5rem; }
   #target { flex: 1; min-width: 0; max-width: 20rem; }
   .hint { font-size: .85rem; opacity: .75; }
   /* Wide displays: screens on the left, their settings in as many columns as fit */
@@ -23,7 +26,7 @@
     #settings { display: grid; grid-template-columns: minmax(24rem, 1fr) 2.5fr; gap: 0 1.5rem; align-items: start; }
     #settings .actions { grid-column: 1 / -1; }
     .fields { columns: 22rem; column-gap: 2.5rem; }
-    .fields label { break-inside: avoid; margin: 0; padding: .3rem 0; }
+    .fields .field { break-inside: avoid; margin: 0; padding: .3rem 0; }
   }
   #message { min-height: 1.4em; }
 </style>
@@ -67,6 +70,7 @@
 const GROUPS = {
   Slideshow: [
     ["interval", "Seconds per photo (not grid)", "number"],
+    ["background", "Background", "swatches"],
     ["transitionDuration", "Transition seconds (0-5)", "number"],
     ["layout", "Layout", [["single", "Single"], ["splitview", "Split view"],
       ["tripleview", "Triple view"], ["quadview", "Quad view"], ["grid", "Grid"]]],
@@ -79,6 +83,11 @@ const GROUPS = {
     ["imageFill", "Crop/Fill Space", "checkbox"],
   ],
 };
+const BACKGROUNDS = {
+  blur: ["Blur", "radial-gradient(circle at 30% 30%, #f9a8d4, transparent 60%), radial-gradient(circle at 75% 70%, #60a5fa, #6d28d9)"],
+  black: ["Black", "#000000"], offblack: ["Off black", "#141414"], darkgrey: ["Dark grey", "#333333"],
+  grey: ["Grey", "#808080"], lightgrey: ["Light grey", "#d3d3d3"], white: ["White", "#ffffff"],
+};
 const $ = (id) => document.getElementById(id);
 const inputs = {};
 const labels = {};
@@ -88,11 +97,15 @@ for (const [title, fields] of Object.entries(GROUPS)) {
   const box = Object.assign(document.createElement("div"), { className: "fields" });
   set.append(box);
   for (const [key, text, type, hint] of fields) {
-    const label = document.createElement("label");
+    // A label would pass clicks beside the buttons on to the first one
+    const label = document.createElement(type === "swatches" ? "div" : "label");
+    label.className = "field";
     let input;
     if (Array.isArray(type)) {
       input = document.createElement("select");
       for (const [value, name] of type) input.add(new Option(name, value));
+    } else if (type === "swatches") {
+      input = Object.assign(document.createElement("input"), { type: "hidden" });
     } else {
       input = Object.assign(document.createElement("input"), { type, placeholder: hint || "" });
       if (type === "number") {
@@ -108,6 +121,28 @@ for (const [title, fields] of Object.entries(GROUPS)) {
       const output = document.createElement("output");
       input.oninput = () => (output.value = input.value);
       label.append(output);
+    }
+    if (type === "swatches") {
+      const output = document.createElement("output");
+      const row = Object.assign(document.createElement("span"), { className: "swatches" });
+      for (const [value, [name, look]] of Object.entries(BACKGROUNDS)) {
+        const button = Object.assign(document.createElement("button"), { type: "button", title: name });
+        button.setAttribute("aria-label", `${text}: ${name}`);
+        button.style.background = look;
+        button.onclick = () => {
+          input.value = value;
+          input.oninput();
+        };
+        button.dataset.value = value;
+        row.append(button);
+      }
+      input.oninput = () => {
+        output.value = BACKGROUNDS[input.value]?.[0] || "";
+        for (const button of row.children) {
+          button.setAttribute("aria-pressed", button.dataset.value === input.value);
+        }
+      };
+      label.append(output, row);
     }
     label.append(input);
     box.append(label);

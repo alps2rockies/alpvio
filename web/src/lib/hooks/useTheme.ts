@@ -1,6 +1,28 @@
-// The day and night looks are defined in app.css. Night is the default.
-export function applyTheme(theme: string | null | undefined) {
-	document.documentElement.dataset.theme = theme === 'day' ? 'day' : 'night';
+import type { ClientSettingsDto } from '$lib/immichFrameApi';
+
+export const backgrounds = [
+	['blur', 'Blur'],
+	['black', 'Black'],
+	['offblack', 'Off black'],
+	['darkgrey', 'Dark grey'],
+	['grey', 'Grey'],
+	['lightgrey', 'Light grey'],
+	['white', 'White']
+] as const;
+
+const lightBackgrounds = ['grey', 'lightgrey', 'white'];
+
+// The looks are defined in app.css. A chosen background color wins over the day or night one, and
+// the tone picks captions and buttons that stand out on it.
+export function applyTheme({ theme, background }: ClientSettingsDto) {
+	const data = document.documentElement.dataset;
+	data.theme = theme === 'day' ? 'day' : 'night';
+	data.background = background ?? 'blur';
+	const light =
+		data.background === 'blur'
+			? data.theme === 'day'
+			: lightBackgrounds.includes(data.background);
+	data.tone = light ? 'light' : 'dark';
 }
 
 // The base font size scales every rem-based size.

@@ -36,7 +36,7 @@ sign-in. Sign-ins are kept as hashes in `sessions.json`, beside `config.json`.
 
 ## Quick settings and screens
 Move the mouse or tap the slideshow, then open the menu at the top right. It changes the layout, its
-timing or grid size, the transition, zoom, pan, cropping and Day / Night mode for that screen only,
+timing or grid size, the transition, zoom, pan, cropping, background and Day / Night mode for that screen only,
 and has a full screen button in browsers that allow it (Safari on iPhone does not). It needs the
 access token but not the admin password, so anyone at a signed-in screen can use it. "All settings"
 opens the admin page.
@@ -62,6 +62,9 @@ Screens are stored in `devices.json`, beside `config.json`.
 - In the grid, a landscape photo takes two cells side by side. In a grid one photo across, or in a
   cell left over when only landscape photos are available, it takes one
 - `theme`: `night` (dark, the default) or `day` (light), for the slideshow, its menu and the admin page
+- `background`: what shows around photos. `blur` is a blurred copy of the photo; in the grid it is
+  plain black, or off-white in `day`. `black`, `offblack`, `darkgrey`, `grey`, `lightgrey` and `white` are
+  used in every layout, whatever the `theme`
 - `gridChangeCount`: how many grid photos change together, 1 to 10
 - `gridInterval`: seconds between grid changes, 0.1 to 5.0 (`interval` is not used by the grid)
 - `transitionDuration` is limited to 0 to 5.0
