@@ -25,7 +25,9 @@ your network use a VPN or an HTTPS reverse proxy.
 
 ## Admin page
 Set `ADMIN_PASSWORD` (on Unraid: "Admin password"), then open `http://<server-ip>:<port>/admin`.
-You can change display settings, rescan the photo folder and clear the resized-image cache.
+You can change display settings, rescan the photo folder and manage the image cache.
+"Image cache" shows how much space the resized copies use and sets a maximum size in GB. It starts at
+0, which means no limit. When the cache is full, the copies shown longest ago are deleted first.
 Open frames check for new settings every minute. The page is off when no password is set. Use a
 password different from the access token.
 
@@ -99,8 +101,8 @@ rebuilds it whenever `main` changes, and `:beta` whenever `beta` changes.
 2. Docker tab > Add Container > Template: folder-to-display. Set your Photos path, then Apply.
 
 Open `http://<server-ip>:8090`. Settings are in `/mnt/user/appdata/folder-to-display/config.json`
-(restart the container after editing). Resized copies build up in `cache/` beside it;
-delete them any time.
+(restart the container after editing). Resized copies build up in `cache/` beside it, up
+to the maximum size set on the admin page; delete them any time.
 
 ### Update
 Docker tab > Check for Updates, then "apply update" beside folder-to-display. Do not download the

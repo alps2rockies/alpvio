@@ -25,9 +25,11 @@
   /* Wide displays: screens on the left, their settings in one list on the right */
   @media (min-width: 60rem) {
     body.signed-in { max-width: 80rem; padding: 0 2rem; }
-    #settings { display: grid; grid-template-columns: minmax(24rem, 2fr) 3fr; gap: 0 1.5rem; align-items: start; }
+    #settings { display: grid; grid-template-columns: minmax(24rem, 2fr) 3fr; grid-template-rows: auto 1fr; gap: 0 1.5rem; align-items: start; }
+    #fields { grid-area: 1 / 2 / span 2; }
     #settings .actions { grid-column: 1 / -1; }
   }
+  #cache-bar { width: 100%; height: 1rem; }
   #message { min-height: 1.4em; }
 </style>
 <h1>Folder to Display admin</h1>
@@ -55,6 +57,16 @@
       </div>
     </fieldset>
     <div id="fields"></div>
+    <fieldset>
+      <legend>Image cache</legend>
+      <p id="cache-used"></p>
+      <meter id="cache-bar" min="0" aria-labelledby="cache-used"></meter>
+      <label class="field"><span>Maximum size in GB (0 = no limit)</span>
+        <input type="number" id="cache-limit" min="0" max="1000" step="0.1" required></label>
+      <p class="hint">Resized copies of your photos, shared by all screens. When the cache is full, the copies
+        shown longest ago are deleted and made again when needed. Your photos are never changed.</p>
+      <button type="button" data-action="clear-cache">Clear image cache</button>
+    </fieldset>
     <p class="actions">
       <button>Save</button>
       <button type="button" id="open">Open Slideshow</button>
@@ -62,7 +74,6 @@
   </form>
   <p>
     <button type="button" data-action="rescan">Rescan photos</button>
-    <button type="button" data-action="clear-cache">Clear image cache</button>
     <button type="button" id="logout">Sign out</button>
     <button type="button" id="logout-all">Sign out all browsers</button>
   </p>
@@ -170,6 +181,9 @@ for (const [key, other] of [["gridColumns", "gridRows"], ["gridRows", "gridColum
   });
 }
 
+inputs.cacheLimit = $("cache-limit");
+labels.cacheLimit = $("cache-limit").parentElement;
+
 let data = null; // the server's last answer
 let target = ""; // id of the screen being edited, or "" for the shared settings
 let thisScreen = "";
@@ -244,6 +258,17 @@ function render() {
     labels[key].classList.toggle("own", !!device && key in device.settings);
   }
   showMode(values.theme);
+  showCache();
+}
+
+function showCache() {
+  const { bytes, files } = data.cache;
+  const limit = data.settings.cacheLimit;
+  const size = bytes >= 1e9 ? (bytes / 1e9).toFixed(2) + " GB" : (bytes / 1e6).toFixed(1) + " MB";
+  $("cache-used").textContent = `${size} used${limit ? ` of ${limit} GB` : ""} by ${files.toLocaleString()} resized ${files === 1 ? "copy" : "copies"}`;
+  $("cache-bar").hidden = !limit;
+  $("cache-bar").max = limit * 1e9 || 1;
+  $("cache-bar").value = bytes;
 }
 
 const deviceIsDark = matchMedia("(prefers-color-scheme: dark)");
@@ -266,9 +291,24 @@ async function run(path, body, done) {
   try {
     await call(path, body);
     $("message").textContent = done || "";
+    return true;
   } catch (error) {
     $("message").textContent = error.message;
+    return false;
   }
+}
+
+// For buttons that act at once: keeps other edits that have not been saved yet
+async function runKeepingEdits(path, body, done) {
+  const edits = Object.values(inputs).filter((input) => read(input) !== input.shown)
+    .map((input) => [input, input.type === "checkbox" ? input.checked : input.value]);
+  const name = $("name").value;
+  await run(path, body, done);
+  for (const [input, value] of edits) {
+    input[input.type === "checkbox" ? "checked" : "value"] = value;
+    if (input.oninput) input.oninput();
+  }
+  if (target) $("name").value = name;
 }
 
 $("login").onsubmit = async (event) => {
@@ -289,42 +329,41 @@ $("login").onsubmit = async (event) => {
   }
   run("settings");
 };
-$("settings").onsubmit = (event) => {
+$("settings").onsubmit = async (event) => {
   event.preventDefault();
   const changes = {};
   for (const [key, input] of Object.entries(inputs)) {
+    if (target && key === "cacheLimit") continue;
     // A screen stores only what was changed for it, and follows the shared settings otherwise
     if (!target || read(input) !== input.shown) changes[key] = read(input);
   }
   const done = "Saved. Frames will update within a minute.";
-  if (target) run("device", { id: target, name: $("name").value, settings: changes }, done);
-  else run("settings", changes, done);
+  if (!target) return run("settings", changes, done);
+  // The cache limit isn't part of a screen's settings, so it is saved on its own
+  const limit = inputs.cacheLimit;
+  const cacheLimit = read(limit);
+  const limitChanged = cacheLimit !== limit.shown;
+  const saved = await run("device", { id: target, name: $("name").value, settings: changes }, done);
+  if (!limitChanged || !saved) return;
+  limit.value = cacheLimit;
+  await run("settings", { cacheLimit }, done);
 };
 $("target").onchange = () => {
   target = $("target").value;
   $("message").textContent = "";
   render();
 };
-$("theme").onclick = async () => {
+$("theme").onclick = () => {
   const theme = MODES[mode].next;
-  // This saves only the mode, so keep other edits that have not been saved yet
-  const edits = Object.values(inputs).filter((input) => read(input) !== input.shown)
-    .map((input) => [input, input.type === "checkbox" ? input.checked : input.value]);
-  const name = $("name").value;
-  await run(target ? "device" : "settings", target ? { id: target, settings: { theme } } : { theme },
+  runKeepingEdits(target ? "device" : "settings", target ? { id: target, settings: { theme } } : { theme },
     "Saved. Frames will update within a minute.");
-  for (const [input, value] of edits) {
-    input[input.type === "checkbox" ? "checked" : "value"] = value;
-    if (input.oninput) input.oninput();
-  }
-  if (target) $("name").value = name;
 };
 $("open").onclick = () => (location.href = "/");
 $("reset").onclick = () => run("device", { id: target, reset: true }, "This screen now follows the shared settings.");
 $("remove").onclick = () => run("device/remove", { id: target },
   "Removed. A screen that is still open comes back with the shared settings.");
 for (const button of document.querySelectorAll("[data-action]")) {
-  button.onclick = () => run(button.dataset.action, {}, "Done.");
+  button.onclick = () => runKeepingEdits(button.dataset.action, {}, "Done.");
 }
 async function signOut(path, done) {
   try {

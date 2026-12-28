@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Folder to Display: serves the ImmichFrame slideshow UI from a folder tree (GPL-3.0)."""
 import argparse, hashlib, hmac, io, json, mimetypes, os, random, re, secrets, threading, time, uuid
+from collections import OrderedDict
 from datetime import datetime
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
@@ -20,6 +21,7 @@ DEFAULTS = {
     "showProgressBar": True, "showPhotoDate": True, "photoDateFormat": "MM/dd/yyyy",
     "showAlbumName": False, "style": "none", "language": "en",
     "baseFontSize": None, "theme": "night", "background": "blur", "borderSize": 2,
+    "cacheLimit": 0,
 }
 # Features the folder version does not have
 FIXED = {"showClock": False, "showImageDesc": False, "showPeopleDesc": False,
@@ -84,6 +86,100 @@ def describe(key, path):
 RENDER_SLOTS = threading.BoundedSemaphore(4)
 
 
+class Cache:
+    """Resized photos on disk. Over the limit, those shown longest ago are deleted first."""
+    NAME = re.compile(r"[0-9a-f]{64}\.jpg")  # never touches files the app didn't make
+    TOUCH = 86400  # the time of last use is written once a day at most, to spare the disk
+
+    def __init__(self, folder, limit):
+        self.folder, self.limit = folder, limit
+        self.items, self.size = OrderedDict(), 0  # name: (bytes, time of last use on disk)
+        self.lock = threading.Lock()
+        folder.mkdir(parents=True, exist_ok=True)
+        for file in folder.glob("*.tmp"):  # left by an interrupted write
+            if self.NAME.fullmatch(file.name.split(".")[0] + ".jpg"):
+                file.unlink(missing_ok=True)
+        with self.lock:
+            self.sync()
+            self.trim()
+
+    def sync(self):
+        """Matches the list to the folder, which may also be emptied by hand."""
+        found = {}
+        if self.folder.is_dir():
+            with os.scandir(self.folder) as entries:
+                for entry in entries:
+                    if self.NAME.fullmatch(entry.name):
+                        try:
+                            stat = entry.stat()
+                        except FileNotFoundError:
+                            continue
+                        found[entry.name] = (stat.st_size, stat.st_mtime)
+        added = sorted((k for k in found if k not in self.items), key=lambda k: found[k][1])
+        self.items = OrderedDict((k, found[k]) for k in [*(k for k in self.items if k in found), *added])
+        self.size = sum(size for size, _ in self.items.values())
+
+    def forget(self, name):
+        self.size -= self.items.pop(name, (0, 0))[0]
+
+    def trim(self):
+        while self.limit and self.size > self.limit * 1e9 and self.items:
+            name = next(iter(self.items))
+            try:
+                (self.folder / name).unlink(missing_ok=True)
+            except OSError as error:
+                return print(f"Could not make room in the image cache: {error}")
+            self.forget(name)
+
+    def read(self, name):
+        with self.lock:
+            if name not in self.items:
+                return None
+            self.items.move_to_end(name)
+            size, used = self.items[name]
+            stale = time.time() - used > self.TOUCH
+            if stale:
+                self.items[name] = (size, time.time())
+        file = self.folder / name
+        try:
+            data = file.read_bytes()
+            if stale:
+                os.utime(file)
+            return data
+        except FileNotFoundError:  # deleted by hand, or just now to make room
+            with self.lock:
+                self.forget(name)
+            return None
+
+    def write(self, name, data):
+        self.folder.mkdir(parents=True, exist_ok=True)
+        temp = self.folder / f"{name[:-4]}.{threading.get_ident()}.tmp"
+        temp.write_bytes(data)
+        with self.lock:
+            temp.replace(self.folder / name)
+            self.forget(name)
+            self.items[name] = (len(data), time.time())
+            self.size += len(data)
+            self.trim()
+
+    def set_limit(self, limit):
+        with self.lock:
+            self.limit = limit
+            self.trim()
+
+    def clear(self):
+        with self.lock:
+            self.sync()
+            for name in list(self.items):
+                (self.folder / name).unlink(missing_ok=True)
+                self.forget(name)
+
+    def usage(self):
+        with self.lock:
+            self.sync()
+            return {"bytes": self.size, "files": len(self.items)}
+
+
 def render(path, max_size, cache):
     """Returns (bytes, mime type): rotated upright and downscaled, cached on disk."""
     with Image.open(path) as img:
@@ -91,9 +187,9 @@ def render(path, max_size, cache):
             return path.read_bytes(), mimetypes.guess_type(path.name)[0] or "image/gif"
         stat = path.stat()
         digest = hashlib.sha256(f"{path}|{stat.st_mtime_ns}|{stat.st_size}|{max_size}".encode()).hexdigest()
-        cached = cache / f"{digest}.jpg"
-        if cached.exists():
-            return cached.read_bytes(), "image/jpeg"
+        cached = cache.read(f"{digest}.jpg")
+        if cached is not None:
+            return cached, "image/jpeg"
         img.draft("RGB", (max_size, max_size))
         out = ImageOps.exif_transpose(img)
         out.thumbnail((max_size, max_size))
@@ -104,17 +200,16 @@ def render(path, max_size, cache):
         buffer = io.BytesIO()
         out.save(buffer, "JPEG", quality=88)
     data = buffer.getvalue()
-    temp = cache / f"{digest}.{threading.get_ident()}.tmp"
-    temp.write_bytes(data)
-    temp.replace(cached)
+    cache.write(f"{digest}.jpg", data)
     return data, "image/jpeg"
 
 
 BOOLEANS = ("imageZoom", "imagePan", "imageFill", "showProgressBar", "showPhotoDate", "showAlbumName")
 NUMBERS = {"interval": (3, 3600), "transitionDuration": (0, 5), "gridInterval": (0.1, 5), "gridChangeCount": (1, 10),
-           "gridColumns": (1, 16), "gridRows": (1, 16), "borderSize": (0, 40)}
+           "gridColumns": (1, 16), "gridRows": (1, 16), "borderSize": (0, 40), "cacheLimit": (0, 1000)}
 INTEGERS = ("gridColumns", "gridRows", "gridChangeCount", "borderSize")
-TENTHS = ("transitionDuration", "gridInterval")
+TENTHS = ("transitionDuration", "gridInterval", "cacheLimit")
+SERVER_ONLY = ("cacheLimit",)  # about the server, so not part of what a screen gets or stores
 CHOICES = {"layout": ("single", "splitview", "tripleview", "quadview", "grid"), "style": ("none", "solid", "transition", "blur"),
            "theme": ("night", "day", "auto"),
            "background": ("blur", "black", "offblack", "darkgrey", "grey", "lightgrey", "white")}
@@ -370,11 +465,11 @@ def make_handler(library, settings, max_size, cache, token, admin_password, conf
 
         def status(self):
             self.json({"settings": {k: settings[k] for k in DEFAULTS}, "photos": len(library.files),
-                       "scanned": library.scanned, "devices": devices.listing()})
+                       "scanned": library.scanned, "devices": devices.listing(), "cache": cache.usage()})
 
         def config_for(self, client):
             own = devices.settings(client)
-            values = {**settings, **own}
+            values = {k: v for k, v in {**settings, **own}.items() if k not in SERVER_ONLY}
             return {**values, **limit_grid(values, own)}
 
         def read_json(self):
@@ -428,6 +523,8 @@ def make_handler(library, settings, max_size, cache, token, admin_password, conf
                         temp.write_text(json.dumps(saved, indent=2))
                         temp.replace(config_path)
                         settings.update(changes)
+                        if "cacheLimit" in changes:
+                            cache.set_limit(changes["cacheLimit"])
                 elif path in ("/api/admin/device", "/api/admin/device/remove"):
                     body = self.read_json()
                     key = body.get("id")
@@ -437,6 +534,8 @@ def make_handler(library, settings, max_size, cache, token, admin_password, conf
                         devices.remove(key)
                     else:
                         changes, reset = validate(body.get("settings", {})), body.get("reset") is True
+                        if any(k in changes for k in SERVER_ONLY):
+                            raise ValueError("The cache limit is shared by all screens")
                         own = {} if reset else devices.settings(key)
                         if "gridColumns" in changes or "gridRows" in changes:
                             changes.update(limit_grid({**settings, **own, **changes}, changes))
@@ -446,8 +545,7 @@ def make_handler(library, settings, max_size, cache, token, admin_password, conf
                         library.scan()
                         library.decks.clear()
                 elif path == "/api/admin/clear-cache":
-                    for file in cache.glob("*.jpg"):
-                        file.unlink(missing_ok=True)
+                    cache.clear()
                 else:
                     return self.send(b"Not found", "text/plain", 404)
                 self.status()
@@ -532,7 +630,7 @@ def main():
         user.pop(key, None)
     settings = {**DEFAULTS, **user, **FIXED}
     settings.update(limit_grid(settings))  # older versions allowed 16 by 16
-    args.cache.mkdir(parents=True, exist_ok=True)
+    cache = Cache(args.cache, settings["cacheLimit"])
     library = Library(args.photos.resolve(), args.rescan)
     library.scan()
     print(f"Found {len(library.files)} photos. Open http://{args.host}:{args.port}")
@@ -543,7 +641,7 @@ def main():
         print("WARNING: AUTH_TOKEN is not set, so anyone who can reach this server can view the photos")
     admin_password = os.environ.get("ADMIN_PASSWORD", "")
     print("Admin page: /admin" if admin_password else "Admin page is off: set ADMIN_PASSWORD to enable it")
-    handler = make_handler(library, settings, args.max_size, args.cache, token,
+    handler = make_handler(library, settings, args.max_size, cache, token,
                            admin_password, args.config, Devices(args.config.with_name("devices.json")),
                            Sessions(args.config.with_name("sessions.json"), admin_password))
     ThreadingHTTPServer.request_queue_size = 128

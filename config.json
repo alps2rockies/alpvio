@@ -18,5 +18,6 @@
   "baseFontSize": null,
   "theme": "night",
   "background": "blur",
-  "borderSize": 2
+  "borderSize": 2,
+  "cacheLimit": 0
 }
