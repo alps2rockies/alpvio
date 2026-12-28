@@ -52,9 +52,9 @@ export const setBearer = () => {
 	defaults.headers['Authorization'] = 'Bearer ' + get(authSecretStore);
 };
 
-const deviceRequest = async (body?: string) => {
+const deviceRequest = async (body?: string, path = '/api/Device') => {
 	const client = encodeURIComponent(get(clientIdentifierStore));
-	const res = await fetch(`/api/Device?clientIdentifier=${client}`, {
+	const res = await fetch(`${path}?clientIdentifier=${client}`, {
 		method: body ? 'POST' : 'GET',
 		headers: { Authorization: 'Bearer ' + get(authSecretStore), 'Content-Type': 'application/json' },
 		body
@@ -69,6 +69,10 @@ export const getDevice = (): Promise<{ name: string }> => deviceRequest();
 // Saves settings for this screen only. Returns the settings it should now use.
 export const saveDeviceSettings = (changes: ClientSettingsDto): Promise<ClientSettingsDto> =>
 	deviceRequest(JSON.stringify(changes));
+
+// Tells the admin page what this screen shows
+export const reportScreen = (view: Record<string, unknown>): Promise<unknown> =>
+	deviceRequest(JSON.stringify(view), '/api/Screen');
 
 export const getAssetStreamUrl = (
 	id: string,

@@ -80,6 +80,8 @@ Screens are stored in `devices.json`, beside `config.json`.
   used in every layout, whatever the `theme`
 - `borderSize`: space between photos shown together, 0 to 40 pixels. It has the color of the background;
   with `blur` that is black, or off-white in `day`
+- `accentColor`: 0 to 35, the color of captions, the menu button and the controls. 0 is tan, and each step
+  is 10 degrees further around the color wheel. It gets lighter or darker to stay readable
 - `gridChangeCount`: how many grid photos change together, 1 to 30. More than the grid holds changes all of it
 - `gridInterval`: seconds between grid changes, 0.1 to 5.0 (`interval` is not used by the grid)
 - `transitionDuration` is limited to 0 to 5.0

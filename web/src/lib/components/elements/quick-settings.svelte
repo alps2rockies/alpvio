@@ -40,7 +40,7 @@
 	const checkboxes = [
 		['imageZoom', 'Zoom'],
 		['imagePan', 'Pan'],
-		['imageFill', 'Crop/Fill Space']
+		['imageFill', 'Crop Images / Fill Frame']
 	] as const;
 
 	let root: HTMLElement;
@@ -386,7 +386,7 @@
 		cursor: pointer;
 	}
 	.swatch[aria-pressed='true'] {
-		outline: 3px solid #3b82f6;
+		outline: 3px solid var(--panel-accent-color);
 		outline-offset: 2px;
 	}
 	.blurred {
@@ -422,6 +422,7 @@
 		background: color-mix(in srgb, currentColor 24%, transparent);
 	}
 	#quick-settings {
+		accent-color: var(--panel-accent-color);
 		color-scheme: dark;
 	}
 	:global([data-theme='day']) #quick-settings {

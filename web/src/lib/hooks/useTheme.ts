@@ -1,4 +1,5 @@
 import type { ClientSettingsDto } from '$lib/immichFrameApi';
+import { accentOn } from './accent';
 
 export const backgrounds = [
 	['blur', 'Blur'],
@@ -11,10 +12,19 @@ export const backgrounds = [
 ] as const;
 
 const lightBackgrounds = ['grey', 'lightgrey', 'white'];
+// The same colors as in app.css
+const backgroundColors: Record<string, string> = {
+	black: '#000000',
+	offblack: '#141414',
+	darkgrey: '#333333',
+	grey: '#808080',
+	lightgrey: '#d3d3d3',
+	white: '#ffffff'
+};
 
 // The looks are defined in app.css. A chosen background color wins over the day or night one, and
 // the tone picks captions and buttons that stand out on it.
-export function applyTheme({ theme, background }: ClientSettingsDto, deviceIsDark: boolean) {
+export function applyTheme({ theme, background, accentColor = 0 }: ClientSettingsDto, deviceIsDark: boolean) {
 	const data = document.documentElement.dataset;
 	data.theme = theme === 'day' || (theme === 'auto' && !deviceIsDark) ? 'day' : 'night';
 	data.background = background ?? 'blur';
@@ -23,6 +33,14 @@ export function applyTheme({ theme, background }: ClientSettingsDto, deviceIsDar
 			? data.theme === 'day'
 			: lightBackgrounds.includes(data.background);
 	data.tone = light ? 'light' : 'dark';
+
+	const day = data.theme === 'day';
+	const style = document.documentElement.style;
+	style.setProperty('--panel-accent-color', accentOn(accentColor, day ? '#ffffff' : '#171717'));
+	const behind = backgroundColors[data.background] ?? (day ? '#f7f5f0' : '#000000');
+	// Without a chosen accent color, app.css sets tan, or near black on light backgrounds
+	if (accentColor) style.setProperty('--primary-color', accentOn(accentColor, behind));
+	else style.removeProperty('--primary-color');
 }
 
 // The base font size scales every rem-based size.

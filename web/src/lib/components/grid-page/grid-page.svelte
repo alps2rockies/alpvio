@@ -35,6 +35,7 @@
 	api.init();
 
 	const RESIZE_WAIT_MS = 250;
+	const REPORT_MS = 60000;
 	const wantedLayout = () => gridLayout($configStore, window.innerWidth, window.innerHeight);
 	let layout = $state.raw(wantedLayout());
 	let version = $state(0); // goes up when the grid is laid out again
@@ -362,9 +363,26 @@
 		fillEmptyCells(0);
 		if (!tiles.length) failed = true;
 		loading = false;
+		report();
 		sharpen();
 		await fill();
 		if (before === version) schedule();
+	}
+
+	// The admin page shows how many photos fit on this screen
+	function report() {
+		if (stopped || !tiles.length) return;
+		const { gridSize, gridShape, gridWideCells } = $configStore;
+		api
+			.reportScreen({
+				width: window.innerWidth,
+				height: window.innerHeight,
+				photos: tiles.length,
+				gridSize,
+				gridShape,
+				gridWideCells
+			})
+			.catch((err) => console.warn(err));
 	}
 
 	// Fits the grid to the window and the settings. The photos on screen stay, as far as they fit.
@@ -442,6 +460,8 @@
 			if (failed) window.location.reload();
 		}, 30000);
 
+		const reporting = window.setInterval(report, REPORT_MS);
+
 		start();
 
 		return () => {
@@ -452,6 +472,7 @@
 			window.clearTimeout(resizeTimer);
 			window.clearTimeout(cursorTimer);
 			window.clearInterval(retry);
+			window.clearInterval(reporting);
 			for (const photo of [...tiles.map((tile) => tile.photo), ...ready]) {
 				URL.revokeObjectURL(photo.url);
 			}

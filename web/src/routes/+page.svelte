@@ -18,6 +18,7 @@
 		'theme',
 		'background',
 		'borderSize',
+		'accentColor',
 		'transitionDuration',
 		'imageZoom',
 		'imagePan',

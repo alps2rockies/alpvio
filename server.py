@@ -21,7 +21,7 @@ DEFAULTS = {
     "showProgressBar": True, "showPhotoDate": True, "photoDateFormat": "MM/dd/yyyy",
     "showAlbumName": False, "style": "none", "language": "en",
     "baseFontSize": None, "theme": "night", "background": "blur", "borderSize": 2,
-    "gridWideCells": True,
+    "gridWideCells": True, "accentColor": 0,
     "cacheLimit": 0, "maxImageSize": 2560, "rescanSeconds": 300,
 }
 # Features the folder version does not have
@@ -208,9 +208,9 @@ def render(path, max_size, cache):
 BOOLEANS = ("gridWideCells", "imageZoom", "imagePan", "imageFill", "showProgressBar", "showPhotoDate", "showAlbumName")
 NUMBERS = {"interval": (1, 3600), "transitionDuration": (0, 5), "gridInterval": (0.1, 5), "gridChangeCount": (1, 30),
            "gridColumns": (1, 20), "gridRows": (1, 20), "gridSize": (1, 20),
-           "borderSize": (0, 40), "cacheLimit": (0, 1000),
+           "borderSize": (0, 40), "accentColor": (0, 35), "cacheLimit": (0, 1000),
            "maxImageSize": (256, 7680), "rescanSeconds": (10, 86400)}
-INTEGERS = ("gridColumns", "gridRows", "gridSize", "gridChangeCount", "borderSize", "maxImageSize",
+INTEGERS = ("gridColumns", "gridRows", "gridSize", "gridChangeCount", "borderSize", "accentColor", "maxImageSize",
             "rescanSeconds")
 TENTHS = ("transitionDuration", "gridInterval", "cacheLimit")
 SERVER_ONLY = ("cacheLimit", "maxImageSize", "rescanSeconds")  # about the server, so not part of what a screen gets or stores
@@ -286,6 +286,7 @@ class Devices:
 
     def __init__(self, path):
         self.path, self.items, self.saved = path, {}, time.time()
+        self.views = {}  # what each screen last said it shows; not saved
         self.lock = threading.Lock()
         if not path.exists():
             return
@@ -319,7 +320,8 @@ class Devices:
             # later settings are kept apart. That makes it safe to go back to it.
             known = dict(item["settings"])
             newer = {k: known.pop(k) for k in (
-                "theme", "background", "borderSize", "gridWideCells", "gridSize", "gridShape") if k in known}
+                "theme", "background", "borderSize", "gridWideCells", "gridSize", "gridShape",
+                "accentColor") if k in known}
             if known.get("layout") == "quadview":
                 newer["layout"], known["layout"] = "quadview", "tripleview"
             for number, low, high in (("gridColumns", 1, 16), ("gridRows", 1, 16), ("gridChangeCount", 1, 10),
@@ -383,14 +385,24 @@ class Devices:
             device["settings"].update(changes or {})
             self.save()
 
+    def report(self, key, view):
+        sizes = {k: view.get(k) for k in ("width", "height", "photos")}
+        if not all(type(v) is int and 0 < v <= 20000 for v in sizes.values()):
+            raise ValueError("Invalid screen size")
+        grid = validate({k: view.get(k) for k in ("gridSize", "gridShape", "gridWideCells")})
+        with self.lock:
+            if key in self.items:
+                self.views[key] = {**sizes, **grid}
+
     def remove(self, key):
         with self.lock:
+            self.views.pop(key, None)
             if self.items.pop(key, None):
                 self.save()
 
     def listing(self):
         with self.lock:
-            return sorted(({"id": k, **v, "settings": dict(v["settings"])} for k, v in self.items.items()),
+            return sorted(({"id": k, **v, "settings": dict(v["settings"]), "view": self.views.get(k)} for k, v in self.items.items()),
                           key=lambda d: d["name"].lower())
 
 
@@ -496,12 +508,15 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                 raise ValueError("Expected an object")
             return body
 
-        def save_quick_settings(self, client):
+        def from_screen(self, path, client):
             if not self.authorized():
                 return self.send(b"Unauthorized", "text/plain", 401)
             # Other websites can't send this type, which matters when no access token is set
             if self.headers.get_content_type() != "application/json":
                 raise ValueError("Expected JSON")
+            if path == "/api/Screen":
+                devices.report(client, self.read_json())
+                return self.json({})
             changes = validate(self.read_json())
             blocked = [key for key in changes if key not in QUICK_SETTINGS]
             if blocked:
@@ -513,8 +528,8 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
             url = urlsplit(self.path)
             path = url.path
             try:
-                if path == "/api/Device":
-                    return self.save_quick_settings(parse_qs(url.query).get("clientIdentifier", [""])[0])
+                if path in ("/api/Device", "/api/Screen"):
+                    return self.from_screen(path, parse_qs(url.query).get("clientIdentifier", [""])[0])
                 if path == "/api/admin/login":
                     if self.is_admin(signing_in=True):
                         # The page keeps the longer one only if asked to stay signed in
