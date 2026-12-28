@@ -24,7 +24,10 @@
 		'imageFill',
 		'gridChangeCount',
 		'gridInterval',
-		...(isGrid ? ['interval'] : ['gridColumns', 'gridRows', 'gridWideCells'])
+		'gridSize',
+		'gridShape',
+		'gridWideCells',
+		...(isGrid ? ['interval'] : [])
 	]);
 	const restartOn = $derived(
 		JSON.stringify(Object.entries($configStore).filter(([key]) => !liveSettings.includes(key)))

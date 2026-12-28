@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Folder to Display: serves the ImmichFrame slideshow UI from a folder tree (GPL-3.0)."""
-import argparse, hashlib, hmac, io, json, mimetypes, os, random, re, secrets, threading, time, uuid
+import argparse, hashlib, hmac, io, json, math, mimetypes, os, random, re, secrets, threading, time, uuid
 from collections import OrderedDict
 from datetime import datetime
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
@@ -16,7 +16,7 @@ WEB = HERE / "web" / "build"
 
 DEFAULTS = {
     "interval": 20, "transitionDuration": 1, "layout": "splitview",
-    "gridColumns": 4, "gridRows": 3, "gridChangeCount": 1, "gridInterval": 2.0,
+    "gridSize": 5, "gridShape": 1, "gridChangeCount": 1, "gridInterval": 2.0,
     "imageZoom": True, "imagePan": False, "imageFill": False,
     "showProgressBar": True, "showPhotoDate": True, "photoDateFormat": "MM/dd/yyyy",
     "showAlbumName": False, "style": "none", "language": "en",
@@ -206,10 +206,11 @@ def render(path, max_size, cache):
 
 
 BOOLEANS = ("gridWideCells", "imageZoom", "imagePan", "imageFill", "showProgressBar", "showPhotoDate", "showAlbumName")
-NUMBERS = {"interval": (3, 3600), "transitionDuration": (0, 5), "gridInterval": (0.1, 5), "gridChangeCount": (1, 30),
-           "gridColumns": (1, 20), "gridRows": (1, 20), "borderSize": (0, 40), "cacheLimit": (0, 1000),
+NUMBERS = {"interval": (1, 3600), "transitionDuration": (0, 5), "gridInterval": (0.1, 5), "gridChangeCount": (1, 30),
+           "gridColumns": (1, 20), "gridRows": (1, 20), "gridSize": (1, 20), "gridShape": (-3, 3),
+           "borderSize": (0, 40), "cacheLimit": (0, 1000),
            "maxImageSize": (256, 7680), "rescanSeconds": (10, 86400)}
-INTEGERS = ("gridColumns", "gridRows", "gridChangeCount", "borderSize", "maxImageSize",
+INTEGERS = ("gridColumns", "gridRows", "gridSize", "gridShape", "gridChangeCount", "borderSize", "maxImageSize",
             "rescanSeconds")
 TENTHS = ("transitionDuration", "gridInterval", "cacheLimit")
 SERVER_ONLY = ("cacheLimit", "maxImageSize", "rescanSeconds")  # about the server, so not part of what a screen gets or stores
@@ -253,19 +254,21 @@ def validate(changes):
     return clean
 
 
-GRID_LIMIT = 12  # only one of the grid's two sizes may be larger
+OLD_GRID = ("gridColumns", "gridRows")  # kept in the files for older versions, but no longer used
+FRAME_SHAPES = {-3: 9 / 16, -2: 2 / 3, -1: 3 / 4, 0: 1, 1: 4 / 3, 2: 3 / 2, 3: 16 / 9}
 
 
-def limit_grid(values, chosen=()):
-    """Returns the change that brings a grid within the limit. A size in `chosen` is kept if possible."""
-    if min(values["gridColumns"], values["gridRows"]) <= GRID_LIMIT:
-        return {}
-    keep_rows = "gridRows" in chosen and "gridColumns" not in chosen
-    return {"gridColumns" if keep_rows else "gridRows": GRID_LIMIT}
+def convert_grid(own, shared):
+    """Adds the grid size and frame shape that match older column and row numbers on a 16:9 screen."""
+    if any(k in own for k in OLD_GRID) and not ("gridSize" in own or "gridShape" in own):
+        columns, rows = ({"gridColumns": 4, "gridRows": 3, **shared, **own}[k] for k in OLD_GRID)
+        ratio = (16 / columns) / (9 / rows)
+        own["gridSize"] = min(20, max(1, round(math.sqrt(columns * rows * 16 / 9))))
+        own["gridShape"] = min(FRAME_SHAPES, key=lambda k: abs(math.log(FRAME_SHAPES[k] / ratio)))
 
 
 # What a screen's own menu may change. It needs only the access token, not the admin password.
-QUICK_SETTINGS = ("interval", "transitionDuration", "layout", "gridColumns", "gridRows",
+QUICK_SETTINGS = ("interval", "transitionDuration", "layout", "gridSize", "gridShape",
                   "gridChangeCount", "imageZoom", "imagePan", "imageFill", "theme", "background",
                   "borderSize", "gridWideCells")
 
@@ -310,12 +313,14 @@ class Devices:
             # The first version with screens rejects the whole file over a setting it doesn't know, so
             # later settings are kept apart. That makes it safe to go back to it.
             known = dict(item["settings"])
-            newer = {k: known.pop(k) for k in ("theme", "background", "borderSize", "gridWideCells") if k in known}
+            newer = {k: known.pop(k) for k in (
+                "theme", "background", "borderSize", "gridWideCells", "gridSize", "gridShape") if k in known}
             if known.get("layout") == "quadview":
                 newer["layout"], known["layout"] = "quadview", "tripleview"
-            for number, highest in (("gridColumns", 16), ("gridRows", 16), ("gridChangeCount", 10)):
-                if known.get(number, 0) > highest:
-                    newer[number], known[number] = known[number], highest
+            for number, low, high in (("gridColumns", 1, 16), ("gridRows", 1, 16), ("gridChangeCount", 1, 10),
+                                      ("interval", 3, 3600)):
+                if number in known and not low <= known[number] <= high:
+                    newer[number], known[number] = known[number], min(high, max(low, known[number]))
             stored[key] = {**item, "settings": known, **({"newer": newer} if newer else {})}
         temp = self.path.with_suffix(".tmp")
         temp.write_text(json.dumps(stored, indent=2))
@@ -475,8 +480,7 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
 
         def config_for(self, client):
             own = devices.settings(client)
-            values = {k: v for k, v in {**settings, **own}.items() if k not in SERVER_ONLY}
-            return {**values, **limit_grid(values, own)}
+            return {k: v for k, v in {**settings, **own}.items() if k not in SERVER_ONLY + OLD_GRID}
 
         def read_json(self):
             length = int(self.headers.get("Content-Length", 0))
@@ -497,8 +501,6 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
             blocked = [key for key in changes if key not in QUICK_SETTINGS]
             if blocked:
                 raise ValueError(f"Only the admin page can change {blocked[0]}")
-            if "gridColumns" in changes or "gridRows" in changes:
-                changes.update(limit_grid({**settings, **devices.settings(client), **changes}, changes))
             devices.update(client, changes)
             self.json(self.config_for(client))
 
@@ -523,7 +525,6 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                     changes = validate(self.read_json())
                     with save_lock:
                         saved = json.loads(config_path.read_text()) if config_path.exists() else {}
-                        changes.update(limit_grid({**settings, **changes}, changes))
                         saved.update(changes)
                         temp = config_path.with_suffix(".tmp")
                         temp.write_text(json.dumps(saved, indent=2))
@@ -546,9 +547,6 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                         changes, reset = validate(body.get("settings", {})), body.get("reset") is True
                         if any(k in changes for k in SERVER_ONLY):
                             raise ValueError("The photo and cache settings are shared by all screens")
-                        own = {} if reset else devices.settings(key)
-                        if "gridColumns" in changes or "gridRows" in changes:
-                            changes.update(limit_grid({**settings, **own, **changes}, changes))
                         devices.update(key, changes, body.get("name"), reset)
                 elif path == "/api/admin/rescan":
                     with library.lock:
@@ -650,8 +648,11 @@ def main():
         temp = args.config.with_suffix(".tmp")
         temp.write_text(json.dumps(user, indent=2))
         temp.replace(args.config)
+    devices = Devices(args.config.with_name("devices.json"))
+    for item in devices.items.values():
+        convert_grid(item["settings"], user)
+    convert_grid(user, {})
     settings = {**DEFAULTS, **user, **FIXED}
-    settings.update(limit_grid(settings))  # older versions allowed 16 by 16
     cache = Cache(args.cache, settings["cacheLimit"])
     library = Library(args.photos.resolve(), settings["rescanSeconds"])
     library.scan()
@@ -664,7 +665,7 @@ def main():
     admin_password = os.environ.get("ADMIN_PASSWORD", "")
     print("Admin page: /admin" if admin_password else "Admin page is off: set ADMIN_PASSWORD to enable it")
     handler = make_handler(library, settings, cache, token,
-                           admin_password, args.config, Devices(args.config.with_name("devices.json")),
+                           admin_password, args.config, devices,
                            Sessions(args.config.with_name("sessions.json"), admin_password))
     ThreadingHTTPServer.request_queue_size = 128
     ThreadingHTTPServer((args.host, args.port), handler).serve_forever()

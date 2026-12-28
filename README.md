@@ -64,13 +64,15 @@ Screens are stored in `devices.json`, beside `config.json`.
   three portraits side by side and `quadview` four (fewer if not enough are available).
   In `quadview` a landscape photo takes the place of two portraits; `grid` shows many photos at
   once, changing a few at a time; `single` shows one at a time
-- `gridColumns` ("Horizontal Photos", the number of photos across) and `gridRows` ("Vertical Photos",
-  the number of photos down): 1 to 20, used by the `grid` layout. Only one of the two can be above 12. Photos repeat if there are too
-  few to fill the grid. Captions, zoom and pan are
-  off in the grid; `imageFill` crops photos to fill each cell
-- `gridWideCells`: `true` lets a landscape photo take two cells side by side, so a row holds fewer
-  photos than the number across. With `false` every photo takes one. In a grid one photo across, or in a
-  cell left over when only landscape photos are available, it takes one
+- `gridSize`: 1 to 20, the number of square frames along the longer side of the screen. A larger number
+  gives more and smaller photos. The numbers across and down follow the window, also when a device is
+  rotated, up to about 240 frames. Photos repeat if there are too few to fill the grid. Captions, zoom and
+  pan are off in the grid; `imageFill` crops photos to fill each frame
+- `gridShape`: the shape of the frames. -3, -2, -1 are tall (9:16, 2:3, 3:4), 0 is square and 1, 2, 3 are
+  wide (4:3, 3:2, 16:9). It doesn't affect which photos are shown
+- `gridWideCells`: `true` lets a wide photo take two tall frames side by side, and a tall photo take two
+  wide frames, one above the other. In square frames, or with `false`, every photo takes one
+- `gridColumns` and `gridRows` from older versions are converted to the nearest size and shape
 - `theme`: `night` (dark, the default), `day` (light) or `auto` (follows the light or dark setting of
   each device), for the slideshow, its menu and the admin page
 - `background`: what shows around photos. `blur` is a blurred copy of the photo; in the grid it is

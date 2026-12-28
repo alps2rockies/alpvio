@@ -7,3 +7,5 @@ export const isSupportedAsset = (asset: AssetResponseDto) =>
 // The server reports sizes with the photo upright. Square photos and unknown sizes count as narrow.
 export const isWideAsset = (asset: AssetResponseDto) =>
 	(asset.exifInfo?.exifImageWidth ?? 0) > (asset.exifInfo?.exifImageHeight ?? 0);
+export const isTallAsset = (asset: AssetResponseDto) =>
+	(asset.exifInfo?.exifImageWidth ?? 0) < (asset.exifInfo?.exifImageHeight ?? 0);

@@ -12,6 +12,7 @@
 	} from '@mdi/js';
 	import Icon from './icon.svelte';
 	import { configStore } from '$lib/stores/config.store';
+	import { frameShape, gridLayout } from '$lib/constants/grid';
 	import { backgrounds } from '$lib/hooks/useTheme';
 
 	const SAVE_DELAY_MS = 300;
@@ -25,18 +26,9 @@
 		['quadview', 'Quad view'],
 		['grid', 'Grid']
 	];
-	const gridSliders = [
-		['gridColumns', 'Horizontal Photos', 20],
-		['gridRows', 'Vertical Photos', 20],
-		['gridChangeCount', 'Photos changed at once', 30]
-	] as const;
-	// Only one of the grid's two sizes may be larger than this
-	const GRID_LIMIT = 12;
-	const otherSize = { gridColumns: 'gridRows', gridRows: 'gridColumns' } as const;
-
 	// Small steps for short times, larger ones up to an hour
 	const intervals = [
-		3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20, 25, 30, 40, 50, 60, 90, 120, 180, 300, 600, 900, 1800, 3600
+		1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20, 25, 30, 40, 50, 60, 90, 120, 180, 300, 600, 900, 1800, 3600
 	];
 	// Each press of the mode button goes to the next one
 	const modes = [
@@ -59,6 +51,9 @@
 	let values = $derived({ ...$configStore, ...unsaved });
 	const mode = $derived(modes.find((x) => x.theme === values.theme) ?? modes[1]);
 	const isGrid = $derived(values.layout === 'grid');
+	let innerWidth = $state(window.innerWidth);
+	let innerHeight = $state(window.innerHeight);
+	const grid = $derived(gridLayout(values, innerWidth, innerHeight));
 
 	// The slider position nearest to a time that was typed on the admin page
 	const intervalStep = $derived.by(() => {
@@ -84,17 +79,6 @@
 			},
 			open ? MENU_HIDE_MS : BUTTON_HIDE_MS
 		);
-	}
-
-	function changeGrid(event: Event, key: (typeof gridSliders)[number][0]) {
-		const value = (event.currentTarget as HTMLInputElement).valueAsNumber;
-		const changes: api.ClientSettingsDto = { [key]: value };
-		// Going above the limit pushes the other size back to it
-		if (key !== 'gridChangeCount' && value > GRID_LIMIT) {
-			const other = otherSize[key];
-			if ((values[other] ?? 0) > GRID_LIMIT) changes[other] = GRID_LIMIT;
-		}
-		change(changes);
 	}
 
 	function formatSeconds(seconds: number) {
@@ -188,6 +172,8 @@
 	});
 </script>
 
+<svelte:window bind:innerWidth bind:innerHeight />
+
 <div bind:this={root} data-quick-settings>
 	{#if buttonVisible || open}
 		<button
@@ -265,19 +251,44 @@
 			</label>
 
 			{#if isGrid}
-				{#each gridSliders as [key, text, max] (key)}
-					<label class="block">
-						<span class="flex justify-between">{text}<output>{values[key]}</output></span>
-						<input
-							class="w-full"
-							type="range"
-							min="1"
-							{max}
-							value={values[key]}
-							oninput={(event) => changeGrid(event, key)}
-						/>
-					</label>
-				{/each}
+				<label class="block">
+					<span class="flex justify-between">
+						Grid size<output>{grid.columns} across, {grid.rows} down</output>
+					</span>
+					<input
+						class="w-full"
+						type="range"
+						min="1"
+						max="20"
+						value={values.gridSize}
+						oninput={(event) => change({ gridSize: event.currentTarget.valueAsNumber })}
+					/>
+				</label>
+				<label class="block">
+					<span class="flex justify-between">Frame shape<output>{frameShape(values).text}</output></span>
+					<input
+						class="w-full"
+						type="range"
+						min="-3"
+						max="3"
+						value={values.gridShape}
+						aria-valuetext={frameShape(values).text}
+						oninput={(event) => change({ gridShape: event.currentTarget.valueAsNumber })}
+					/>
+				</label>
+				<label class="block">
+					<span class="flex justify-between">
+						Photos changed at once<output>{values.gridChangeCount}</output>
+					</span>
+					<input
+						class="w-full"
+						type="range"
+						min="1"
+						max="30"
+						value={values.gridChangeCount}
+						oninput={(event) => change({ gridChangeCount: event.currentTarget.valueAsNumber })}
+					/>
+				</label>
 				<label class="flex items-center gap-3">
 					<input
 						class="size-5"
@@ -285,7 +296,7 @@
 						checked={values.gridWideCells !== false}
 						onchange={(event) => change({ gridWideCells: event.currentTarget.checked })}
 					/>
-					Landscape photos take two spaces
+					Photos can take two frames
 				</label>
 			{:else}
 				<label class="block">
