@@ -1,6 +1,6 @@
 {
-    "name": "ImmichFrame",
-    "short_name": "ImmichFrame",
+    "name": "Folder to Display",
+    "short_name": "Folder to Display",
     "start_url": "/",
     "display": "fullscreen",
     "background_color": "#000000",

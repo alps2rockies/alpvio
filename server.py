@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""FolderFrame: serves the ImmichFrame slideshow UI from a folder tree (GPL-3.0)."""
+"""Folder to Display: serves the ImmichFrame slideshow UI from a folder tree (GPL-3.0)."""
 import argparse, hashlib, hmac, io, json, mimetypes, os, random, re, threading, time, uuid
 from datetime import datetime
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
