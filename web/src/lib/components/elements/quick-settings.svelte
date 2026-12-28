@@ -26,12 +26,12 @@
 		['grid', 'Grid']
 	];
 	const gridSliders = [
-		['gridColumns', 'Vertical Photos', 20],
-		['gridRows', 'Horizontal Photos', 20],
+		['gridColumns', 'Horizontal Photos', 20],
+		['gridRows', 'Vertical Photos', 20],
 		['gridChangeCount', 'Photos changed at once', 30]
 	] as const;
 	// Only one of the grid's two sizes may be larger than this
-	const GRID_LIMIT = 10;
+	const GRID_LIMIT = 12;
 	const otherSize = { gridColumns: 'gridRows', gridRows: 'gridColumns' } as const;
 
 	// Small steps for short times, larger ones up to an hour

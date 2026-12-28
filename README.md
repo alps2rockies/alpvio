@@ -64,8 +64,8 @@ Screens are stored in `devices.json`, beside `config.json`.
   three portraits side by side and `quadview` four (fewer if not enough are available).
   In `quadview` a landscape photo takes the place of two portraits; `grid` shows many photos at
   once, changing a few at a time; `single` shows one at a time
-- `gridColumns` ("Vertical Photos", the number of photos across) and `gridRows` ("Horizontal Photos",
-  the number of photos down): 1 to 20, used by the `grid` layout. Only one of the two can be above 10. Photos repeat if there are too
+- `gridColumns` ("Horizontal Photos", the number of photos across) and `gridRows` ("Vertical Photos",
+  the number of photos down): 1 to 20, used by the `grid` layout. Only one of the two can be above 12. Photos repeat if there are too
   few to fill the grid. Captions, zoom and pan are
   off in the grid; `imageFill` crops photos to fill each cell
 - In the grid, a landscape photo takes two cells side by side. In a grid one photo across, or in a

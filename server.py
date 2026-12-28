@@ -252,7 +252,7 @@ def validate(changes):
     return clean
 
 
-GRID_LIMIT = 10  # only one of the grid's two sizes may be larger
+GRID_LIMIT = 12  # only one of the grid's two sizes may be larger
 
 
 def limit_grid(values, chosen=()):

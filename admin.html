@@ -94,8 +94,8 @@ const GROUPS = {
     ["transitionDuration", "Transition seconds (0-5)", "number"],
     ["layout", "Layout", [["single", "Single"], ["splitview", "Split view"],
       ["tripleview", "Triple view"], ["quadview", "Quad view"], ["grid", "Grid"]]],
-    ["gridColumns", "Vertical Photos (grid)", "range", [1, 20]],
-    ["gridRows", "Horizontal Photos (grid)", "range", [1, 20]],
+    ["gridColumns", "Horizontal Photos (grid)", "range", [1, 20]],
+    ["gridRows", "Vertical Photos (grid)", "range", [1, 20]],
     ["gridChangeCount", "Grid: photos changed at once (1-30)", "number"],
     ["gridInterval", "Grid: seconds between changes (0.1-5)", "number"],
     ["imageZoom", "Zoom", "checkbox"],
@@ -177,7 +177,7 @@ for (const [title, fields] of Object.entries(GROUPS)) {
 }
 
 // Only one of the grid's two sizes may be above this, so going there pushes the other one back
-const GRID_LIMIT = 10;
+const GRID_LIMIT = 12;
 for (const [key, other] of [["gridColumns", "gridRows"], ["gridRows", "gridColumns"]]) {
   inputs[key].addEventListener("input", () => {
     if (Math.min(inputs[key].value, inputs[other].value) > GRID_LIMIT) {
