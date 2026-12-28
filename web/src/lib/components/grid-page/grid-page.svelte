@@ -32,8 +32,8 @@
 
 	const columns = $configStore.gridColumns ?? 4;
 	const rows = $configStore.gridRows ?? 3;
-	const changeCount = $configStore.gridChangeCount ?? 1;
-	const intervalMs = ($configStore.gridInterval ?? 2) * 1000;
+	const changeCount = $derived($configStore.gridChangeCount ?? 1);
+	const intervalMs = $derived(($configStore.gridInterval ?? 2) * 1000);
 	const fadeMs = $derived(($configStore.transitionDuration ?? 1) * 1000);
 
 	const cellCount = columns * rows;
@@ -349,18 +349,6 @@
 			if (failed) window.location.reload();
 		}, 30000);
 
-		// Reload when the settings are changed on the admin page
-		const settings = window.setInterval(async () => {
-			try {
-				const res = await api.getConfig({ clientIdentifier: $clientIdentifierStore });
-				if (res.status == 200 && JSON.stringify(res.data) !== JSON.stringify($configStore)) {
-					window.location.reload();
-				}
-			} catch {
-				// Server unreachable; try again next time
-			}
-		}, 60000);
-
 		start();
 
 		return () => {
@@ -370,7 +358,6 @@
 			window.clearTimeout(timer);
 			window.clearTimeout(cursorTimer);
 			window.clearInterval(retry);
-			window.clearInterval(settings);
 			for (const photo of [...tiles.map((tile) => tile.photo), ...ready]) {
 				URL.revokeObjectURL(photo.url);
 			}

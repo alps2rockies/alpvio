@@ -99,7 +99,7 @@
 			in:fade={{ duration: transitionDuration / 2, delay: transitionDelay }}
 		>
 			{#if split}
-				<div class="grid {assets.length === 3 ? 'grid-cols-3' : 'grid-cols-2'}">
+				<div class="grid {['', '', 'grid-cols-2', 'grid-cols-3', 'grid-cols-4'][assets.length]}">
 					{#each assets as item, i (item[1].id)}
 						<div
 							id="image_portrait_{i + 1}"

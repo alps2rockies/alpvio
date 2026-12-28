@@ -26,12 +26,18 @@ your network use a VPN or an HTTPS reverse proxy.
 ## Admin page
 Set `ADMIN_PASSWORD` (on Unraid: "Admin password"), then open `http://<server-ip>:<port>/admin`.
 You can change display settings, rescan the photo folder and clear the resized-image cache.
-Open frames check for new settings every minute and reload themselves. The page is off when
-no password is set. Use a password different from the access token.
+Open frames check for new settings every minute. The page is off when no password is set. Use a
+password different from the access token.
+
+A browser stays signed in for a year unless you untick "Stay signed in on this browser". It stores a
+sign-in that the server can end, not the password. Anyone using that browser can open the admin
+page, so sign out on shared screens. "Sign out all browsers" or a new `ADMIN_PASSWORD` ends every
+sign-in. Sign-ins are kept as hashes in `sessions.json`, beside `config.json`.
 
 ## Quick settings and screens
-Move the mouse or tap the slideshow, then open the menu at the top right. It changes the seconds per
-photo, transition, layout, grid size, zoom, pan, cropping and Day / Night mode for that screen only. It needs the
+Move the mouse or tap the slideshow, then open the menu at the top right. It changes the layout, its
+timing or grid size, the transition, zoom, pan, cropping and Day / Night mode for that screen only,
+and has a full screen button in browsers that allow it (Safari on iPhone does not). It needs the
 access token but not the admin password, so anyone at a signed-in screen can use it. "All settings"
 opens the admin page.
 
@@ -47,7 +53,7 @@ Screens are stored in `devices.json`, beside `config.json`.
 ## Settings (config.json; restart after editing by hand)
 - `interval`, `transitionDuration`: seconds
 - `layout`: `splitview` shows two consecutive portrait photos side by side; `tripleview` shows
-  three portraits side by side (two if only two are available); `grid` shows many photos at
+  three portraits side by side and `quadview` four (fewer if not enough are available); `grid` shows many photos at
   once, changing a few at a time; `single` shows one at a time
 - `gridColumns` ("Vertical Photos", the number of photos across) and `gridRows` ("Horizontal Photos",
   the number of photos down): 1 to 16 each, used by the `grid` layout. Photos repeat if there are too

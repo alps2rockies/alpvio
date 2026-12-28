@@ -1,7 +1,14 @@
 <script lang="ts">
 	import * as api from '$lib/index';
 	import { onMount } from 'svelte';
-	import { mdiClose, mdiMenu, mdiWeatherNight, mdiWhiteBalanceSunny } from '@mdi/js';
+	import {
+		mdiClose,
+		mdiFullscreen,
+		mdiFullscreenExit,
+		mdiMenu,
+		mdiWeatherNight,
+		mdiWhiteBalanceSunny
+	} from '@mdi/js';
 	import Icon from './icon.svelte';
 	import { configStore } from '$lib/stores/config.store';
 
@@ -10,15 +17,21 @@
 	const MENU_HIDE_MS = 60000;
 
 	const layouts = [
+		['single', 'Single'],
 		['splitview', 'Split view'],
 		['tripleview', 'Triple view'],
-		['grid', 'Grid'],
-		['single', 'Single']
+		['quadview', 'Quad view'],
+		['grid', 'Grid']
 	];
-	const sliders = [
-		['gridColumns', 'Vertical Photos'],
-		['gridRows', 'Horizontal Photos']
+	const gridSliders = [
+		['gridColumns', 'Vertical Photos', 16],
+		['gridRows', 'Horizontal Photos', 16],
+		['gridChangeCount', 'Photos changed at once', 10]
 	] as const;
+	// Small steps for short times, larger ones up to an hour
+	const intervals = [
+		3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20, 25, 30, 40, 50, 60, 90, 120, 180, 300, 600, 900, 1800, 3600
+	];
 	const checkboxes = [
 		['imageZoom', 'Zoom'],
 		['imagePan', 'Pan'],
@@ -35,6 +48,16 @@
 	const isDay = $derived(values.theme === 'day');
 	const isGrid = $derived(values.layout === 'grid');
 
+	// The slider position nearest to a time that was typed on the admin page
+	const intervalStep = $derived.by(() => {
+		const distances = intervals.map((x) => Math.abs(x - (values.interval ?? 20)));
+		return distances.indexOf(Math.min(...distances));
+	});
+
+	// Safari on iPhone has no full screen for web pages, so the button is left out there
+	const canFullscreen = document.fullscreenEnabled;
+	let isFullscreen = $state(!!document.fullscreenElement);
+
 	let hideTimer: number | undefined;
 	let saveTimer: number | undefined;
 	let saving = Promise.resolve();
@@ -49,6 +72,20 @@
 			},
 			open ? MENU_HIDE_MS : BUTTON_HIDE_MS
 		);
+	}
+
+	function formatSeconds(seconds: number) {
+		return seconds < 60 ? `${seconds} s` : `${Math.round((seconds / 60) * 10) / 10} min`;
+	}
+
+	async function toggleFullscreen() {
+		try {
+			if (document.fullscreenElement) await document.exitFullscreen();
+			else await document.documentElement.requestFullscreen();
+			close();
+		} catch (err) {
+			message = `Full screen isn't available. ${(err as Error).message}`;
+		}
 	}
 
 	async function toggle() {
@@ -76,14 +113,14 @@
 		saveTimer = window.setTimeout(save, SAVE_DELAY_MS);
 	}
 
-	function changeNumber(event: Event, key: 'interval' | 'transitionDuration') {
+	function changeTransition(event: Event) {
 		const input = event.currentTarget as HTMLInputElement;
 		if (input.value && input.validity.valid) {
 			message = '';
-			change({ [key]: input.valueAsNumber });
+			change({ transitionDuration: input.valueAsNumber });
 		} else {
 			message = `Enter a number from ${input.min} to ${input.max}.`;
-			input.value = String(values[key]);
+			input.value = String(values.transitionDuration);
 		}
 	}
 
@@ -126,11 +163,14 @@
 		const activity = ['mousemove', 'click', 'keydown', 'input'];
 		activity.forEach((name) => window.addEventListener(name, onActivity));
 		window.addEventListener('pointerdown', onPointerDown);
+		const onFullscreen = () => (isFullscreen = !!document.fullscreenElement);
 		window.addEventListener('keydown', onKeyDown);
+		document.addEventListener('fullscreenchange', onFullscreen);
 		return () => {
 			activity.forEach((name) => window.removeEventListener(name, onActivity));
 			window.removeEventListener('pointerdown', onPointerDown);
 			window.removeEventListener('keydown', onKeyDown);
+			document.removeEventListener('fullscreenchange', onFullscreen);
 			window.clearTimeout(hideTimer);
 			window.clearTimeout(saveTimer);
 		};
@@ -161,6 +201,16 @@
 				<p class="text-sm opacity-75">Changes apply to this screen only.</p>
 			</div>
 
+			{#if canFullscreen}
+				<button
+					type="button"
+					class="action flex items-center justify-center gap-2"
+					onclick={toggleFullscreen}
+				>
+					<Icon path={isFullscreen ? mdiFullscreenExit : mdiFullscreen} size="1.3rem" ariaHidden />
+					{isFullscreen ? 'Exit full screen' : 'Full screen'}
+				</button>
+			{/if}
 			<button
 				type="button"
 				class="action flex items-center justify-center gap-2"
@@ -170,29 +220,6 @@
 				{isDay ? 'Switch to Night mode' : 'Switch to Day mode'}
 			</button>
 
-			<label class="row" class:unused={isGrid}>
-				Seconds per photo (not grid)
-				<input
-					type="number"
-					min="3"
-					max="3600"
-					step="any"
-					disabled={isGrid}
-					value={values.interval}
-					onchange={(event) => changeNumber(event, 'interval')}
-				/>
-			</label>
-			<label class="row">
-				Transition seconds (0-5)
-				<input
-					type="number"
-					min="0"
-					max="5"
-					step="0.1"
-					value={values.transitionDuration}
-					onchange={(event) => changeNumber(event, 'transitionDuration')}
-				/>
-			</label>
 			<label class="row">
 				Layout
 				<select
@@ -205,23 +232,47 @@
 				</select>
 			</label>
 
-			{#each sliders as [key, text] (key)}
-				<label class="block" class:unused={!isGrid}>
-					<span class="flex justify-between">{text}<output>{values[key]}</output></span>
+			{#if isGrid}
+				{#each gridSliders as [key, text, max] (key)}
+					<label class="block">
+						<span class="flex justify-between">{text}<output>{values[key]}</output></span>
+						<input
+							class="w-full"
+							type="range"
+							min="1"
+							{max}
+							value={values[key]}
+							oninput={(event) => change({ [key]: event.currentTarget.valueAsNumber })}
+						/>
+					</label>
+				{/each}
+			{:else}
+				<label class="block">
+					<span class="flex justify-between">
+						Seconds per photo<output>{formatSeconds(values.interval ?? 20)}</output>
+					</span>
 					<input
 						class="w-full"
 						type="range"
-						min="1"
-						max="16"
-						disabled={!isGrid}
-						value={values[key]}
-						oninput={(event) => change({ [key]: event.currentTarget.valueAsNumber })}
+						min="0"
+						max={intervals.length - 1}
+						value={intervalStep}
+						aria-valuetext={formatSeconds(values.interval ?? 20)}
+						oninput={(event) => change({ interval: intervals[event.currentTarget.valueAsNumber] })}
 					/>
 				</label>
-			{/each}
-			{#if !isGrid}
-				<p class="-mt-2 text-sm opacity-75">The two sliders work in the Grid layout.</p>
 			{/if}
+			<label class="row">
+				Transition seconds (0-5)
+				<input
+					type="number"
+					min="0"
+					max="5"
+					step="0.1"
+					value={values.transitionDuration}
+					onchange={changeTransition}
+				/>
+			</label>
 
 			{#each checkboxes as [key, text] (key)}
 				{@const unused = isGrid && key !== 'imageFill'}

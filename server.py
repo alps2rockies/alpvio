@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Folder to Display: serves the ImmichFrame slideshow UI from a folder tree (GPL-3.0)."""
-import argparse, hashlib, hmac, io, json, mimetypes, os, random, re, threading, time, uuid
+import argparse, hashlib, hmac, io, json, mimetypes, os, random, re, secrets, threading, time, uuid
 from datetime import datetime
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
@@ -115,7 +115,7 @@ NUMBERS = {"interval": (3, 3600), "transitionDuration": (0, 5), "gridInterval": 
            "gridColumns": (1, 16), "gridRows": (1, 16)}
 INTEGERS = ("gridColumns", "gridRows", "gridChangeCount")
 TENTHS = ("transitionDuration", "gridInterval")
-CHOICES = {"layout": ("splitview", "tripleview", "grid", "single"), "style": ("none", "solid", "transition", "blur"),
+CHOICES = {"layout": ("single", "splitview", "tripleview", "quadview", "grid"), "style": ("none", "solid", "transition", "blur"),
            "theme": ("night", "day")}
 PATTERNS = {
     "photoDateFormat": r"(?:dd?|M{1,4}|yyyy|yy|E{1,4}|HH?|hh?|mm|a|[ ,./:-]){1,40}",
@@ -156,7 +156,7 @@ def validate(changes):
 
 # What a screen's own menu may change. It needs only the access token, not the admin password.
 QUICK_SETTINGS = ("interval", "transitionDuration", "layout", "gridColumns", "gridRows",
-                  "imageZoom", "imagePan", "imageFill", "theme")
+                  "gridChangeCount", "imageZoom", "imagePan", "imageFill", "theme")
 
 
 class Devices:
@@ -165,7 +165,6 @@ class Devices:
     Only settings that differ on purpose are stored, so everything else follows the shared ones.
     """
     LIMIT = 200
-    NEWER = ("theme",)
     SAVE_SEEN = 86400  # "last seen" alone is written once a day, to spare the disk
 
     def __init__(self, path):
@@ -199,8 +198,11 @@ class Devices:
         for key, item in self.items.items():
             # The first version with screens rejects the whole file over a setting it doesn't know, so
             # later settings are kept apart. That makes it safe to go back to it.
-            known = {k: v for k, v in item["settings"].items() if k not in self.NEWER}
-            newer = {k: v for k, v in item["settings"].items() if k in self.NEWER}
+            known, newer = dict(item["settings"]), {}
+            if "theme" in known:
+                newer["theme"] = known.pop("theme")
+            if known.get("layout") == "quadview":
+                newer["layout"], known["layout"] = "quadview", "tripleview"
             stored[key] = {**item, "settings": known, **({"newer": newer} if newer else {})}
         temp = self.path.with_suffix(".tmp")
         temp.write_text(json.dumps(stored, indent=2))
@@ -269,7 +271,56 @@ class Devices:
                           key=lambda d: d["name"].lower())
 
 
-def make_handler(library, settings, max_size, cache, token, admin_password, config_path, devices):
+class Sessions:
+    """Browsers signed in to the admin page, so that they never have to store the password.
+
+    Only a hash of each sign-in is kept. It includes the password, so changing that ends them all.
+    """
+    LIMIT = 100
+
+    def __init__(self, path, password):
+        self.path, self.password, self.items = path, password, {}
+        self.lock = threading.Lock()
+        try:
+            self.items = {str(k): float(v) for k, v in json.loads(path.read_text()).items()}
+        except FileNotFoundError:
+            pass
+        except (ValueError, TypeError, AttributeError) as error:
+            print(f"Could not read {path.name} ({error}); admin browsers must sign in again")
+
+    def digest(self, session):
+        return hmac.new(self.password.encode(), session.encode(), "sha256").hexdigest()
+
+    def save(self):
+        temp = self.path.with_suffix(".tmp")
+        temp.unlink(missing_ok=True)
+        with os.fdopen(os.open(temp, os.O_WRONLY | os.O_CREAT, 0o600), "w") as file:
+            json.dump(self.items, file)
+        temp.replace(self.path)
+
+    def create(self, days):
+        session = secrets.token_urlsafe(32)
+        with self.lock:
+            active = sorted((v, k) for k, v in self.items.items() if v > time.time())
+            self.items = {k: v for v, k in active[-(self.LIMIT - 1):]}
+            self.items[self.digest(session)] = time.time() + days * 86400
+            self.save()
+        return session
+
+    def valid(self, session):
+        with self.lock:
+            return bool(self.password) and self.items.get(self.digest(session), 0) > time.time()
+
+    def revoke(self, session, everywhere):
+        with self.lock:
+            if everywhere:
+                self.items = {}
+            else:
+                self.items.pop(self.digest(session), None)
+            self.save()
+
+
+def make_handler(library, settings, max_size, cache, token, admin_password, config_path, devices, sessions):
     save_lock = threading.Lock()
 
     class Handler(BaseHTTPRequestHandler):
@@ -289,10 +340,17 @@ def make_handler(library, settings, max_size, cache, token, admin_password, conf
             sent = self.headers.get("Authorization", "")
             return hmac.compare_digest(sent.encode(), f"Bearer {token}".encode())
 
-        def is_admin(self):
-            sent = self.headers.get("Authorization", "")
-            ok = bool(admin_password) and hmac.compare_digest(
-                sent.encode(), f"Bearer {admin_password}".encode())
+        def bearer(self):
+            return self.headers.get("Authorization", "").removeprefix("Bearer ")
+
+        def has_password(self):
+            # Headers arrive as Latin-1, so the page sends the password in the body instead
+            sent = self.read_json().get("password")
+            return bool(admin_password) and isinstance(sent, str) and hmac.compare_digest(
+                sent.encode(), admin_password.encode())
+
+        def is_admin(self, signing_in=False):
+            ok = self.has_password() if signing_in else sessions.valid(self.bearer())
             if not ok:
                 time.sleep(1)  # slows down password guessing
                 self.send(b"Unauthorized", "text/plain", 401)
@@ -333,8 +391,17 @@ def make_handler(library, settings, max_size, cache, token, admin_password, conf
             try:
                 if path == "/api/Device":
                     return self.save_quick_settings(parse_qs(url.query).get("clientIdentifier", [""])[0])
+                if path == "/api/admin/login":
+                    if self.is_admin(signing_in=True):
+                        # The page keeps the longer one only if asked to stay signed in
+                        remember = parse_qs(url.query).get("remember") == ["1"]
+                        self.json({"session": sessions.create(365 if remember else 1)})
+                    return
                 if not self.is_admin():
                     return
+                if path in ("/api/admin/logout", "/api/admin/logout-all"):
+                    sessions.revoke(self.bearer(), path.endswith("-all"))
+                    return self.json({})
                 if path == "/api/admin/settings":
                     changes = validate(self.read_json())
                     with save_lock:
@@ -455,7 +522,8 @@ def main():
     admin_password = os.environ.get("ADMIN_PASSWORD", "")
     print("Admin page: /admin" if admin_password else "Admin page is off: set ADMIN_PASSWORD to enable it")
     handler = make_handler(library, {**DEFAULTS, **user, **FIXED}, args.max_size, args.cache, token,
-                           admin_password, args.config, Devices(args.config.with_name("devices.json")))
+                           admin_password, args.config, Devices(args.config.with_name("devices.json")),
+                           Sessions(args.config.with_name("sessions.json"), admin_password))
     ThreadingHTTPServer.request_queue_size = 128
     ThreadingHTTPServer((args.host, args.port), handler).serve_forever()
 

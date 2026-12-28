@@ -69,7 +69,6 @@
 	let unsubscribeRestart: () => void;
 	let unsubscribeStop: () => void;
 	let refreshInterval: number;
-	let configInterval: number;
 
 	let cursorVisible = $state(true);
 
@@ -263,9 +262,11 @@
 	function takeNextGroup() {
 		const layout = $configStore.layout?.trim().toLowerCase();
 
-		if (layout === 'tripleview' && assetBacklog.length && isPortraitImage(assetBacklog[0])) {
+		const across = layout === 'quadview' ? 4 : layout === 'tripleview' ? 3 : 0;
+
+		if (across && assetBacklog.length && isPortraitImage(assetBacklog[0])) {
 			// Look ahead for more portraits, so groups don't depend on them being adjacent
-			const group = assetBacklog.filter(isPortraitImage).slice(0, 3);
+			const group = assetBacklog.filter(isPortraitImage).slice(0, across);
 			assetBacklog = assetBacklog.filter((asset) => !group.includes(asset));
 			return group;
 		}
@@ -430,18 +431,6 @@
 			if (error) window.location.reload();
 		}, RELOAD_ON_ERROR_MS);
 
-		// Reload when the settings are changed on the admin page
-		configInterval = window.setInterval(async () => {
-			try {
-				const res = await api.getConfig({ clientIdentifier: $clientIdentifierStore });
-				if (res.status == 200 && JSON.stringify(res.data) !== JSON.stringify($configStore)) {
-					window.location.reload();
-				}
-			} catch {
-				// Server unreachable; try again next time
-			}
-		}, 60000);
-
 		unsubscribeRestart = restartProgress.subscribe((value) => {
 			if (value) {
 				progressBar.restart(value);
@@ -463,7 +452,6 @@
 			window.removeEventListener('mousemove', showCursor);
 			window.removeEventListener('click', showCursor);
 			window.clearInterval(refreshInterval);
-			window.clearInterval(configInterval);
 			window.clearTimeout(timeoutId);
 			window.clearTimeout(videoStallTimeout);
 			window.clearTimeout(watchdogTimer);

@@ -1,25 +1,60 @@
 <script lang="ts">
+	import * as api from '$lib/index';
+	import { onMount } from 'svelte';
 	import HomePage from '$lib/components/home-page/home-page.svelte';
 	import GridPage from '$lib/components/grid-page/grid-page.svelte';
 	import QuickSettings from '$lib/components/elements/quick-settings.svelte';
 	import { configStore } from '$lib/stores/config.store';
+	import { clientIdentifierStore } from '$lib/stores/persist.store';
 	import { applyTheme } from '$lib/hooks/useTheme';
 
-	// Settings that need the slideshow to start over. The others apply while it runs.
+	const CONFIG_CHECK_MS = 60000;
+
+	const isGrid = $derived($configStore.layout === 'grid');
+
+	// These apply while the slideshow runs. A change to any other setting starts it over.
+	const liveSettings = $derived([
+		'theme',
+		'transitionDuration',
+		'imageZoom',
+		'imagePan',
+		'imageFill',
+		'gridChangeCount',
+		'gridInterval',
+		...(isGrid ? ['interval'] : ['gridColumns', 'gridRows'])
+	]);
 	const restartOn = $derived(
-		$configStore.layout === 'grid'
-			? `grid ${$configStore.gridColumns} ${$configStore.gridRows}`
-			: `${$configStore.layout} ${$configStore.interval}`
+		JSON.stringify(Object.entries($configStore).filter(([key]) => !liveSettings.includes(key)))
 	);
 
 	$effect(() => applyTheme($configStore.theme));
+
+	// Picks up changes made on the admin page. Reloading would leave full screen, so that is only
+	// done when the server was updated and has other settings than this page knows.
+	async function checkConfig() {
+		const current = $configStore;
+		try {
+			const res = await api.getConfig({ clientIdentifier: $clientIdentifierStore });
+			// Skip the answer if the quick settings changed something in the meantime
+			if (res.status !== 200 || $configStore !== current) return;
+			if (Object.keys(res.data).join() !== Object.keys(current).join()) window.location.reload();
+			else if (JSON.stringify(res.data) !== JSON.stringify(current)) configStore.ps(res.data);
+		} catch {
+			// Server unreachable; try again next time
+		}
+	}
+
+	onMount(() => {
+		const timer = window.setInterval(checkConfig, CONFIG_CHECK_MS);
+		return () => window.clearInterval(timer);
+	});
 </script>
 
 <svelte:head>
 	<title>Folder to Display</title>
 </svelte:head>
 {#key restartOn}
-	{#if $configStore.layout === 'grid'}
+	{#if isGrid}
 		<GridPage />
 	{:else}
 		<HomePage />
