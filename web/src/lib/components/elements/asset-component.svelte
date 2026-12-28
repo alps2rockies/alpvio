@@ -28,7 +28,6 @@
 		imageFill?: boolean;
 		imageZoom?: boolean;
 		imagePan?: boolean;
-		showInfo: boolean;
 		playAudio?: boolean;
 		onVideoWaiting?: () => void;
 		onVideoPlaying?: () => void;
@@ -51,7 +50,6 @@
 		imageFill = false,
 		imageZoom = false,
 		imagePan = false,
-		showInfo = $bindable(false),
 		playAudio = false,
 		onVideoWaiting = () => {},
 		onVideoPlaying = () => {},
@@ -126,7 +124,6 @@
 							{onVideoPlaying}
 							{onAssetError}
 							bind:this={assetComponents[i]}
-							bind:showInfo
 						/>
 						</div>
 					{/each}
@@ -151,7 +148,6 @@
 							{onVideoPlaying}
 							{onAssetError}
 							bind:this={assetComponents[0]}
-							bind:showInfo
 						/>
 				</div>
 			{/if}

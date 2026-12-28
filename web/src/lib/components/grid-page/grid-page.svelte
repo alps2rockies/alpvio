@@ -25,7 +25,7 @@
 	const rows = $configStore.gridRows ?? 3;
 	const changeCount = $configStore.gridChangeCount ?? 1;
 	const intervalMs = ($configStore.gridInterval ?? 2) * 1000;
-	const fadeMs = ($configStore.transitionDuration ?? 1) * 1000;
+	const fadeMs = $derived(($configStore.transitionDuration ?? 1) * 1000);
 
 	let cells: (Photo | null)[] = $state(Array(columns * rows).fill(null));
 	let status: ProgressBarStatus = $state(ProgressBarStatus.Playing);
@@ -37,6 +37,8 @@
 	let queue: api.AssetResponseDto[] = []; // waiting to be downloaded
 	let ready: Photo[] = []; // downloaded, waiting for a cell
 	let filling = false;
+	let fetching: Promise<void> | undefined;
+	let repeats = false; // there are too few photos to fill the grid without repeating some
 	let stopped = false;
 	let order: number[] = []; // cells not yet changed in this round
 	const busyUntil: number[] = Array(columns * rows).fill(0);
@@ -65,13 +67,19 @@
 		return ids;
 	}
 
-	async function fetchMore() {
+	// Shared, so that simultaneous downloads don't each ask for a batch
+	function fetchMore() {
+		fetching ??= requestAssets().finally(() => (fetching = undefined));
+		return fetching;
+	}
+
+	async function requestAssets() {
 		const res = await api.getAssets({ clientIdentifier: $clientIdentifierStore });
 		if (res.status != 200) {
 			authError = res.status == 401;
 			throw new Error(`Asset list: status ${res.status}`);
 		}
-		queue.push(...res.data);
+		queue = res.data;
 	}
 
 	// Keep `wanted` photos downloaded ahead of time, a few requests at once
@@ -84,18 +92,26 @@
 			const worker = async () => {
 				while (!stopped && ready.length + pending.size < wanted) {
 					const used = inUse();
-					const index = queue.findIndex((x) => !used.has(x.id) && !pending.has(x.id));
+					let index = queue.findIndex((x) => !used.has(x.id) && !pending.has(x.id));
+					if (index < 0 && repeats && queue.length) index = 0;
 					if (index < 0) {
 						// Everything queued is already on screen: ask for more, within reason
-						if (++fetches > Math.ceil((columns * rows) / 25) + 4) return;
-						queue = [];
+						if (!fetching && ++fetches > Math.ceil((columns * rows) / 25) + 4) {
+							if (repeats || !queue.length) return;
+							repeats = true;
+							fetches = 0;
+							continue;
+						}
 						await fetchMore();
 						continue;
 					}
 					const [asset] = queue.splice(index, 1);
 					pending.add(asset.id);
 					try {
-						ready.push(await download(asset));
+						const photo = await download(asset);
+						if (stopped) return URL.revokeObjectURL(photo.url);
+						ready.push(photo);
+						fetches = 0;
 						onReady?.();
 					} catch (err) {
 						console.warn('Skipping photo:', err);
@@ -283,9 +299,7 @@
 			{next}
 			{back}
 			pause={togglePause}
-			showInfo={togglePause}
 			bind:status
-			infoVisible={false}
 			overlayVisible={cursorVisible}
 		/>
 	{/if}

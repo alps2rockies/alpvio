@@ -1,6 +1,6 @@
 // place files you want to import through the `$lib` alias in this folder.
-import { defaults, type AssetTypeEnum } from './immichFrameApi.js';
-import { authSecretStore } from '$lib/stores/persist.store';
+import { defaults, type AssetTypeEnum, type ClientSettingsDto } from './immichFrameApi.js';
+import { authSecretStore, clientIdentifierStore } from '$lib/stores/persist.store';
 import { get } from 'svelte/store';
 
 export * from './immichFrameApi.js';
@@ -51,6 +51,24 @@ export const setBearer = () => {
 	defaults.headers = defaults.headers || {};
 	defaults.headers['Authorization'] = 'Bearer ' + get(authSecretStore);
 };
+
+const deviceRequest = async (body?: string) => {
+	const client = encodeURIComponent(get(clientIdentifierStore));
+	const res = await fetch(`/api/Device?clientIdentifier=${client}`, {
+		method: body ? 'POST' : 'GET',
+		headers: { Authorization: 'Bearer ' + get(authSecretStore), 'Content-Type': 'application/json' },
+		body
+	});
+	if (res.status === 401) throw new Error('This screen needs the access token.');
+	if (!res.ok) throw new Error(await res.text());
+	return res.json();
+};
+
+export const getDevice = (): Promise<{ name: string }> => deviceRequest();
+
+// Saves settings for this screen only. Returns the settings it should now use.
+export const saveDeviceSettings = (changes: ClientSettingsDto): Promise<ClientSettingsDto> =>
+	deviceRequest(JSON.stringify(changes));
 
 export const getAssetStreamUrl = (
 	id: string,

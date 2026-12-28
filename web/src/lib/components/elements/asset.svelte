@@ -9,7 +9,6 @@
 	import { decodeBase64 } from '$lib/utils';
 	import { thumbHashToDataURL } from 'thumbhash';
 	import AssetInfo from '$lib/components/elements/asset-info.svelte';
-	import ImageOverlay from '$lib/components/elements/imageoverlay/image-overlay.svelte';
 
 	interface Props {
 		asset: [
@@ -29,7 +28,6 @@
 		imagePan: boolean;
 		interval: number;
 		split: boolean;
-		showInfo: boolean;
 		playAudio: boolean;
 		onVideoWaiting?: () => void;
 		onVideoPlaying?: () => void;
@@ -49,7 +47,6 @@
 		imagePan,
 		interval,
 		split,
-		showInfo = $bindable(false),
 		playAudio,
 		onVideoWaiting = () => {},
 		onVideoPlaying = () => {},
@@ -199,10 +196,6 @@
 		}
 	};
 </script>
-
-{#if showInfo}
-	<ImageOverlay asset={asset[1]} albums={asset[3]} />
-{/if}
 
 <div class="immichframe_image relative place-self-center overflow-hidden {imageFill ? 'w-full h-full' : ''}">
 	<!-- Container with zoom-effect -->

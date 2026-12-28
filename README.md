@@ -29,12 +29,29 @@ You can change display settings, rescan the photo folder and clear the resized-i
 Open frames check for new settings every minute and reload themselves. The page is off when
 no password is set. Use a password different from the access token.
 
+## Quick settings and screens
+Move the mouse or tap the slideshow, then open the menu at the top right. It changes the seconds per
+photo, transition, layout, grid size, zoom, pan and cropping for that screen only. It needs the
+access token but not the admin password, so anyone at a signed-in screen can use it. "All settings"
+opens the admin page.
+
+Each screen (browser) appears on the admin page after it first opens the slideshow. Choose it under
+"Settings for" to rename it, change any setting for it, return it to the shared settings or remove
+it. A screen follows the shared settings except for the ones changed for it.
+
+Browsers remember which screen they are. For kiosks that clear storage, or to choose the name
+yourself, add `client` to the start page: `/?authsecret=YOUR_TOKEN&client=kitchen`.
+
+Screens are stored in `devices.json`, beside `config.json`.
+
 ## Settings (config.json; restart after editing by hand)
 - `interval`, `transitionDuration`: seconds
 - `layout`: `splitview` shows two consecutive portrait photos side by side; `tripleview` shows
   three portraits side by side (two if only two are available); `grid` shows many photos at
   once, changing a few at a time; `single` shows one at a time
-- `gridColumns`, `gridRows`: 1 to 10 each, used by the `grid` layout. Captions, zoom and pan are
+- `gridColumns` ("Vertical Photos", the number of photos across) and `gridRows` ("Horizontal Photos",
+  the number of photos down): 1 to 16 each, used by the `grid` layout. Photos repeat if there are too
+  few to fill the grid. Captions, zoom and pan are
   off in the grid; `imageFill` crops photos to fill each cell
 - `gridChangeCount`: how many grid photos change together, 1 to 10
 - `gridInterval`: seconds between grid changes, 0.1 to 5.0 (`interval` is not used by the grid)
