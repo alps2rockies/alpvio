@@ -52,6 +52,8 @@
     #fields { grid-area: 1 / 2 / span 2; }
     #settings .actions { grid-column: 1 / -1; }
   }
+  .with-text { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .75rem; margin: .6rem 0; }
+  .with-text span { flex: 1 1 9rem; }
   #cache-bar { width: 100%; height: 1rem; }
   #message { min-height: 1.4em; }
 </style>
@@ -61,7 +63,6 @@
   <button>Sign in</button>
 </form>
 <div id="panel" hidden>
-  <p id="info"></p>
   <form id="settings">
     <fieldset>
       <legend>Screens</legend>
@@ -81,20 +82,23 @@
     <div id="fields"></div>
     <fieldset>
       <legend>Photos and cache</legend>
-      <label class="field"><span>Seconds between folder checks</span>
+      <label class="field"><span>Check for new photos every</span>
         <input type="range" id="rescan-seconds"></label>
-      <p class="hint">How often the photo folder is checked for new and deleted photos.</p>
-      <button type="button" data-action="rescan">Rescan photos now</button>
-      <label class="field"><span>Maximum image size in pixels (longest edge, 256-7680)</span>
+      <div class="with-text">
+        <button type="button" data-action="rescan">Rescan photos now</button>
+        <span id="info"></span>
+      </div>
+      <label class="field"><span>Max image size (pixels)</span>
         <input type="number" id="image-size" min="256" max="7680" step="1" required></label>
-      <p class="hint">Larger looks sharper on 4K screens but uses more space. Changing it clears the cache.</p>
-      <p id="cache-used"></p>
-      <meter id="cache-bar" min="0" aria-labelledby="cache-used"></meter>
-      <label class="field"><span>Maximum cache size in GB (0 = no limit)</span>
+      <p class="hint">Larger is sharper but uses more space. Changing it clears the cache.</p>
+      <label class="field"><span>Max cache size (GB, 0 = no limit)</span>
         <input type="number" id="cache-limit" min="0" max="1000" step="0.1" required></label>
-      <p class="hint">Resized copies of your photos, shared by all screens. When the cache is full, the copies
-        shown longest ago are deleted and made again when needed. Your photos are never changed.</p>
-      <button type="button" data-action="clear-cache">Clear image cache</button>
+      <p class="hint">Oldest copies are removed when full. Your photos are never changed.</p>
+      <meter id="cache-bar" min="0" aria-labelledby="cache-used"></meter>
+      <div class="with-text">
+        <button type="button" data-action="clear-cache">Clean cache</button>
+        <span id="cache-used"></span>
+      </div>
     </fieldset>
     <p class="actions">
       <button>Save</button>
@@ -205,11 +209,11 @@ const GROUPS = {
       ["tripleview", "Triple view"], ["quadview", "Quad view"], ["grid", "Grid"]]],
   ],
   Grid: [
-    ["gridSpeed", "Grid: photos every 10 s", "range", { choices: SPEEDS, show: speedText, buttons: true }],
+    ["gridSpeed", "Photos every 10 s", "range", { choices: SPEEDS, show: speedText, buttons: true }],
     ["gridSize", "Grid size", "range", { min: 1, max: 22, show: photoCountText, buttons: true }],
-    ["gridShape", "Grid: frame shape", "range", { choices: Object.keys(SHAPES),
+    ["gridShape", "Frame shape", "range", { choices: Object.keys(SHAPES),
       show: (shape) => (SHAPES[shape] === 1 ? "Square" : `${SHAPES[shape] < 1 ? "Tall" : "Wide"} ${shape}`) }],
-    ["gridWideCells", "Grid: photos can take two frames", "checkbox"],
+    ["gridWideCells", "Photos can take two frames", "checkbox"],
   ],
   "Other layouts": [
     ["photoTime", "Time each photo stays", "range", { choices: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20,
@@ -219,11 +223,11 @@ const GROUPS = {
     ["imagePan", "Pan", "checkbox"],
   ],
   "All layouts": [
-    ["transition", "Transition", [["fade", "Fade"], ["crossfade", "Crossfade (not grid)"], ["slide", "Slide"],
+    ["transition", "Transition", [["fade", "Fade"], ["crossfade", "Crossfade"], ["slide", "Slide"],
       ["flip", "Flip"], ["scale", "Scale in"], ["random", "Random mix"]]],
     ["background", "Background", "swatches", BACKGROUNDS],
     ["accent", "Accent color", "swatches", ACCENTS],
-    ["borderSize", "Border size (between photos)", "range", { max: 40 }],
+    ["borderSize", "Border size", "range", { max: 40 }],
     ["imageFill", "Crop Images / Fill Frame", "checkbox"],
   ],
   "Phones and tablets": [
@@ -348,9 +352,7 @@ for (const [title, fields] of Object.entries(GROUPS)) {
   if (title === "Phones and tablets") {
     box.classList.add("pair");
     set.append(Object.assign(document.createElement("p"), { className: "hint", textContent:
-      "Computers and TVs ignore these. iPhones have no full screen for web pages. " + (isSecureContext
-        ? "Keeping the screen on works on screens that open the slideshow with an https:// address."
-        : "This page is open without HTTPS. At this address, phones and tablets can't keep the screen on.") }));
+      "Phones and tablets only. No full screen on iPhones. Screen on needs HTTPS." }));
   }
 }
 
@@ -440,7 +442,7 @@ async function call(path, body) {
   if (!response.ok) throw new Error(await response.text());
   data = await response.json();
   render();
-  $("info").textContent = `${data.photos} photos, last scanned ${new Date(data.scanned * 1000).toLocaleString()}`;
+  $("info").textContent = `${data.photos.toLocaleString()} photos, last scanned ${new Date(data.scanned * 1000).toLocaleString()}`;
   show(true);
 }
 
@@ -463,8 +465,8 @@ function render() {
   $("name").required = !!device;
   $("name").value = device ? device.name : "";
   $("target-hint").textContent = device
-    ? `Last seen ${new Date(device.seen * 1000).toLocaleString()}. Settings marked "own" are set for this screen; the rest follow the shared ones.`
-    : "Used by every screen, except where a screen has its own setting.";
+    ? `Last seen ${new Date(device.seen * 1000).toLocaleString()}. "Own" settings apply only to this screen.`
+    : "Applies to screens without their own setting.";
   const values = { ...data.settings, ...(device && device.settings) };
   for (const [key, input] of Object.entries(inputs)) {
     if (input.type === "checkbox") input.checked = values[key];
