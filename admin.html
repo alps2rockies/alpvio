@@ -24,6 +24,9 @@
   /* Checkboxes side by side, each in front of its text */
   .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 0 1rem; }
   .pair .field { flex-direction: row-reverse; justify-content: flex-end; gap: .75rem; }
+  /* Zoom and Pan */
+  .halves { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+  .halves .field { flex-direction: row-reverse; justify-content: flex-end; gap: .75rem; margin: 0; }
   /* The main sliders: "Text: value" with the full width below for the slider */
   .stacked { flex-wrap: wrap; justify-content: flex-start; gap: .3rem; }
   .stacked > span:first-child::after { content: ":"; }
@@ -41,7 +44,6 @@
     input[type=range]::-webkit-slider-thumb { appearance: none; width: 1.75rem; height: 1.75rem; border-radius: 50%; background: var(--accent); }
     input[type=range]::-moz-range-thumb { width: 1.75rem; height: 1.75rem; border: 0; border-radius: 50%; background: var(--accent); }
   }
-  .unused { opacity: .45; }
   .hint { font-size: .85rem; opacity: .75; }
   /* Wide displays: screens on the left, their settings in one list on the right */
   @media (min-width: 60rem) {
@@ -198,24 +200,30 @@ const ACCENTS = {
 const SPEEDS = [];
 for (let x = 1; x <= 400; x += x < 20 ? 1 : x < 40 ? 2 : x < 100 ? 5 : x < 200 ? 10 : 20) SPEEDS.push(x);
 const GROUPS = {
-  Slideshow: [
+  Layout: [
     ["layout", "Layout", [["single", "Single"], ["splitview", "Split view"],
       ["tripleview", "Triple view"], ["quadview", "Quad view"], ["grid", "Grid"]]],
+  ],
+  Grid: [
     ["gridSpeed", "Grid: photos every 10 s", "range", { choices: SPEEDS, show: speedText, buttons: true }],
+    ["gridSize", "Grid size", "range", { min: 1, max: 22, show: photoCountText, buttons: true }],
+    ["gridShape", "Grid: frame shape", "range", { choices: Object.keys(SHAPES),
+      show: (shape) => (SHAPES[shape] === 1 ? "Square" : `${SHAPES[shape] < 1 ? "Tall" : "Wide"} ${shape}`) }],
+    ["gridWideCells", "Grid: photos can take two frames", "checkbox"],
+  ],
+  "Other layouts": [
     ["photoTime", "Time each photo stays", "range", { choices: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20,
       25, 30, 40, 50, 60, 90, 120, 180, 300, 600, 900, 1800, 3600], show: duration }],
     ["fadeTime", "Animation length", "range", { max: 5, step: 0.1, show: fadeText }],
+    ["imageZoom", "Zoom", "checkbox"],
+    ["imagePan", "Pan", "checkbox"],
+  ],
+  "All layouts": [
     ["transition", "Transition", [["fade", "Fade"], ["crossfade", "Crossfade (not grid)"], ["slide", "Slide"],
       ["flip", "Flip"], ["scale", "Scale in"], ["random", "Random mix"]]],
     ["background", "Background", "swatches", BACKGROUNDS],
     ["accent", "Accent color", "swatches", ACCENTS],
     ["borderSize", "Border size (between photos)", "range", { max: 40 }],
-    ["gridSize", "Grid size", "range", { min: 1, max: 22, show: photoCountText, buttons: true }],
-    ["gridShape", "Grid: frame shape", "range", { choices: Object.keys(SHAPES),
-      show: (shape) => (SHAPES[shape] === 1 ? "Square" : `${SHAPES[shape] < 1 ? "Tall" : "Wide"} ${shape}`) }],
-    ["gridWideCells", "Grid: photos can take two frames", "checkbox"],
-    ["imageZoom", "Zoom", "checkbox"],
-    ["imagePan", "Pan", "checkbox"],
     ["imageFill", "Crop Images / Fill Frame", "checkbox"],
   ],
   "Phones and tablets": [
@@ -231,6 +239,7 @@ const MODES = {
 };
 const $ = (id) => document.getElementById(id);
 const inputs = {};
+const sections = {};
 const labels = {};
 
 // Sets up a slider, over numbers or over a list of choices, and returns the text beside it
@@ -270,7 +279,7 @@ function withButtons(input, text) {
       input.value = next();
       input.dispatchEvent(new Event("input"));
     };
-    button.update = () => (button.disabled = input.disabled || next() === undefined);
+    button.update = () => (button.disabled = next() === undefined);
     return button;
   };
   const less = button("−", "less", "findLast");
@@ -335,6 +344,7 @@ for (const [title, fields] of Object.entries(GROUPS)) {
     box.append(label);
   }
   $("fields").append(set);
+  sections[title] = set;
   if (title === "Phones and tablets") {
     box.classList.add("pair");
     set.append(Object.assign(document.createElement("p"), { className: "hint", textContent:
@@ -343,6 +353,10 @@ for (const [title, fields] of Object.entries(GROUPS)) {
         : "This page is open without HTTPS. At this address, phones and tablets can't keep the screen on.") }));
   }
 }
+
+const zoomAndPan = Object.assign(document.createElement("div"), { className: "halves" });
+labels.imageZoom.before(zoomAndPan);
+zoomAndPan.append(labels.imageZoom, labels.imagePan);
 
 inputs.cacheLimit = $("cache-limit");
 labels.cacheLimit = $("cache-limit").parentElement;
@@ -362,6 +376,7 @@ for (const key of ["photoTime", "gridSize", "gridShape", "gridWideCells"]) {
 }
 inputs.accent.addEventListener("input", showAccent);
 inputs.layout.addEventListener("input", showLayout);
+inputs.transition.addEventListener("input", () => (inputs.transition.exact = undefined));
 
 function showAccent() {
   const day = document.documentElement.dataset.theme === "day";
@@ -374,11 +389,15 @@ function showTiming() {
 
 function showLayout() {
   const isGrid = inputs.layout.value === "grid";
-  for (const key of ["gridSpeed", "photoTime", "fadeTime", "gridSize", "gridShape", "gridWideCells"]) {
-    inputs[key].disabled = isGrid === ["photoTime", "fadeTime"].includes(key);
-    labels[key].classList.toggle("unused", inputs[key].disabled);
-  }
-  for (const key of ["gridSpeed", "gridSize"]) inputs[key].oninput(); // their buttons
+  sections.Grid.hidden = !isGrid;
+  sections["Other layouts"].hidden = isGrid;
+  // In the grid, Crossfade is the same as Fade. It shows as Fade there, and the setting is kept.
+  const { transition } = inputs;
+  const crossfade = transition.querySelector("[value=crossfade]");
+  const chosen = read(transition);
+  crossfade.hidden = crossfade.disabled = isGrid;
+  transition.exact = isGrid && chosen === "crossfade" ? chosen : undefined;
+  transition.value = transition.exact ? "fade" : chosen;
 }
 const SERVER_ONLY = ["cacheLimit", "maxImageSize", "rescanSeconds"]; // shared by all screens
 
@@ -452,7 +471,10 @@ function render() {
     else if (input.type === "range") {
       input.exact = values[key];
       input.value = input.choices ? nearest(input.choices, values[key]) : values[key];
-    } else input.value = values[key] ?? "";
+    } else {
+      input.exact = undefined;
+      input.value = values[key] ?? "";
+    }
     input.shown = read(input);
     labels[key].classList.toggle("own", !!device && key in device.settings);
   }
@@ -523,7 +545,7 @@ async function run(path, body, done) {
 // For buttons that act at once: keeps other edits that have not been saved yet
 async function runKeepingEdits(path, body, done) {
   const edits = Object.values(inputs).filter((input) => read(input) !== input.shown)
-    .map((input) => [input, input.type === "checkbox" ? input.checked : input.value]);
+    .map((input) => [input, input.type === "checkbox" ? input.checked : input === inputs.transition ? read(input) : input.value]);
   const name = $("name").value;
   await run(path, body, done);
   for (const [input, value] of edits) {

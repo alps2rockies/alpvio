@@ -40,12 +40,6 @@
 		{ theme: 'night', text: 'Night mode', icon: mdiWeatherNight, next: 'auto' },
 		{ theme: 'auto', text: 'Automatic mode (follows this device)', icon: mdiThemeLightDark, next: 'day' }
 	];
-	const checkboxes = [
-		['imageZoom', 'Zoom'],
-		['imagePan', 'Pan'],
-		['imageFill', 'Crop Images / Fill Frame']
-	] as const;
-
 	let root: HTMLElement;
 	let open = $state(false);
 	let buttonVisible = $state(false);
@@ -190,6 +184,18 @@
 		};
 	});
 </script>
+
+{#snippet checkbox(key: 'imageZoom' | 'imagePan' | 'imageFill', text: string)}
+	<label class="flex items-center gap-3">
+		<input
+			class="size-5"
+			type="checkbox"
+			checked={values[key]}
+			onchange={(event) => change({ [key]: event.currentTarget.checked })}
+		/>
+		{text}
+	</label>
+{/snippet}
 
 <div bind:this={root} data-quick-settings>
 	{#if buttonVisible || open}
@@ -369,19 +375,13 @@
 					/>
 				</label>
 			{/if}
-			{#each checkboxes as [key, text] (key)}
-				{@const unused = isGrid && key !== 'imageFill'}
-				<label class="flex items-center gap-3" class:unused>
-					<input
-						class="size-5"
-						type="checkbox"
-						disabled={unused}
-						checked={values[key]}
-						onchange={(event) => change({ [key]: event.currentTarget.checked })}
-					/>
-					{text}
-				</label>
-			{/each}
+			{#if !isGrid}
+				<div class="grid grid-cols-2 gap-3">
+					{@render checkbox('imageZoom', 'Zoom')}
+					{@render checkbox('imagePan', 'Pan')}
+				</div>
+			{/if}
+			{@render checkbox('imageFill', 'Crop Images / Fill Frame')}
 
 			<p role="status" class="text-sm font-semibold empty:hidden">{message}</p>
 			<a
@@ -458,9 +458,6 @@
 	}
 	:global([data-theme='day']) #quick-settings {
 		color-scheme: light;
-	}
-	.unused {
-		opacity: 0.45;
 	}
 	/* Sideways moves a slider, up and down scrolls the menu */
 	#quick-settings :global(input[type='range']) {
