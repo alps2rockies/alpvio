@@ -152,9 +152,10 @@ key or the trash button. It shows when you move the mouse, and always on a touch
 without a question, and the next one of the folder follows.
 
 - **Undo:** for 3 seconds, a line at the top lets you put the photo back.
-- **Undelete:** for 30 seconds after a delete, a trash symbol with a number shows at the top left. It opens a
-  list of the last 50 deleted photos, each with an Undelete button. The list fades out after 3 seconds without
-  activity on it.
+- **Undelete:** a trash symbol with a number shows at the top left whenever the menu button shows at the top
+  right, unless there is nothing to put back. It opens a list of the last 50 deleted photos, each with an
+  Undelete button. The list fades out after 3 seconds without activity on it. The **Deleted photos** button
+  on the admin page opens the same list while Destructive mode is on.
 - A photo goes back to its old folder, which is made again if needed. It is never put over another file.
 
 More about deleting:
@@ -241,15 +242,17 @@ The menu needs the access token but not the admin password, so anyone at a signe
 
 ### Open one photo
 
-In the grid and in split, triple and quad view, right-click a photo, or press and hold it on a touch screen.
-It opens in full over the slideshow, which waits. A click, a right click, a tap or Escape closes it.
+In the grid and in split, triple and quad view, click a photo, or press and hold it on a touch screen. It
+opens in full over the slideshow, which waits. Another click, a tap or Escape closes it. After 30 seconds
+without any input, it closes by itself.
 
 The left and right arrow keys, or swiping sideways, go through the photos in the same folder by file name.
-With a mouse, you can also click the arrows that show when you move it.
+You can also use the arrows. They show when you move the mouse, and always on a touch screen.
 
 ### Back, pause and forward
 
-Move the mouse to the left, middle or right of the screen and click the symbol that appears. On a touch
+Move the mouse to the left, middle or right of the screen and click the symbol that appears. A click
+beside it opens the photo there. On a touch
 screen, tap once to show the symbols, then tap one. A small pause symbol stays while the slideshow is
 paused.
 

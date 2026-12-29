@@ -67,6 +67,15 @@
   #sources output { flex: none; opacity: .75; }
   #problem { font-weight: 600; }
   #cache-bar { width: 100%; height: 1rem; }
+  #deleted { width: 34rem; max-width: calc(100vw - 2rem); max-height: 85vh; box-sizing: border-box; border: 1px solid #8886; border-radius: 12px; padding: 1rem; }
+  #deleted::backdrop { background: #000a; }
+  #deleted header { display: flex; justify-content: space-between; align-items: center; position: sticky; top: -1rem; margin: -1rem -1rem 0; padding: 1rem; background: Canvas; }
+  #deleted h2 { font-size: 1.1rem; margin: 0; }
+  #deleted ul { list-style: none; margin: 0; padding: 0; }
+  #deleted li { display: flex; align-items: center; gap: .75rem; margin: .6rem 0; }
+  #deleted li div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  #deleted img { flex: none; width: 4rem; height: 4rem; object-fit: cover; border-radius: 6px; background: #8883; }
+  #deleted small { display: block; opacity: .75; }
   #message { min-height: 1.4em; }
 </style>
 <form id="login">
@@ -101,8 +110,9 @@
         <p class="hint">A screen shows only the Default source while the shield in its quick settings is on.</p>
       </div>
       <label>Destructive mode <input type="checkbox" id="destructive"></label>
-      <p class="hint">In the large view of a photo, the Delete key moves the photo to your folder for deleted photos. Works only in browsers signed in here.</p>
+      <p class="hint">In the large view of a photo, the Delete key or the trash button moves the photo to your folder for deleted photos. Works only in browsers signed in here.</p>
       <p class="hint" id="delete-problem" role="status" hidden></p>
+      <p id="deleted-row"><button type="button" id="show-deleted"></button></p>
       <label class="field"><span>Check for new photos every</span>
         <input type="range" id="rescan-seconds"></label>
       <div class="with-text">
@@ -133,6 +143,16 @@
   </form>
 </div>
 <p id="message" role="status"></p>
+<dialog id="deleted" aria-labelledby="deleted-title">
+  <header>
+    <h2 id="deleted-title">Deleted photos</h2>
+    <button type="button" id="close-deleted">Close</button>
+  </header>
+  <p id="deleted-message" role="status"></p>
+  <ul id="deleted-photos"></ul>
+  <p id="deleted-empty">Nothing to put back.</p>
+  <p class="hint">Shows the last 50. Older ones are still in your folder for deleted photos.</p>
+</dialog>
 <script>
 const SHAPES = { "9:16": 9 / 16, "2:3": 2 / 3, "3:4": 3 / 4, "4:5": 4 / 5, "1:1": 1, "5:4": 5 / 4, "4:3": 4 / 3,
   "3:2": 3 / 2, "16:9": 16 / 9 };
@@ -527,6 +547,7 @@ function render() {
   $("destructive").disabled = !!data.deleteProblem && !data.settings.destructive;
   $("delete-problem").textContent = data.deleteProblem;
   $("delete-problem").hidden = !data.deleteProblem;
+  showDeletedCount();
 }
 
 function nearest(choices, value) {
@@ -725,6 +746,82 @@ $("remove").onclick = () => run("device/remove", { id: target },
 for (const button of document.querySelectorAll("[data-action]")) {
   button.onclick = () => runKeepingEdits(button.dataset.action, {}, "Done.");
 }
+// The deleted photos, to put back
+function showDeletedCount() {
+  $("deleted-row").hidden = !data.settings.destructive;
+  $("show-deleted").textContent = `Deleted photos (${data.deleted})`;
+}
+
+async function askDeleted(path, body) {
+  const response = await fetch("/api/admin/" + path, {
+    method: body ? "POST" : "GET",
+    headers: { Authorization: "Bearer " + session },
+    body: body && JSON.stringify(body),
+  });
+  if (response.status === 401) {
+    $("deleted").close();
+    forget();
+    throw new Error("Please sign in again.");
+  }
+  if (!response.ok) throw new Error(await response.text());
+  return response;
+}
+
+// Each preview loads when it is about to be seen. It needs the session, so it can't be a plain address.
+const previews = new IntersectionObserver((entries) => {
+  for (const { target: image, isIntersecting } of entries) {
+    if (!isIntersecting) continue;
+    previews.unobserve(image);
+    askDeleted("deleted/" + image.dataset.id).then((response) => response.blob()).then((blob) => {
+      image.src = URL.createObjectURL(blob);
+      image.onload = () => URL.revokeObjectURL(image.src);
+    }).catch(() => {});
+  }
+}, { rootMargin: "200px" });
+
+function deletedRow({ id, name, folder }) {
+  const row = document.createElement("li");
+  const image = Object.assign(new Image(), { alt: "" });
+  image.dataset.id = id;
+  previews.observe(image);
+  const text = document.createElement("div");
+  text.append(name, Object.assign(document.createElement("small"), { textContent: folder }));
+  const button = Object.assign(document.createElement("button"), { type: "button", textContent: "Undelete" });
+  button.setAttribute("aria-label", "Undelete " + name);
+  button.onclick = async () => {
+    button.disabled = true;
+    $("deleted-message").textContent = "";
+    try {
+      data.deleted = (await (await askDeleted("undelete", { id, client: "" })).json()).count;
+      row.remove();
+      $("deleted-message").textContent = `${name} is back in ${folder}.`;
+      showDeletedCount();
+      $("deleted-empty").hidden = !!$("deleted-photos").children.length;
+    } catch (error) {
+      $("deleted-message").textContent = error.message;
+      button.disabled = false;
+    }
+  };
+  row.append(image, text, button);
+  return row;
+}
+
+$("show-deleted").onclick = async () => {
+  try {
+    const items = await (await askDeleted("deleted")).json();
+    previews.disconnect();
+    $("deleted-photos").replaceChildren(...items.map(deletedRow));
+    $("deleted-empty").hidden = !!items.length;
+    $("deleted-message").textContent = "";
+    data.deleted = items.length;
+    showDeletedCount();
+    $("deleted").showModal();
+  } catch (error) {
+    $("message").textContent = error.message;
+  }
+};
+$("close-deleted").onclick = () => $("deleted").close();
+
 async function signOut(path, done) {
   try {
     const response = await fetch("/api/admin/" + path, {

@@ -20,6 +20,11 @@
 	let hideTimer: number | undefined;
 	let ignoreClick = false;
 
+	// With a mouse, only the round symbol itself can be clicked, because a click beside it opens the
+	// photo. Fingers are less exact, so for them it is the area around it too.
+	const isTouchDevice = window.matchMedia('(hover: none) and (pointer: coarse)').matches;
+	let used: Place | undefined = $state(); // works again until the mouse moves, also when it is hidden
+
 	const isShown = (place: Place) => shown === 'all' || shown === place;
 
 	function show(place: Place | 'all' | undefined) {
@@ -34,6 +39,7 @@
 	// A mouse shows the symbol for the part of the screen it is in
 	function onpointermove(event: PointerEvent) {
 		if (event.pointerType === 'touch') return;
+		used = undefined;
 		if (inMenu(event) || menuIsOpen()) return show(undefined);
 		const x = event.clientX / window.innerWidth;
 		show(x < 0.3 ? 'left' : x < 0.7 ? 'middle' : 'right');
@@ -52,7 +58,8 @@
 		if (event.pointerType === 'touch' && !inMenu(event)) show('all');
 	}
 
-	function use(action: () => void) {
+	function use(place: Place, action: () => void) {
+		used = place;
 		(document.activeElement as HTMLElement | null)?.blur(); // so that the space bar doesn't press it again
 		if (!ignoreClick) action();
 		ignoreClick = false;
@@ -82,9 +89,9 @@
 		class="group fixed top-1/2 z-90 grid size-24 -translate-y-1/2 place-items-center outline-none {position} {visible ||
 		reminder
 			? 'cursor-pointer'
-			: 'cursor-none'}"
+			: 'cursor-none'} {isTouchDevice ? '' : 'pointer-events-none'}"
 		aria-label={label}
-		onclick={() => use(action)}
+		onclick={() => use(place, action)}
 	>
 		<span
 			class="grid size-14 place-items-center rounded-full bg-frame-secondary/50 text-frame-primary transition group-hover:bg-frame-secondary/80 {loading ===
@@ -94,7 +101,9 @@
 					? ''
 					: reminder
 						? 'scale-75 opacity-50'
-						: 'opacity-0'}"
+						: 'opacity-0'} {!isTouchDevice && (visible || reminder || used === place)
+				? 'pointer-events-auto'
+				: ''}"
 		>
 			<Icon path={reminder ? mdiPause : path} size="2.2rem" ariaHidden />
 		</span>

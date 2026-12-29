@@ -1172,7 +1172,7 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
         def status(self):
             self.json({"settings": {k: settings[k] for k in DEFAULTS}, "photos": len(library.ids),
                        "scanned": library.scanned, "sources": library.listing(),
-                       "problem": library.problem(), "looking": library.looking(), "deleteProblem": trash.problem(), "devices": devices.listing(), "cache": cache.usage()})
+                       "problem": library.problem(), "looking": library.looking(), "deleteProblem": trash.problem(), "deleted": len(trash.listing()), "devices": devices.listing(), "cache": cache.usage()})
 
         def config_for(self, client):
             own = devices.settings(client)
@@ -1235,7 +1235,7 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
             if not settings["destructive"]:
                 raise ValueError("Destructive mode is off. Turn it on at the admin page.")
             name, client = body.get("id"), body.get("client")
-            if not all(isinstance(x, str) and x for x in (name, client)):
+            if not all(isinstance(x, str) for x in (name, client)):  # the admin page has no screen
                 raise ValueError("Expected a photo and a screen")
             item = library.undelete(name, self.default_only(client))
             print(f"Put back: {item['source']}/{item['inside']}/{item['name']}")

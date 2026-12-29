@@ -10,5 +10,8 @@ export interface ViewedPhoto {
 // The photo that is open over the slideshow, which waits meanwhile
 export const viewedPhoto = writable<ViewedPhoto | undefined>(undefined);
 
+// Whether the quick settings button shows. The symbol for deleted photos shows with it.
+export const menuButtonShown = writable(false);
+
 // Ids of photos deleted here, which the slideshow must not show again
 export const removedPhotos = writable<ReadonlySet<string>>(new Set());

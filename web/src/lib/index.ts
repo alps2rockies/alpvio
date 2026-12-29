@@ -171,6 +171,13 @@ const forClient = () => '?clientIdentifier=' + encodeURIComponent(get(clientIden
 export const getDeletedPhotos = async (): Promise<DeletedPhoto[]> =>
 	(await checkedAdminRequest('deleted' + forClient())).json();
 
+/** How many can be put back: 0 if nothing can be deleted here, or undefined if this browser isn't signed in. */
+export const countDeletedPhotos = async () => {
+	const res = await adminRequest('deleted' + forClient());
+	if (!res || res.status === 401) return undefined;
+	return res.ok ? ((await res.json()) as DeletedPhoto[]).length : 0;
+};
+
 export const getDeletedPreview = async (id: string) =>
 	(await checkedAdminRequest(`deleted/${id}` + forClient())).blob();
 

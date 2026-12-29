@@ -23,6 +23,7 @@
 	import { gridSpeeds, gridTiming, photoTime, slideFade } from '$lib/constants/timing';
 	import { shieldPending } from '$lib/stores/shield.store';
 	import { gridPhotoCount } from '$lib/stores/grid.store';
+	import { menuButtonShown } from '$lib/stores/viewer.store';
 	import { backgrounds } from '$lib/hooks/useTheme';
 
 	const SAVE_DELAY_MS = 300;
@@ -51,6 +52,7 @@
 	let panel: HTMLElement | undefined = $state();
 	let open = $state(false);
 	let buttonVisible = $state(false);
+	$effect(() => menuButtonShown.set(buttonVisible || open));
 	let screenName = $state('');
 	let message = $state('');
 	let unsaved: api.ClientSettingsDto = $state({});

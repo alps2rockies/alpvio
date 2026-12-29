@@ -4,7 +4,7 @@
 	import { mdiClose, mdiTrashCanOutline } from '@mdi/js';
 	import Icon from './icon.svelte';
 	import { shieldPending } from '$lib/stores/shield.store';
-	import { removedPhotos } from '$lib/stores/viewer.store';
+	import { menuButtonShown, removedPhotos } from '$lib/stores/viewer.store';
 
 	interface Props {
 		/** Shows a photo that was put back with Undo */
@@ -14,7 +14,7 @@
 
 	const UNDO_MS = 3000;
 	const ERROR_MS = 6000;
-	const SYMBOL_MS = 30000;
+	const COUNT_MS = 5000; // the number is asked for at most this often
 	const FADE_AFTER_MS = 3000; // like the quick menu
 	const FADE_MS = 3000; // the same as in the style below
 
@@ -28,9 +28,8 @@
 
 	// The symbol at the top left, and its list
 	let count = $state(0);
-	let symbolUntil = 0;
-	let symbolVisible = $state(false);
-	let symbolTimer: number | undefined;
+	const symbolVisible = $derived($menuButtonShown && count > 0 && $shieldPending === undefined);
+	let countedAt = -Infinity;
 	let open = $state(false);
 	let items: api.DeletedPhoto[] = $state.raw([]);
 	let problem = $state('');
@@ -43,8 +42,6 @@
 		last = { item, photo };
 		showLine('undo', UNDO_MS);
 		count = total;
-		symbolUntil = performance.now() + SYMBOL_MS;
-		showSymbol();
 		if (open) load();
 	}
 
@@ -66,11 +63,21 @@
 		window.clearTimeout(lineTimer);
 	}
 
-	function showSymbol() {
-		window.clearTimeout(symbolTimer);
-		const left = symbolUntil - performance.now();
-		symbolVisible = count > 0 && left > 0;
-		if (symbolVisible) symbolTimer = window.setTimeout(showSymbol, left);
+	// Another screen or the admin page may have changed it
+	$effect(() => {
+		if ($menuButtonShown && $shieldPending === undefined) updateCount();
+	});
+
+	async function updateCount() {
+		if (performance.now() - countedAt < COUNT_MS) return;
+		countedAt = performance.now();
+		try {
+			const total = await api.countDeletedPhotos();
+			if (total === undefined) countedAt = Infinity; // not signed in, until the page is loaded again
+			if ($shieldPending === undefined) count = total ?? 0;
+		} catch (err) {
+			console.warn('Could not count the deleted photos:', err);
+		}
 	}
 
 	async function putBack(item: string) {
@@ -79,7 +86,6 @@
 		count = total;
 		items = items.filter(({ id }) => id !== item);
 		if (last?.item === item && line === 'undo') hideLine();
-		showSymbol();
 		return photo;
 	}
 
@@ -120,7 +126,6 @@
 		try {
 			items = await api.getDeletedPhotos();
 			count = items.length;
-			showSymbol();
 		} catch (err) {
 			problem = (err as Error).message;
 		}
@@ -137,7 +142,6 @@
 	function close() {
 		open = fading = false;
 		window.clearTimeout(fadeTimer);
-		showSymbol();
 	}
 
 	function onActivity() {
@@ -187,9 +191,10 @@
 	$effect(() => {
 		if ($shieldPending === undefined) return;
 		hideLine();
-		open = fading = symbolVisible = false;
+		open = fading = false;
 		items = [];
-		symbolUntil = 0;
+		count = 0;
+		countedAt = -Infinity;
 	});
 
 	// A press outside of the open list, or on the fading one, does nothing else
@@ -229,7 +234,7 @@
 			window.removeEventListener('pointerdown', onPress, true);
 			window.removeEventListener('click', onClick, true);
 			window.removeEventListener('keydown', onKey, true);
-			for (const timer of [lineTimer, symbolTimer, fadeTimer]) window.clearTimeout(timer);
+			for (const timer of [lineTimer, fadeTimer]) window.clearTimeout(timer);
 		};
 	});
 
@@ -243,7 +248,7 @@
 		<div
 			id="undo-line"
 			role="status"
-			class="fixed top-4 left-1/2 z-1150 flex w-max max-w-[70vw] -translate-x-1/2 items-center gap-4 rounded-lg bg-frame-panel px-4 py-1 text-frame-panel-text shadow-2xl"
+			class="fixed top-4 left-1/2 z-1150 flex w-max max-w-[70vw] -translate-x-1/2 items-center gap-4 rounded-lg px-4 py-1"
 			onpointerenter={onLineHover}
 			onpointerleave={onLineHover}
 		>
@@ -260,7 +265,7 @@
 		<button
 			type="button"
 			id="deleted-photos"
-			class="fixed top-3 left-3 z-1150 grid size-[2.1rem] cursor-pointer place-items-center rounded-lg bg-frame-secondary/60 text-frame-primary before:absolute before:-inset-[0.45rem] hover:bg-frame-secondary/90"
+			class="fixed top-3 left-3 z-1150 grid size-[2.1rem] cursor-pointer place-items-center rounded-lg bg-frame-secondary/50 text-frame-primary before:absolute before:-inset-[0.45rem] hover:bg-frame-secondary/80"
 			aria-label={open ? 'Close the deleted photos' : `Deleted photos: ${count}`}
 			aria-expanded={open}
 			title="Deleted photos"
@@ -322,11 +327,16 @@
 	#deleted-list {
 		touch-action: pan-y;
 	}
+	/* The photo shows through it, by day and by night */
+	#undo-line {
+		background: rgb(0 0 0 / 45%);
+		color: #fff;
+		text-shadow: 0 0 3px rgb(0 0 0 / 80%);
+	}
 	.undo {
 		padding: 0.5rem;
 		font-weight: 600;
 		cursor: pointer;
-		color: var(--panel-accent-color);
 		text-decoration: underline;
 		text-underline-offset: 0.2em;
 	}

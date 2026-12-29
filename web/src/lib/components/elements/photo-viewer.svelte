@@ -18,6 +18,8 @@
 	const SETTLE_MS = 300; // a photo that has just appeared can't be deleted yet
 	const MESSAGE_MS = 6000;
 	const CONTROLS_MS = 2000; // like the symbols of the slideshow
+	const IDLE_MS = 30000; // without any input, the slideshow goes on
+	const DOUBLE_CLICK_MS = 500;
 	const MAX_BORDER = 40; // between photos, in pixels
 
 	const isTouchDevice = window.matchMedia('(hover: none) and (pointer: coarse)').matches;
@@ -87,7 +89,8 @@
 		shown = undefined;
 		failed = false;
 		busy = canDelete = controls = others = false;
-		pressed = '';
+		openedAt = performance.now();
+		onInput();
 		message = '';
 		$viewedPhoto = photo;
 		appeared();
@@ -101,6 +104,7 @@
 
 	function close() {
 		$viewedPhoto = undefined;
+		window.clearTimeout(idleTimer);
 		const urls = [Promise.resolve(shown), ...loaded.values()];
 		loaded.clear();
 		// The photo still fades out
@@ -298,7 +302,6 @@
 
 	function onSwipeStart(event: PointerEvent) {
 		closable = true;
-		pressed = event.pointerType;
 		swipe = event.pointerType === 'touch' && event.isPrimary ? { x: event.clientX, y: event.clientY } : undefined;
 	}
 
@@ -312,22 +315,31 @@
 		if (Math.abs(x) > SWIPE_MIN && Math.abs(x) > 2 * Math.abs(y)) go(x < 0 ? 'next' : 'previous');
 	}
 
-	function onClick() {
+	function onClick(event: MouseEvent) {
+		// The second click of a double click that opened it doesn't count
+		if (event.detail > 1 && performance.now() - openedAt < DOUBLE_CLICK_MS) return;
 		if (closable) close();
+	}
+
+	// Without any input, the slideshow goes on after a while
+	let openedAt = 0;
+	let idleTimer: number | undefined;
+
+	function onInput() {
+		window.clearTimeout(idleTimer);
+		if ($viewedPhoto) idleTimer = window.setTimeout(() => (busy ? onInput() : close()), IDLE_MS);
 	}
 
 	// The arrows and the trash button show while the mouse moves, or is on one of them
 	let others = $state(false); // there are more photos in this folder
 	let controls = $state(false);
 	let controlsTimer: number | undefined;
-	let pressed = ''; // what the last press in here was made with
 	let mouseAt = '';
 
 	function onPointerMove(event: PointerEvent) {
 		if (event.pointerType === 'touch') return;
-		// Chrome also reports movement when only the photo under the pointer changes
 		const at = `${event.screenX},${event.screenY}`;
-		if (at === mouseAt) return;
+		if (at === mouseAt) return; // see onMove
 		mouseAt = at;
 		controls = true;
 		window.clearTimeout(controlsTimer);
@@ -384,13 +396,10 @@
 
 	const inMenu = (event: Event) => !!(event.target as Element | null)?.closest?.('[data-quick-settings]');
 
+	// Only for a long press. A right click opens the menu of the browser, as on any page.
 	function onContextMenu(event: MouseEvent) {
-		if ($viewedPhoto) {
-			event.preventDefault();
-			// Not after the press that opened it, nor a long one on a touch screen
-			if (closable && pressed === 'mouse' && !inMenu(event)) close();
-			return;
-		}
+		if (press.type !== 'touch') return;
+		if ($viewedPhoto) return event.preventDefault();
 		if (inMenu(event)) return;
 		const photo = photoAt(event.clientX, event.clientY);
 		if (!photo) return;
@@ -400,27 +409,43 @@
 	}
 
 	// Safari on iPhones and iPads sends no contextmenu event for a long press
-	let press: { x: number; y: number; timer: number } | undefined;
+	let pressTimer: number | undefined;
+	let press = { type: '', x: 0, y: 0, opens: false }; // the last one, which may open the photo under it
 
-	function stopPress() {
-		window.clearTimeout(press?.timer);
-		press = undefined;
-	}
+	const stopPress = () => window.clearTimeout(pressTimer);
 
 	function onDown(event: PointerEvent) {
 		stopPress();
-		if (event.pointerType !== 'touch' || !event.isPrimary || $viewedPhoto || inMenu(event)) return;
-		const { clientX: x, clientY: y } = event;
-		const timer = window.setTimeout(() => {
-			press = undefined;
+		const { pointerType: type, clientX: x, clientY: y } = event;
+		// A press that closes the large view or the quick menu does nothing else
+		const opens = event.isPrimary && !$viewedPhoto && !inMenu(event) && !document.getElementById('quick-settings');
+		press = { type, x, y, opens };
+		if (type !== 'touch' || !event.isPrimary || $viewedPhoto || inMenu(event)) return;
+		pressTimer = window.setTimeout(() => {
 			const photo = photoAt(x, y);
 			if (photo) open(photo);
 		}, LONG_PRESS_MS);
-		press = { x, y, timer };
 	}
 
+	const movedFarFrom = (event: MouseEvent) =>
+		Math.hypot(event.clientX - press.x, event.clientY - press.y) > LONG_PRESS_MOVE;
+
+	let inputAt = '';
 	function onMove(event: PointerEvent) {
-		if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) > LONG_PRESS_MOVE) stopPress();
+		if (movedFarFrom(event)) stopPress();
+		// Chrome also reports movement when only the photo under the pointer changes
+		const at = `${event.screenX},${event.screenY}`;
+		if (at !== inputAt) onInput();
+		inputAt = at;
+	}
+
+	// With a mouse, one click opens the photo. Those on a symbol or in a menu are not for this.
+	function onPhotoClick(event: MouseEvent) {
+		if (!press.opens || press.type === 'touch' || $viewedPhoto || movedFarFrom(event)) return;
+		press.opens = false;
+		if ((event.target as Element).closest('button, a, input, [data-quick-settings]')) return;
+		const photo = photoAt(event.clientX, event.clientY);
+		if (photo) open(photo);
 	}
 
 	function onKey(event: KeyboardEvent) {
@@ -445,8 +470,14 @@
 			['pointercancel', stopPress],
 			['keydown', onKey]
 		] as [string, (event: Event) => void][];
+		const inputs = ['pointerdown', 'pointerup', 'keydown', 'wheel', 'scroll'];
 		for (const [name, listener] of listeners) window.addEventListener(name, listener, true);
+		for (const name of inputs) window.addEventListener(name, onInput, { capture: true, passive: true });
+		// Last, so that clicks that others have used don't arrive
+		window.addEventListener('click', onPhotoClick);
 		return () => {
+			for (const name of inputs) window.removeEventListener(name, onInput, true);
+			window.removeEventListener('click', onPhotoClick);
 			for (const [name, listener] of listeners) window.removeEventListener(name, listener, true);
 			stopPress();
 			window.clearTimeout(messageTimer);
@@ -472,7 +503,11 @@
 		onmousedown={keepFocus}
 		onclick={(event) => use(event, () => go(way))}
 	>
-		<span class="grid size-14 place-items-center rounded-full bg-frame-secondary/50 text-frame-primary transition group-hover:bg-frame-secondary/80">
+		<span
+			class="grid size-14 place-items-center rounded-full bg-frame-secondary/50 text-frame-primary transition group-hover:bg-frame-secondary/80 {isTouchDevice
+				? 'opacity-60 group-active:opacity-100'
+				: ''}"
+		>
 			<Icon {path} size="2.2rem" ariaHidden />
 		</span>
 	</button>
@@ -500,7 +535,7 @@
 			draggable="false"
 			in:grow={$viewedPhoto.from}
 		/>
-		{#if controls && others}
+		{#if others && (controls || isTouchDevice)}
 			{@render arrow('previous', 'Previous photo in this folder', mdiChevronLeft, 'left-0')}
 			{@render arrow('next', 'Next photo in this folder', mdiChevronRight, 'right-0')}
 		{/if}
