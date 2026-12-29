@@ -306,7 +306,7 @@
 						class="w-full"
 						type="range"
 						min="1"
-						max="20"
+						max="22"
 						value={values.gridSize}
 						oninput={(event) => change({ gridSize: event.currentTarget.valueAsNumber })}
 					/>

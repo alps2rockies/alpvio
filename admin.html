@@ -140,7 +140,7 @@ function photoCount(gridSize = read(inputs.gridSize)) {
   // The same numbers as in web/src/lib/constants/grid.ts
   const frames = ({ gridSize, gridShape, gridWideCells }) => {
     const ratio = SHAPES[gridShape];
-    const side = Math.max(Math.max(width, height) / gridSize, Math.sqrt((width * height) / 240));
+    const side = Math.max(Math.max(width, height) / gridSize, Math.sqrt((width * height) / 288));
     const columns = Math.max(1, Math.round(width / (side * Math.sqrt(ratio))));
     const rows = Math.max(1, Math.round(height / (side / Math.sqrt(ratio))));
     return [columns * rows, gridWideCells && ((ratio < 1 && columns > 1) || (ratio > 1 && rows > 1))];
@@ -195,7 +195,7 @@ const GROUPS = {
     ["background", "Background", "swatches", BACKGROUNDS],
     ["accent", "Accent color", "swatches", ACCENTS],
     ["borderSize", "Border size (between photos)", "range", { max: 40 }],
-    ["gridSize", "Grid size", "range", { min: 1, max: 20, show: photoCountText }],
+    ["gridSize", "Grid size", "range", { min: 1, max: 22, show: photoCountText }],
     ["gridShape", "Grid: frame shape", "range", { choices: Object.keys(SHAPES),
       show: (shape) => (SHAPES[shape] === 1 ? "Square" : `${SHAPES[shape] < 1 ? "Tall" : "Wide"} ${shape}`) }],
     ["gridWideCells", "Grid: photos can take two frames", "checkbox"],

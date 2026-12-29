@@ -68,9 +68,9 @@ Screens are stored in `devices.json`, beside `config.json`.
 - `layout`: `splitview` shows two photos side by side, whatever their shape. `tripleview` shows three
   portrait photos and `quadview` four, of which a landscape photo takes the place of two;
   `grid` shows many photos at once, changing a few at a time; `single` shows one at a time
-- `gridSize`: 1 to 20, the number of square frames along the longer side of the screen. A larger number
+- `gridSize`: 1 to 22, the number of square frames along the longer side of the screen. A larger number
   gives more and smaller photos. The numbers across and down follow the window, also when a device is
-  rotated, up to about 240 frames. Photos repeat if there are too few to fill the grid. Captions, zoom and
+  rotated, up to about 288 frames. Photos repeat if there are too few to fill the grid. Captions, zoom and
   pan are off in the grid; `imageFill` crops photos to fill each frame
 - `gridShape`: the shape of the frames, from tall to wide: `9:16`, `2:3`, `3:4`, `4:5`, `1:1`, `5:4`, `4:3`,
   `3:2` or `16:9`. It doesn't affect which photos are shown

@@ -209,7 +209,7 @@ def render(path, max_size, cache):
 BOOLEANS = ("fullscreenOnTap", "keepAwake", "gridWideCells", "imageZoom", "imagePan", "imageFill", "showProgressBar", "showPhotoDate", "showAlbumName")
 NUMBERS = {"gridSpeed": (1, 400), "photoTime": (1, 3600), "fadeTime": (0, 5), "photosAtOnce": (1, 40),
            "interval": (1, 3600), "transitionDuration": (0, 5), "gridInterval": (0.1, 5), "gridChangeCount": (1, 30),
-           "gridColumns": (1, 20), "gridRows": (1, 20), "gridSize": (1, 20),
+           "gridColumns": (1, 20), "gridRows": (1, 20), "gridSize": (1, 22),
            "borderSize": (0, 40), "accentColor": (0, 35), "cacheLimit": (0, 1000),
            "maxImageSize": (256, 7680), "rescanSeconds": (10, 86400)}
 INTEGERS = ("gridSpeed", "photosAtOnce", "gridColumns", "gridRows", "gridSize", "gridChangeCount", "borderSize", "accentColor", "maxImageSize",
@@ -283,7 +283,7 @@ OLD_TIMING = {"interval": 20, "transitionDuration": 1, "gridChangeCount": 1, "gr
 def grid_photos(settings):
     """About how many photos a grid shows. The same numbers as in web/src/lib/constants/grid.ts, for a 16:9 screen."""
     ratio = FRAME_SHAPES[settings["gridShape"]]
-    side = max(1920 / settings["gridSize"], math.sqrt(1920 * 1080 / 240))
+    side = max(1920 / settings["gridSize"], math.sqrt(1920 * 1080 / 288))
     columns = max(1, round(1920 / (side * math.sqrt(ratio))))
     rows = max(1, round(1080 / (side / math.sqrt(ratio))))
     doubles = settings["gridWideCells"] and ((ratio < 1 and columns > 1) or (ratio > 1 and rows > 1))

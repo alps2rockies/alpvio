@@ -12,7 +12,7 @@ export const FRAME_SHAPES = [
 	{ value: '3:2', ratio: 3 / 2, text: 'Wide 3:2' },
 	{ value: '16:9', ratio: 16 / 9, text: 'Wide 16:9' }
 ];
-const MAX_CELLS = 240;
+const MAX_CELLS = 288;
 
 export const frameShape = (settings: ClientSettingsDto) =>
 	FRAME_SHAPES.find((x) => x.value === settings.gridShape) ?? FRAME_SHAPES[6];
