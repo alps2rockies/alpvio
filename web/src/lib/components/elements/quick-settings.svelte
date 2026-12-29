@@ -219,7 +219,7 @@
 			tabindex="-1"
 			onpointerdowncapture={onTouch}
 			onpointercancel={onScrollInstead}
-			class="fixed top-16 right-[calc(0.75rem/0.9)] z-200 flex w-88 max-w-[calc(100vw-1.5rem)] flex-col gap-3 overflow-y-auto overscroll-contain rounded-xl bg-frame-panel/95 p-4 text-base text-frame-panel-text shadow-2xl"
+			class="fixed top-[calc(3.6rem/var(--scale))] right-[calc(0.75rem/var(--scale))] z-200 flex w-88 max-w-[calc(100vw-1.5rem)] flex-col gap-3 overflow-y-auto overscroll-contain rounded-xl bg-frame-panel/95 p-4 text-base text-frame-panel-text shadow-2xl"
 		>
 			<div>
 				<div class="flex items-start gap-2">
@@ -467,10 +467,17 @@
 	}
 	#quick-settings {
 		/* Everything in it at 90%, but still as high as the window allows */
-		zoom: 0.9;
-		max-height: calc((100vh - 4.6rem) / 0.9);
+		--scale: 0.9;
+		zoom: var(--scale);
+		max-height: calc((100vh - 4.6rem) / var(--scale));
 		accent-color: var(--panel-accent-color);
 		color-scheme: dark;
+	}
+	/* Phones, upright or sideways */
+	@media (pointer: coarse) and (max-width: 599px), (pointer: coarse) and (max-height: 599px) {
+		#quick-settings {
+			--scale: 0.81;
+		}
 	}
 	:global([data-theme='day']) #quick-settings {
 		color-scheme: light;
