@@ -396,7 +396,7 @@
 
 	const inMenu = (event: Event) => !!(event.target as Element | null)?.closest?.('[data-quick-settings]');
 
-	// Only for a long press. A right click opens the menu of the browser, as on any page.
+	// Only for a long press. In here, a right click opens the menu of the browser, as on any page.
 	function onContextMenu(event: MouseEvent) {
 		if (press.type !== 'touch') return;
 		if ($viewedPhoto) return event.preventDefault();

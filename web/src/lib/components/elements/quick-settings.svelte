@@ -23,7 +23,7 @@
 	import { gridSpeeds, gridTiming, photoTime, slideFade } from '$lib/constants/timing';
 	import { shieldPending } from '$lib/stores/shield.store';
 	import { gridPhotoCount } from '$lib/stores/grid.store';
-	import { menuButtonShown } from '$lib/stores/viewer.store';
+	import { menuButtonShown, viewedPhoto } from '$lib/stores/viewer.store';
 	import { backgrounds } from '$lib/hooks/useTheme';
 
 	const SAVE_DELAY_MS = 300;
@@ -276,7 +276,7 @@
 		});
 	}
 
-	// The space bar and a double tap only turn it on, so that no accident can bring the other photos back
+	// The space bar, a right click and a double tap only turn it on, so that no accident can bring the other photos back
 	let shieldFlash = $state(false);
 	let flashTimer: number | undefined;
 
@@ -297,6 +297,17 @@
 		if (!event.repeat) shieldOn();
 	}
 
+	// A long press on a touch screen sends a contextmenu event too, but opens a photo
+	let rightPress = false;
+
+	function onContextMenu(event: MouseEvent) {
+		const forShield = rightPress && !$viewedPhoto && shieldReady();
+		rightPress = false;
+		if (!forShield || (event.target as Element).closest('[data-quick-settings], input')) return;
+		event.preventDefault();
+		shieldOn();
+	}
+
 	interface Tap {
 		x: number;
 		y: number;
@@ -313,6 +324,8 @@
 	function onTapStart(event: PointerEvent) {
 		ignoreClick = false;
 		press = undefined;
+		// On a Mac, Control and a click is a right click too
+		rightPress = event.pointerType !== 'touch' && (event.button === 2 || event.ctrlKey);
 		if (event.pointerType !== 'touch') return;
 		const second = !!lastTap && near(lastTap, tapAt(event));
 		// Taps on a symbol that was already showing are for that symbol, however quick they are
@@ -374,6 +387,7 @@
 		window.addEventListener('pointercancel', onTapCancel, true);
 		window.addEventListener('click', onClick, true);
 		window.addEventListener('keydown', onSpace);
+		window.addEventListener('contextmenu', onContextMenu);
 		const onFullscreen = () => (isFullscreen = !!document.fullscreenElement);
 		window.addEventListener('keydown', onKeyDown);
 		document.addEventListener('fullscreenchange', onFullscreen);
@@ -391,6 +405,7 @@
 			window.removeEventListener('pointercancel', onTapCancel, true);
 			window.removeEventListener('click', onClick, true);
 			window.removeEventListener('keydown', onSpace);
+			window.removeEventListener('contextmenu', onContextMenu);
 			window.removeEventListener('keydown', onKeyDown);
 			document.removeEventListener('fullscreenchange', onFullscreen);
 			window.clearTimeout(hideTimer);
