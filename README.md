@@ -59,7 +59,14 @@ yourself, add `client` to the start page: `/?authsecret=YOUR_TOKEN&client=kitche
 Screens are stored in `devices.json`, beside `config.json`.
 
 ## Settings (config.json; restart after editing by hand)
-- `interval`, `transitionDuration`: seconds
+- `photoTime`: how long each photo stays on screen, 1 to 3600 seconds, in every layout. The rest of the timing
+  follows from it. The grid changes one or more photos at least 2 seconds apart, or all of them together if the
+  time is shorter than that. It shows at most 10 new photos a second, so that the server and the network keep
+  up: with 240 photos on screen, each stays for at least 24 seconds
+- `fadeTime`: `null` (automatic, up to 2 seconds) or 0 to 5 seconds. It never takes more than 80% of the time
+  between changes, so a fade ends before the next one starts
+- `photosAtOnce`: `null` (automatic) or 1 to 30 grid photos that change together. The time between changes
+  follows from it and the photo time
 - `layout`: `splitview` shows two photos side by side, whatever their shape. `tripleview` shows three
   portrait photos and `quadview` four, of which a landscape photo takes the place of two;
   `grid` shows many photos at once, changing a few at a time; `single` shows one at a time
@@ -85,9 +92,8 @@ Screens are stored in `devices.json`, beside `config.json`.
   full screen (not on iPhones, which don't offer it to web pages), and the screen doesn't go to sleep.
   Browsers offer the second one over HTTPS only, so it needs a reverse proxy with a certificate that the
   device trusts. Without that, set the device itself to stay on
-- `gridChangeCount`: how many grid photos change together, 1 to 30. More than the grid holds changes all of it
-- `gridInterval`: seconds between grid changes, 0.1 to 5.0 (`interval` is not used by the grid)
-- `transitionDuration` is limited to 0 to 5.0
+- `interval`, `transitionDuration`, `gridChangeCount` and `gridInterval` from older versions are converted once
+  to the closest match, and no longer used after that
 - `imageZoom`, `imagePan`, `imageFill`, `showProgressBar`: true or false
 - `showPhotoDate`, `photoDateFormat`: date from EXIF, else file modified time
 - `showAlbumName`: shows the parent folder name

@@ -7,6 +7,7 @@
 	import LoadingElement from './LoadingElement.svelte';
 	import { fade } from 'svelte/transition';
 	import { configStore } from '$lib/stores/config.store';
+	import { slideFade } from '$lib/constants/timing';
 	import { isWideAsset } from '$lib/constants/asset-type';
 	import { Confetti } from 'svelte-confetti';
 	import { slideshowStore } from '$lib/stores/slideshow.store';
@@ -58,7 +59,7 @@
 	}: Props = $props();
 	let instantTransition = slideshowStore.instantTransition;
 	let transitionDuration = $derived(
-		$instantTransition ? 0 : ($configStore.transitionDuration ?? 1) * 1000
+		$instantTransition ? 0 : slideFade($configStore) * 1000
 	);
 	let transitionDelay = $derived($instantTransition ? 0 : transitionDuration / 2 + 25);
 

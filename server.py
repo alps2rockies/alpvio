@@ -15,8 +15,8 @@ HERE = Path(__file__).resolve().parent
 WEB = HERE / "web" / "build"
 
 DEFAULTS = {
-    "interval": 20, "transitionDuration": 1, "layout": "splitview",
-    "gridSize": 5, "gridShape": "4:3", "gridChangeCount": 1, "gridInterval": 2.0,
+    "photoTime": 20, "fadeTime": None, "photosAtOnce": None, "layout": "splitview",
+    "gridSize": 5, "gridShape": "4:3",
     "imageZoom": True, "imagePan": False, "imageFill": False,
     "showProgressBar": True, "showPhotoDate": True, "photoDateFormat": "MM/dd/yyyy",
     "showAlbumName": False, "style": "none", "language": "en",
@@ -207,13 +207,15 @@ def render(path, max_size, cache):
 
 
 BOOLEANS = ("fullscreenOnTap", "keepAwake", "gridWideCells", "imageZoom", "imagePan", "imageFill", "showProgressBar", "showPhotoDate", "showAlbumName")
-NUMBERS = {"interval": (1, 3600), "transitionDuration": (0, 5), "gridInterval": (0.1, 5), "gridChangeCount": (1, 30),
+NUMBERS = {"photoTime": (1, 3600), "fadeTime": (0, 5), "photosAtOnce": (1, 30),
+           "interval": (1, 3600), "transitionDuration": (0, 5), "gridInterval": (0.1, 5), "gridChangeCount": (1, 30),
            "gridColumns": (1, 20), "gridRows": (1, 20), "gridSize": (1, 20),
            "borderSize": (0, 40), "accentColor": (0, 35), "cacheLimit": (0, 1000),
            "maxImageSize": (256, 7680), "rescanSeconds": (10, 86400)}
-INTEGERS = ("gridColumns", "gridRows", "gridSize", "gridChangeCount", "borderSize", "accentColor", "maxImageSize",
+INTEGERS = ("photosAtOnce", "gridColumns", "gridRows", "gridSize", "gridChangeCount", "borderSize", "accentColor", "maxImageSize",
             "rescanSeconds")
-TENTHS = ("transitionDuration", "gridInterval", "cacheLimit")
+TENTHS = ("photoTime", "fadeTime", "transitionDuration", "gridInterval", "cacheLimit")
+AUTOMATIC = ("fadeTime", "photosAtOnce")  # None means that they follow the photo time
 SERVER_ONLY = ("cacheLimit", "maxImageSize", "rescanSeconds")  # about the server, so not part of what a screen gets or stores
 FRAME_SHAPES = {"9:16": 9 / 16, "2:3": 2 / 3, "3:4": 3 / 4, "4:5": 4 / 5, "1:1": 1,
                 "5:4": 5 / 4, "4:3": 4 / 3, "3:2": 3 / 2, "16:9": 16 / 9}
@@ -237,6 +239,8 @@ def validate(changes):
     for key, value in changes.items():
         if key in BOOLEANS:
             valid = isinstance(value, bool)
+        elif key in AUTOMATIC and value is None:
+            valid = True
         elif key in NUMBERS:
             low, high = NUMBERS[key]
             valid = type(value) in ((int,) if key in INTEGERS else (int, float)) and low <= value <= high
@@ -271,9 +275,31 @@ def convert_grid(own, shared):
         own["gridShape"] = min(FRAME_SHAPES, key=lambda k: abs(math.log(FRAME_SHAPES[k] / ratio)))
 
 
+OLD_TIMING = {"interval": 20, "transitionDuration": 1, "gridChangeCount": 1, "gridInterval": 2}  # also only kept
+
+
+def convert_timing(old):
+    """The photo time and manual values that come closest to the four older timing settings."""
+    old = {**DEFAULTS, **OLD_TIMING, **old}
+    seconds = old["interval"]
+    if old["layout"] == "grid":
+        # The same numbers as in web/src/lib/constants/grid.ts, for a 16:9 screen
+        ratio = FRAME_SHAPES[old["gridShape"]]
+        side = max(1920 / old["gridSize"], math.sqrt(1920 * 1080 / 240))
+        columns = max(1, round(1920 / (side * math.sqrt(ratio))))
+        rows = max(1, round(1080 / (side / math.sqrt(ratio))))
+        doubles = old["gridWideCells"] and ((ratio < 1 and columns > 1) or (ratio > 1 and rows > 1))
+        photos = columns * rows / (1.5 if doubles else 1)
+        seconds = round(photos * old["gridInterval"] / min(photos, old["gridChangeCount"]))
+    # The older defaults become automatic
+    return {"photoTime": min(3600, max(1, seconds)),
+            "fadeTime": None if old["transitionDuration"] == 1 else old["transitionDuration"],
+            "photosAtOnce": None if old["gridChangeCount"] == 1 else old["gridChangeCount"]}
+
+
 # What a screen's own menu may change. It needs only the access token, not the admin password.
-QUICK_SETTINGS = ("interval", "transitionDuration", "layout", "gridSize", "gridShape",
-                  "gridChangeCount", "imageZoom", "imagePan", "imageFill", "theme", "background",
+QUICK_SETTINGS = ("photoTime", "layout", "gridSize", "gridShape",
+                  "imageZoom", "imagePan", "imageFill", "theme", "background",
                   "borderSize", "gridWideCells")
 
 
@@ -322,7 +348,7 @@ class Devices:
             known = dict(item["settings"])
             newer = {k: known.pop(k) for k in (
                 "theme", "background", "borderSize", "gridWideCells", "gridSize", "gridShape",
-                "accentColor", "fullscreenOnTap", "keepAwake") if k in known}
+                "accentColor", "fullscreenOnTap", "keepAwake", "photoTime", "fadeTime", "photosAtOnce") if k in known}
             if known.get("layout") == "quadview":
                 newer["layout"], known["layout"] = "quadview", "tripleview"
             for number, low, high in (("gridColumns", 1, 16), ("gridRows", 1, 16), ("gridChangeCount", 1, 10),
@@ -498,7 +524,7 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
 
         def config_for(self, client):
             own = devices.settings(client)
-            return {k: v for k, v in {**settings, **own}.items() if k not in SERVER_ONLY + OLD_GRID}
+            return {k: v for k, v in {**settings, **own}.items() if k not in (*SERVER_ONLY, *OLD_GRID, *OLD_TIMING)}
 
         def read_json(self):
             length = int(self.headers.get("Content-Length", 0))
@@ -662,17 +688,26 @@ def main():
     # These were Docker settings before. They are saved once, and the admin page decides from then on.
     moved = {"maxImageSize": args.max_size, "rescanSeconds": args.rescan}
     moved = {k: v for k, v in moved.items() if v is not None and k not in user}
-    if moved:
-        for key, value in moved.items():
-            low, high = NUMBERS[key]
-            user[key] = min(high, max(low, value))
-        temp = args.config.with_suffix(".tmp")
-        temp.write_text(json.dumps(user, indent=2))
-        temp.replace(args.config)
+    for key, value in moved.items():
+        low, high = NUMBERS[key]
+        user[key] = min(high, max(low, value))
     devices = Devices(args.config.with_name("devices.json"))
     for item in devices.items.values():
         convert_grid(item["settings"], user)
     convert_grid(user, {})
+    # Only once: afterwards the photo time counts, and the older settings may be out of date
+    if user and "photoTime" not in user:
+        shared = convert_timing(user)
+        for item in devices.items.values():
+            own = convert_timing({**user, **item["settings"]})
+            item["settings"].update({k: v for k, v in own.items() if v != shared[k]})
+        devices.save()
+        user.update(shared)
+        moved["photoTime"] = user["photoTime"]
+    if moved:
+        temp = args.config.with_suffix(".tmp")
+        temp.write_text(json.dumps(user, indent=2))
+        temp.replace(args.config)
     settings = {**DEFAULTS, **user, **FIXED}
     cache = Cache(args.cache, settings["cacheLimit"])
     library = Library(args.photos.resolve(), settings["rescanSeconds"])

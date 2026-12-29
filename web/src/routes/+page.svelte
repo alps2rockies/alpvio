@@ -22,16 +22,15 @@
 		'accentColor',
 		'fullscreenOnTap',
 		'keepAwake',
-		'transitionDuration',
+		'fadeTime',
 		'imageZoom',
 		'imagePan',
 		'imageFill',
-		'gridChangeCount',
-		'gridInterval',
+		'photosAtOnce',
 		'gridSize',
 		'gridShape',
 		'gridWideCells',
-		...(isGrid ? ['interval'] : [])
+		...(isGrid ? ['photoTime'] : [])
 	]);
 	const restartOn = $derived(
 		JSON.stringify(Object.entries($configStore).filter(([key]) => !liveSettings.includes(key)))

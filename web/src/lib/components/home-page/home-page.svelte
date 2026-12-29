@@ -13,6 +13,7 @@
 	import LoadingElement from '../elements/LoadingElement.svelte';
 	import { page } from '$app/state';
 	import { ProgressBarLocation, ProgressBarStatus } from '../elements/progress-bar.types';
+	import { photoTime } from '$lib/constants/timing';
 	import { isImageAsset, isVideoAsset, isWideAsset } from '$lib/constants/asset-type';
 
 	interface AssetsState {
@@ -41,7 +42,7 @@
 	let progressBarStatus: ProgressBarStatus = $state(ProgressBarStatus.Playing);
 	let progressBar: ProgressBar = $state() as ProgressBar;
 	let assetComponent: AssetComponentInstance = $state() as AssetComponentInstance;
-	let currentDuration: number = $state($configStore.interval ?? 20);
+	let currentDuration: number = $state(photoTime($configStore));
 
 	let consecutiveErrorSkips = 0;
 	let errorSkipScheduled = false;
@@ -320,17 +321,17 @@
 		const durations = assets
 			.map((asset) => getAssetDurationSeconds(asset))
 			.filter((value) => value > 0);
-		const fallback = $configStore.interval ?? 20;
+		const fallback = photoTime($configStore);
 		currentDuration = durations.length ? Math.max(...durations) : fallback;
 	}
 
 	function getAssetDurationSeconds(asset: api.AssetResponseDto) {
 		if (isVideoAsset(asset)) {
 			const parsed = parseAssetDuration(asset.duration);
-			const fallback = $configStore.interval ?? 20;
+			const fallback = photoTime($configStore);
 			return parsed > 0 ? parsed : fallback;
 		}
-		return $configStore.interval ?? 20;
+		return photoTime($configStore);
 	}
 
 	function parseAssetDuration(duration?: number | null) {

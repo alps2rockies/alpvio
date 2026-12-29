@@ -5,6 +5,7 @@
 	import { configStore } from '$lib/stores/config.store';
 	import { isTallAsset, isWideAsset } from '$lib/constants/asset-type';
 	import { gridLayout } from '$lib/constants/grid';
+	import { gridTiming } from '$lib/constants/timing';
 	import { gridPhotoCount } from '$lib/stores/grid.store';
 	import { authSecretStore, clientIdentifierStore } from '$lib/stores/persist.store';
 	import { applyBaseFontSize } from '$lib/hooks/useTheme';
@@ -43,13 +44,13 @@
 	const rows = $derived(layout.rows);
 	const cellCount = $derived(columns * rows);
 	const step = $derived(layout.doubles === 'tall' ? columns : 1); // from a photo's first cell to its second
-	const changeCount = $derived(Math.min($configStore.gridChangeCount ?? 1, cellCount));
-	const intervalMs = $derived(($configStore.gridInterval ?? 2) * 1000);
-	const fadeMs = $derived(($configStore.transitionDuration ?? 1) * 1000);
 
 	const MAX_WAITING = 8;
 
 	let tiles: Tile[] = $state.raw([]);
+	const timing = $derived(gridTiming($configStore, tiles.length));
+	const changeCount = $derived(timing.count);
+	const fadeMs = $derived(timing.fade * 1000);
 	let status: ProgressBarStatus = $state(ProgressBarStatus.Playing);
 	let cursorVisible = $state(false);
 	let authError = $state(false);
@@ -65,6 +66,7 @@
 	let stopped = false;
 	let order: number[] = []; // cells not yet changed in this round
 	let busyUntil: number[] = [];
+	let changedAt: number[] = [];
 	let history: { cell: number; span: 1 | 2; asset: api.AssetResponseDto }[][] = [];
 	let nextId = 1;
 	let sinceNarrow = 0; // photos downloaded since the last one that needs a single cell
@@ -208,7 +210,11 @@
 			...tiles.filter((tile) => !removed.includes(tile)),
 			...added.map((tile) => ({ ...tile, id: nextId++ }))
 		];
-		for (const cell of covered) busyUntil[cell] = performance.now() + Math.max(fadeMs, 50);
+		const now = performance.now();
+		for (const cell of covered) {
+			changedAt[cell] = now;
+			busyUntil[cell] = now + Math.max(fadeMs, 50);
+		}
 		// Free the old images once they have faded out
 		for (const { photo } of removed) {
 			window.setTimeout(() => URL.revokeObjectURL(photo.url), fadeMs + 500);
@@ -257,6 +263,18 @@
 		}
 	}
 
+	// The cells for a new round, longest unchanged first. A little chance keeps it from becoming a
+	// pattern, while every photo still stays for about the same time.
+	function newRound() {
+		const chance = timing.time * 1000 * 0.3;
+		return Array.from({ length: cellCount }, (_, cell) => ({
+			cell,
+			turn: (changedAt[cell] ?? 0) + Math.random() * chance
+		}))
+			.sort((a, b) => a.turn - b.turn)
+			.map(({ cell }) => cell);
+	}
+
 	// Changes photos in random places, each cell once per round; cells still fading are left alone
 	function change() {
 		const changed: (typeof history)[number] = [];
@@ -264,7 +282,7 @@
 		let count = 0;
 		for (let pass = 0; pass < 2 && count < changeCount; pass++) {
 			if (pass || !order.length) {
-				order = Array.from({ length: cellCount }, (_, i) => i).sort(() => Math.random() - 0.5);
+				order = newRound();
 			}
 			for (const cell of [...order]) {
 				if (count >= changeCount || !ready.length) break;
@@ -287,13 +305,18 @@
 		fill();
 	}
 
-	function schedule() {
+	function stopTimer() {
 		window.clearTimeout(timer);
+		timer = undefined;
+	}
+
+	function schedule() {
+		stopTimer();
 		if (stopped || status === ProgressBarStatus.Paused) return;
 		timer = window.setTimeout(() => {
 			change();
 			schedule();
-		}, intervalMs);
+		}, timing.gap * 1000);
 	}
 
 	function togglePause() {
@@ -310,7 +333,7 @@
 
 	async function back() {
 		if (goingBack) return;
-		window.clearTimeout(timer);
+		stopTimer();
 		const previous = history.pop();
 		if (previous) {
 			goingBack = true;
@@ -389,7 +412,7 @@
 	function layOut() {
 		const wanted = wantedLayout();
 		if (stopped || JSON.stringify(wanted) === JSON.stringify(layout)) return;
-		window.clearTimeout(timer);
+		stopTimer();
 		const shown = [...tiles].sort((a, b) => a.cell - b.cell).map((tile) => tile.photo);
 		layout = wanted;
 		version++;
@@ -397,6 +420,7 @@
 		order = [];
 		history = [];
 		busyUntil = [];
+		changedAt = [];
 		repeats = false;
 		ready = [...shown, ...ready];
 		fillEmptyCells(MAX_WAITING);
@@ -431,6 +455,14 @@
 	$effect(() => {
 		void [$configStore.gridSize, $configStore.gridShape, $configStore.gridWideCells];
 		untrack(layOut);
+	});
+
+	// A shorter time applies now, not only after a long wait that already started
+	$effect(() => {
+		void [$configStore.photoTime, $configStore.photosAtOnce];
+		untrack(() => {
+			if (timer !== undefined) schedule();
+		});
 	});
 
 	function onresize() {

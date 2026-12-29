@@ -164,8 +164,9 @@ export type IAppointment = {
     location?: string | null;
 };
 export type ClientSettingsDto = {
-    interval?: number;
-    transitionDuration?: number;
+    photoTime?: number;
+    fadeTime?: number | null;
+    photosAtOnce?: number | null;
     downloadImages?: boolean;
     renewImagesDuration?: number;
     showClock?: boolean;
@@ -192,8 +193,6 @@ export type ClientSettingsDto = {
     playAudio?: boolean;
     gridSize?: number;
     gridShape?: string;
-    gridChangeCount?: number;
-    gridInterval?: number;
     theme?: string;
     background?: string;
     borderSize?: number;

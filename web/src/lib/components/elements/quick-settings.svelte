@@ -13,6 +13,7 @@
 	import Icon from './icon.svelte';
 	import { configStore } from '$lib/stores/config.store';
 	import { FRAME_SHAPES, frameShape } from '$lib/constants/grid';
+	import { gridTiming, photoTime } from '$lib/constants/timing';
 	import { gridPhotoCount } from '$lib/stores/grid.store';
 	import { backgrounds } from '$lib/hooks/useTheme';
 
@@ -28,7 +29,7 @@
 		['grid', 'Grid']
 	];
 	// Small steps for short times, larger ones up to an hour
-	const intervals = [
+	const times = [
 		1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20, 25, 30, 40, 50, 60, 90, 120, 180, 300, 600, 900, 1800, 3600
 	];
 	// Each press of the mode button goes to the next one
@@ -54,10 +55,13 @@
 	const isGrid = $derived(values.layout === 'grid');
 
 	// The slider position nearest to a time that was typed on the admin page
-	const intervalStep = $derived.by(() => {
-		const distances = intervals.map((x) => Math.abs(x - (values.interval ?? 20)));
+	const timeStep = $derived.by(() => {
+		const distances = times.map((x) => Math.abs(x - photoTime(values)));
 		return distances.indexOf(Math.min(...distances));
 	});
+
+	const timing = $derived(isGrid && $gridPhotoCount ? gridTiming(values, $gridPhotoCount) : undefined);
+	const shownTime = $derived(timing?.time ?? photoTime(values));
 
 	// Safari on iPhone has no full screen for web pages, so the button is left out there
 	const canFullscreen = document.fullscreenEnabled;
@@ -80,7 +84,7 @@
 	}
 
 	function formatSeconds(seconds: number) {
-		return seconds < 60 ? `${seconds} s` : `${Math.round((seconds / 60) * 10) / 10} min`;
+		return seconds < 60 ? `${Math.round(seconds * 10) / 10} s` : `${Math.round((seconds / 60) * 10) / 10} min`;
 	}
 
 	async function toggleFullscreen() {
@@ -246,6 +250,32 @@
 				</select>
 			</label>
 
+			<div>
+				<label class="block">
+					<span class="flex justify-between">
+						Photo time<output>{formatSeconds(shownTime)}</output>
+					</span>
+					<input
+						id="photo-time"
+						class="w-full"
+						type="range"
+						min="0"
+						max={times.length - 1}
+						value={timeStep}
+						aria-valuetext={formatSeconds(shownTime)}
+						oninput={(event) => change({ photoTime: times[event.currentTarget.valueAsNumber] })}
+					/>
+				</label>
+				{#if timing}
+					<p id="timing" class="text-sm opacity-75">
+						{timing.count}
+						{timing.count === 1 ? 'photo changes' : 'photos change'} every {formatSeconds(timing.gap)}{shownTime >
+						photoTime(values)
+							? `. This is the shortest time for ${$gridPhotoCount} photos.`
+							: ''}
+					</p>
+				{/if}
+			</div>
 			{#if isGrid}
 				<label class="block">
 					<span class="flex justify-between">
@@ -272,19 +302,6 @@
 						oninput={(event) => change({ gridShape: FRAME_SHAPES[event.currentTarget.valueAsNumber].value })}
 					/>
 				</label>
-				<label class="block">
-					<span class="flex justify-between">
-						Photos changed at once<output>{values.gridChangeCount}</output>
-					</span>
-					<input
-						class="w-full"
-						type="range"
-						min="1"
-						max="30"
-						value={values.gridChangeCount}
-						oninput={(event) => change({ gridChangeCount: event.currentTarget.valueAsNumber })}
-					/>
-				</label>
 				<label class="flex items-center gap-3">
 					<input
 						class="size-5"
@@ -293,21 +310,6 @@
 						onchange={(event) => change({ gridWideCells: event.currentTarget.checked })}
 					/>
 					Photos can take two frames
-				</label>
-			{:else}
-				<label class="block">
-					<span class="flex justify-between">
-						Seconds per photo<output>{formatSeconds(values.interval ?? 20)}</output>
-					</span>
-					<input
-						class="w-full"
-						type="range"
-						min="0"
-						max={intervals.length - 1}
-						value={intervalStep}
-						aria-valuetext={formatSeconds(values.interval ?? 20)}
-						oninput={(event) => change({ interval: intervals[event.currentTarget.valueAsNumber] })}
-					/>
 				</label>
 			{/if}
 			{#if values.layout !== 'single'}
@@ -323,21 +325,6 @@
 					/>
 				</label>
 			{/if}
-			<label class="block">
-				<span class="flex justify-between">
-					Transition<output>{values.transitionDuration} s</output>
-				</span>
-				<input
-					class="w-full"
-					type="range"
-					min="0"
-					max="5"
-					step="0.1"
-					value={values.transitionDuration}
-					oninput={(event) => change({ transitionDuration: event.currentTarget.valueAsNumber })}
-				/>
-			</label>
-
 			{#each checkboxes as [key, text] (key)}
 				{@const unused = isGrid && key !== 'imageFill'}
 				<label class="flex items-center gap-3" class:unused>
