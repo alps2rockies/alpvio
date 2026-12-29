@@ -243,6 +243,14 @@ class Library:
                     self.trash.tidy(folder, root)
                 self.trash.save()
 
+    def clear_deleted(self):
+        """Empties only the list of deleted photos. All files stay where they are."""
+        for item in list(self.trash.items):
+            self.tidy(item)  # nothing can be undone anymore, so emptied folders don't have to wait
+        with self.deleting:
+            self.trash.items = []
+            self.trash.save()
+
     def tidy_after_restart(self):
         for item in list(self.trash.items):
             self.tidy(item)
@@ -1316,6 +1324,11 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                     return self.delete_photo(self.read_json())
                 elif path == "/api/admin/undelete":
                     return self.undelete_photo(self.read_json())
+                elif path == "/api/admin/clear-deleted":
+                    if not settings["destructive"]:
+                        raise ValueError("Destructive mode is off. Turn it on at the admin page.")
+                    library.clear_deleted()
+                    return self.json({"count": len(trash.listing())})
                 elif path == "/api/admin/rescan":
                     library.scan()
                 elif path == "/api/admin/clear-cache":

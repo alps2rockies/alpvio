@@ -112,7 +112,7 @@
       <label>Destructive mode <input type="checkbox" id="destructive"></label>
       <p class="hint">In the large view of a photo, the Delete key or the trash button moves the photo to your folder for deleted photos. Works only in browsers signed in here.</p>
       <p class="hint" id="delete-problem" role="status" hidden></p>
-      <p id="deleted-row"><button type="button" id="show-deleted"></button></p>
+      <p id="deleted-row"><button type="button" id="show-deleted"></button> <button type="button" id="clear-deleted">Clear list</button></p>
       <label class="field"><span>Check for new photos every</span>
         <input type="range" id="rescan-seconds"></label>
       <div class="with-text">
@@ -750,6 +750,7 @@ for (const button of document.querySelectorAll("[data-action]")) {
 function showDeletedCount() {
   $("deleted-row").hidden = !data.settings.destructive;
   $("show-deleted").textContent = `Deleted photos (${data.deleted})`;
+  $("clear-deleted").hidden = !data.deleted;
 }
 
 async function askDeleted(path, body) {
@@ -816,6 +817,15 @@ $("show-deleted").onclick = async () => {
     data.deleted = items.length;
     showDeletedCount();
     $("deleted").showModal();
+  } catch (error) {
+    $("message").textContent = error.message;
+  }
+};
+$("clear-deleted").onclick = async () => {
+  try {
+    data.deleted = (await (await askDeleted("clear-deleted", {})).json()).count;
+    showDeletedCount();
+    $("message").textContent = "List cleared. The photos are still in your folder for deleted photos.";
   } catch (error) {
     $("message").textContent = error.message;
   }
