@@ -7,6 +7,7 @@
 	import TouchScreen from '$lib/components/elements/touch-screen.svelte';
 	import QuickSettings from '$lib/components/elements/quick-settings.svelte';
 	import { configStore } from '$lib/stores/config.store';
+	import { shieldPending } from '$lib/stores/shield.store';
 	import { clientIdentifierStore } from '$lib/stores/persist.store';
 	import { applyTheme } from '$lib/hooks/useTheme';
 
@@ -65,12 +66,17 @@
 <svelte:head>
 	<title>Folder to Display</title>
 </svelte:head>
-{#key restartOn}
-	{#if isGrid}
-		<GridPage />
-	{:else}
-		<HomePage />
-	{/if}
-{/key}
+{#if $shieldPending === undefined}
+	{#key restartOn}
+		{#if isGrid}
+			<GridPage />
+		{:else}
+			<HomePage />
+		{/if}
+	{/key}
+{:else}
+	<!-- Without the slideshow, no photo or list that it has loaded can come back -->
+	<div class="fixed h-dvh-safe w-screen bg-frame-secondary"></div>
+{/if}
 <QuickSettings />
 <TouchScreen />

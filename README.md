@@ -187,6 +187,11 @@ It changes the layout, timing or grid, transition, background, border size, zoom
 Day / Night mode, for that screen only. The buttons beside the screen's name are Full screen (in
 browsers that allow it), Day / Night mode, and Settings, which opens the admin page.
 
+**The shield** shows only the photos of one source on that screen, until you click it again. It appears after
+you mark a source as Default on the [admin page](#photos-and-image-cache). All other photos leave the
+screen at once, and back can't return to them. If the default source has no photos, the screen says so
+instead of showing others. It works even if that source is turned off for the normal slideshow.
+
 The menu needs the access token but not the admin password, so anyone at a signed-in screen can use it.
 
 ### Back, pause and forward
@@ -220,6 +225,7 @@ These settings on the admin page are shared by all screens:
 - **Photo sources:** which of your [photo folders](#photo-sources) are shown. New ones start turned on, and
   at least one has to stay on. After you turn one off, screens may still show photos that were already in
   their list. Reload a screen to stop that at once. Photos of a source you turn on are mixed in right away.
+- **Default:** the one source that screens show while the [shield](#quick-settings) in their quick settings is on.
 - **Check for new photos every:** from 10 seconds to 24 hours, 5 minutes at first. "Rescan photos now"
   does it at once.
 - **Max image size:** the longest edge of a resized copy, from 256 to 7680 pixels, 2560 at first.
@@ -333,6 +339,7 @@ The admin page is the easiest way to change settings. They are stored in `/confi
 | `maxImageSize` | `2560` | Longest edge of a resized copy, 256 to 7680 pixels |
 | `photosProcessed` | `4` | Photos processed at once, 4 to 10 |
 | `sourcesOff` | `[]` | Names of the photo sources that are turned off, for example `["Travel Photos"]` |
+| `defaultSource` | empty | Name of the source that screens show while their shield is on |
 | `cacheLimit` | `0` | Maximum cache size in GB, 0 to 1000. `0` means no limit |
 
 If you change `maxImageSize` here instead of on the admin page, the copies in the old size stay in the

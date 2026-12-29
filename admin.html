@@ -59,7 +59,10 @@
   .with-text { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .75rem; margin: .6rem 0; }
   .with-text span { flex: 1 1 9rem; }
   #sources { margin: .6rem 0 1rem; }
+  #sources div { display: flex; gap: 1rem; }
   #sources label { justify-content: flex-start; gap: .75rem; }
+  #sources label:first-child { flex: 1 1 auto; min-width: 0; }
+  #sources label:last-child { flex: none; }
   #sources span { min-width: 0; overflow-wrap: anywhere; }
   #sources output { flex: none; opacity: .75; }
   #problem { font-weight: 600; }
@@ -95,6 +98,7 @@
         <span id="sources-title">Photo sources</span>
         <p id="problem" role="alert" hidden></p>
         <div id="sources"></div>
+        <p class="hint">A screen shows only the Default source while the shield in its quick settings is on.</p>
       </div>
       <label class="field"><span>Check for new photos every</span>
         <input type="range" id="rescan-seconds"></label>
@@ -430,6 +434,7 @@ const SERVER_ONLY = ["cacheLimit", "maxImageSize", "rescanSeconds", "photosProce
 
 let data = null; // the server's last answer
 let sourceEdits = {}; // name: on or off, not saved yet
+let defaultEdit; // name of the default source, or "" for none, if not saved yet
 let target = ""; // id of the screen being edited, or "" for the shared settings
 let thisScreen = "";
 try {
@@ -468,6 +473,7 @@ async function call(path, body) {
   if (!response.ok) throw new Error(await response.text());
   data = await response.json();
   sourceEdits = {};
+  defaultEdit = undefined;
   render();
   show(true);
 }
@@ -552,9 +558,13 @@ function showSources() {
     : `last scanned ${new Date(data.scanned * 1000).toLocaleString()}`);
   $("problem").textContent = data.problem;
   $("problem").hidden = !data.problem;
-  $("sources").replaceChildren(...data.sources.map((source) => {
-    const label = document.createElement("label");
-    const box = Object.assign(document.createElement("input"), { type: "checkbox", checked: sourceIsOn(source) });
+  const chosen = defaultEdit ?? data.settings.defaultSource;
+  // One that isn't there now is listed too, so that it can be cleared
+  const missing = chosen && !data.sources.some(({ name }) => name === chosen) ? [{ name: chosen, missing: true }] : [];
+  $("sources").replaceChildren(...[...data.sources, ...missing].map((source) => {
+    const row = document.createElement("div"), label = document.createElement("label");
+    const box = Object.assign(document.createElement("input"), { type: "checkbox", disabled: !!source.missing,
+      checked: !source.missing && sourceIsOn(source) });
     box.onchange = () => {
       sourceEdits[source.name] = box.checked;
       $("message").textContent = "";
@@ -564,8 +574,19 @@ function showSources() {
     };
     label.append(box, Object.assign(document.createElement("span"), { textContent: source.name }),
       Object.assign(document.createElement("output"),
-        { value: `${source.photos.toLocaleString()} ${source.photos === 1 ? "photo" : "photos"}` }));
-    return label;
+        { value: source.missing ? (data.looking ? "" : "not found")
+          : `${source.photos.toLocaleString()} ${source.photos === 1 ? "photo" : "photos"}` }));
+    const choice = document.createElement("label");
+    const mark = Object.assign(document.createElement("input"), { type: "checkbox", checked: source.name === chosen });
+    mark.setAttribute("aria-label", `Default: ${source.name}`);
+    mark.onchange = () => {
+      defaultEdit = mark.checked ? source.name : "";
+      $("message").textContent = "";
+      showSources();
+    };
+    choice.append(mark, "Default");
+    row.append(label, choice);
+    return row;
   }));
 }
 
@@ -620,9 +641,10 @@ async function runKeepingEdits(path, body, done) {
   const edits = Object.values(inputs).filter((input) => read(input) !== input.shown)
     .map((input) => [input, input.type === "checkbox" ? input.checked : input === inputs.transition ? read(input) : input.value]);
   const name = $("name").value;
-  const sources = sourceEdits;
+  const sources = sourceEdits, chosen = defaultEdit;
   await run(path, body, done);
   sourceEdits = sources;
+  defaultEdit = chosen;
   showSources();
   for (const [input, value] of edits) {
     input.exact = undefined;
@@ -661,13 +683,16 @@ $("settings").onsubmit = async (event) => {
     if (read(input) !== input.shown) changes[key] = read(input);
   }
   const sourcesOff = changedSources();
+  const defaultSource = defaultEdit === data.settings.defaultSource ? undefined : defaultEdit;
   const done = "Saved. Frames will update within a minute.";
   if (!target && sourcesOff) changes.sourcesOff = sourcesOff;
+  if (!target && defaultSource !== undefined) changes.defaultSource = defaultSource;
   if (!target) return run("settings", changes, done);
   // These aren't part of a screen's settings, so they are saved on their own
   const shared = SERVER_ONLY.filter((key) => read(inputs[key]) !== inputs[key].shown)
     .map((key) => [key, read(inputs[key])]);
   if (sourcesOff) shared.push(["sourcesOff", sourcesOff]);
+  if (defaultSource !== undefined) shared.push(["defaultSource", defaultSource]);
   const saved = await run("device", { id: target, name: $("name").value, settings: changes }, done);
   if (!shared.length || !saved) return;
   await run("settings", Object.fromEntries(shared), done);
@@ -675,6 +700,7 @@ $("settings").onsubmit = async (event) => {
 $("target").onchange = () => {
   target = $("target").value;
   sourceEdits = {};
+  defaultEdit = undefined;
   $("message").textContent = "";
   render();
 };

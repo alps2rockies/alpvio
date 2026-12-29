@@ -7,6 +7,8 @@
 		mdiFullscreen,
 		mdiFullscreenExit,
 		mdiMenu,
+		mdiShieldCheck,
+		mdiShieldOutline,
 		mdiThemeLightDark,
 		mdiWeatherNight,
 		mdiWhiteBalanceSunny
@@ -17,10 +19,12 @@
 	import { FRAME_SHAPES, frameShape, GRID_SIZES } from '$lib/constants/grid';
 	import { transitions } from '$lib/constants/transitions';
 	import { gridSpeeds, gridTiming, photoTime, slideFade } from '$lib/constants/timing';
+	import { shieldPending } from '$lib/stores/shield.store';
 	import { gridPhotoCount } from '$lib/stores/grid.store';
 	import { backgrounds } from '$lib/hooks/useTheme';
 
 	const SAVE_DELAY_MS = 300;
+	const SHIELD_RETRY_MS = 3000;
 	const BUTTON_HIDE_MS = 2000;
 	const MENU_HIDE_MS = 60000;
 
@@ -156,6 +160,37 @@
 		return saving;
 	}
 
+	const shield = $derived($shieldPending ?? !!$configStore.defaultOnly);
+	let shieldTimer: number | undefined;
+
+	// The photos leave the screen at once. New ones come when the server has saved it.
+	function toggleShield() {
+		$shieldPending = !shield;
+		message = '';
+		saveShield();
+	}
+
+	function saveShield() {
+		window.clearTimeout(shieldTimer);
+		saving = saving.then(async () => {
+			const wanted = $shieldPending;
+			if (wanted === undefined) return;
+			try {
+				const config = await api.saveDeviceSettings({ defaultOnly: wanted });
+				configStore.ps(config);
+				if ($shieldPending !== wanted) return; // clicked again, which saves again
+				message = '';
+				$shieldPending = undefined;
+			} catch (err) {
+				if ($shieldPending !== wanted) return;
+				message = `Not saved. ${(err as Error).message}`;
+				if (!wanted) return ($shieldPending = undefined);
+				message += ' No photos are shown until it is.';
+				shieldTimer = window.setTimeout(saveShield, SHIELD_RETRY_MS);
+			}
+		});
+	}
+
 	async function openAdmin(event: MouseEvent) {
 		event.preventDefault();
 		await save();
@@ -182,6 +217,7 @@
 			document.removeEventListener('fullscreenchange', onFullscreen);
 			window.clearTimeout(hideTimer);
 			window.clearTimeout(saveTimer);
+			window.clearTimeout(shieldTimer);
 		};
 	});
 </script>
@@ -383,23 +419,40 @@
 					/>
 				</label>
 			{/if}
-			{#if !isGrid}
-				<div class="grid grid-cols-2 gap-3">
-					{@render checkbox('imageZoom', 'Zoom')}
-					{@render checkbox('imagePan', 'Pan')}
+			<div class="flex items-center gap-3">
+				<div class="flex min-w-0 flex-auto flex-col gap-3">
+					{#if !isGrid}
+						<div class="grid grid-cols-2 gap-3">
+							{@render checkbox('imageZoom', 'Zoom')}
+							{@render checkbox('imagePan', 'Pan')}
+						</div>
+					{:else}
+						<label class="flex items-center gap-3">
+							<input
+								class="size-5"
+								type="checkbox"
+								checked={values.gridWideCells !== false}
+								onchange={(event) => change({ gridWideCells: event.currentTarget.checked })}
+							/>
+							Photos can take two frames
+						</label>
+					{/if}
+					{@render checkbox('imageFill', 'Crop Images / Fill Frame')}
 				</div>
-			{:else}
-				<label class="flex items-center gap-3">
-					<input
-						class="size-5"
-						type="checkbox"
-						checked={values.gridWideCells !== false}
-						onchange={(event) => change({ gridWideCells: event.currentTarget.checked })}
-					/>
-					Photos can take two frames
-				</label>
-			{/if}
-			{@render checkbox('imageFill', 'Crop Images / Fill Frame')}
+				{#if $configStore.defaultSource || shield}
+					<button
+						type="button"
+						id="shield"
+						class="action flex-none"
+						title="Only show the default source"
+						aria-label="Only show the default source"
+						aria-pressed={shield}
+						onclick={toggleShield}
+					>
+						<Icon path={shield ? mdiShieldCheck : mdiShieldOutline} size="1.8rem" ariaHidden />
+					</button>
+				{/if}
+			</div>
 
 			<p role="status" class="text-sm font-semibold empty:hidden">{message}</p>
 		</div>
@@ -464,6 +517,9 @@
 	}
 	.action:hover {
 		background: color-mix(in srgb, currentColor 24%, transparent);
+	}
+	#shield[aria-pressed='true'] {
+		color: var(--panel-accent-color);
 	}
 	#quick-settings {
 		/* Everything in it at 90%, but still as high as the window allows */

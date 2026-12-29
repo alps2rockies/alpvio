@@ -26,7 +26,7 @@ DEFAULTS = {
     "gridWideCells": True, "accent": "contrast",
     "fullscreenOnTap": True, "keepAwake": True,
     "cacheLimit": 0, "maxImageSize": 2560, "rescanSeconds": 300, "photosProcessed": 4,
-    "sourcesOff": [],
+    "sourcesOff": [], "defaultSource": "",
 }
 # Features the folder version does not have
 FIXED = {"showClock": False, "showImageDesc": False, "showPeopleDesc": False,
@@ -36,13 +36,15 @@ FIXED = {"showClock": False, "showImageDesc": False, "showPeopleDesc": False,
 class Library:
     """The photos of all sources. Each source is a folder tree with a name, and can be turned off."""
 
-    def __init__(self, folders, parent, rescan_seconds, off):
+    def __init__(self, folders, parent, rescan_seconds, off, default=""):
         self.folders = folders  # name: folder, for those given one by one
         self.parent = parent  # every folder in this one is a source too
         self.rescan, self.off = rescan_seconds, set(off)
+        self.default = default  # name of the source for screens that show only that one, also if it is off
         self.sources = {}  # name: {id: file as text, which takes less memory than a Path}, also for sources that are off
         self.ids, self.scanned = [], 0.0  # ids: of the photos in sources that are on. scanned: when the last scan ended, 0 during the first one
-        self.shown = {}  # screen: ids of the photos it got since it last started over
+        self.default_ids = []
+        self.shown = {}  # screen, and whether it shows only the default source: ids of the photos it got since it last started over
         self.reported = set()  # folders that can't be read, to log each only once
         self.lock = threading.Lock()  # for the photos and lists
         self.scanning = threading.Lock()  # held during a scan, which can take minutes
@@ -67,7 +69,7 @@ class Library:
         first = not self.scanned
         try:
             folders = self.find_folders()
-            names = sorted(folders, key=str.lower)
+            names = sorted(folders, key=lambda name: (name != self.default, name.lower()))
             with self.lock:  # each source keeps its photos until it has been scanned again
                 self.sources = {name: self.sources.get(name, {}) for name in names}
                 self.select()
@@ -120,61 +122,73 @@ class Library:
 
     def select(self):
         self.ids = [k for name, found in self.sources.items() if name not in self.off for k in found]
+        self.default_ids = list(self.sources.get(self.default, ()))
 
-    def set_off(self, names):
+    def choose(self, off, default):
         with self.lock:
-            self.off = set(names)
+            self.off, self.default = set(off), default
             self.select()
 
-    def file(self, key):
+    def file(self, key, default_only=False):
         """Also from sources that are off: screens still ask for photos they have in their list."""
-        path = next((found[key] for found in list(self.sources.values()) if key in found), None)
+        sources = [self.sources.get(self.default, {})] if default_only else list(self.sources.values())
+        path = next((found[key] for found in sources if key in found), None)
         return path and Path(path)
 
     def listing(self):
         return [{"name": name, "photos": len(found), "on": name not in self.off}
-                for name, found in self.sources.items()]
+                for name, found in sorted(self.sources.items(), key=lambda item: item[0].lower())]
 
     def looking(self):
         """Whether the first scan is still running."""
         return not self.scanned
 
-    def problem(self):
+    def problem(self, default_only=False):
         """What to change if there are no photos because of the setup, or an empty text."""
-        if self.looking() and not self.ids:
+        if default_only and not self.default:
+            return "No default photo source is chosen. Choose one on the admin page, or turn off the shield."
+        if self.looking() and not (self.default_ids if default_only else self.ids):
             return "Looking for photos. This can take a while if there are many."
         if not self.sources:
             if os.path.isdir(OLD_PHOTOS):
                 return ("Photos are no longer read from /photos. In the container's settings, change the "
                         "container path /photos to /sources/Photos.")
             return "No photo sources found. Add a photo folder to the container, for example as /sources/Photos."
+        if default_only:
+            if self.default_ids:
+                return ""
+            if self.default in self.sources:
+                return f"The default photo source {self.default} has no photos."
+            return f"The default photo source {self.default} isn't there. Check the container's settings."
         if all(name in self.off for name in self.sources):
             return "All photo sources are turned off. Turn one on at the admin page."
         return ""
 
-    def batch(self, client):
+    def batch(self, client, default_only=False):
         """Shuffled playback: every photo is shown once before any repeats. New ones join in right away."""
-        if not self.ids or time.time() - self.scanned > self.rescan:
+        if not (self.default_ids if default_only else self.ids) or time.time() - self.scanned > self.rescan:
             self.scan_soon()
         with self.lock:
-            shown = self.shown.setdefault(client, set())
-            picked = self.pick(shown)
+            ids = self.default_ids if default_only else self.ids
+            shown = self.shown.setdefault((client, default_only), set())
+            picked = self.pick(ids, shown)
             if not picked:
                 shown.clear()
-                picked = self.pick(shown)
+                picked = self.pick(ids, shown)
             shown.update(picked)
             return [(k, self.file(k)) for k in picked]
 
-    def pick(self, shown):
+    @staticmethod
+    def pick(ids, shown):
         """Random photos that aren't in `shown`."""
         picked = set()
-        for _ in range(BATCH * 40 if len(self.ids) > BATCH * 40 else 0):  # quick, unless few are left
-            key = random.choice(self.ids)
+        for _ in range(BATCH * 40 if len(ids) > BATCH * 40 else 0):  # quick, unless few are left
+            key = random.choice(ids)
             if key not in shown:
                 picked.add(key)
                 if len(picked) == BATCH:
                     return list(picked)
-        left = [k for k in self.ids if k not in shown]
+        left = [k for k in ids if k not in shown]
         return random.sample(left, min(BATCH, len(left)))
 
 
@@ -357,7 +371,7 @@ def render(path, max_size, cache):
     return data, "image/jpeg"
 
 
-BOOLEANS = ("fullscreenOnTap", "keepAwake", "gridWideCells", "imageZoom", "imagePan", "imageFill", "showProgressBar", "showPhotoDate", "showAlbumName")
+BOOLEANS = ("defaultOnly", "fullscreenOnTap", "keepAwake", "gridWideCells", "imageZoom", "imagePan", "imageFill", "showProgressBar", "showPhotoDate", "showAlbumName")
 NUMBERS = {"gridSpeed": (1, 400), "photoTime": (1, 3600), "fadeTime": (0, 5), "photosAtOnce": (1, 40),
            "interval": (1, 3600), "transitionDuration": (0, 5), "gridInterval": (0.1, 5), "gridChangeCount": (1, 30),
            "gridColumns": (1, 20), "gridRows": (1, 20), "gridSize": (1, 22),
@@ -367,7 +381,7 @@ INTEGERS = ("gridSpeed", "photosAtOnce", "gridColumns", "gridRows", "gridSize", 
             "rescanSeconds", "photosProcessed")
 TENTHS = ("photoTime", "fadeTime", "transitionDuration", "gridInterval", "cacheLimit")
 AUTOMATIC = {"fadeTime": 1, "photosAtOnce": 1}  # one beta stored None, which now means these
-SERVER_ONLY = ("cacheLimit", "maxImageSize", "rescanSeconds", "photosProcessed", "sourcesOff")  # about the server, so not part of what a screen gets or stores
+SERVER_ONLY = ("cacheLimit", "maxImageSize", "rescanSeconds", "photosProcessed", "sourcesOff", "defaultSource")  # about the server, so not part of what a screen gets or stores
 FRAME_SHAPES = {"9:16": 9 / 16, "2:3": 2 / 3, "3:4": 3 / 4, "4:5": 4 / 5, "1:1": 1,
                 "5:4": 5 / 4, "4:3": 4 / 3, "3:2": 3 / 2, "16:9": 16 / 9}
 CHOICES = {"gridShape": tuple(FRAME_SHAPES), "layout": ("single", "splitview", "tripleview", "quadview", "grid"), "style": ("none", "solid", "transition", "blur"),
@@ -409,6 +423,8 @@ def validate(changes):
             valid = value in CHOICES[key]
         elif key == "sourcesOff":
             valid = is_name_list(value)
+        elif key == "defaultSource":
+            valid = isinstance(value, str) and len(value) <= 255
         elif key in PATTERNS:
             if key in OPTIONAL and value in ("", None):
                 value, valid = None, True
@@ -480,7 +496,7 @@ def convert_accent(old):
 # What a screen's own menu may change. It needs only the access token, not the admin password.
 QUICK_SETTINGS = ("transition", "gridSpeed", "photoTime", "fadeTime", "layout", "gridSize", "gridShape",
                   "imageZoom", "imagePan", "imageFill", "theme", "background",
-                  "borderSize", "gridWideCells")
+                  "borderSize", "gridWideCells", "defaultOnly")
 
 
 class Devices:
@@ -531,7 +547,7 @@ class Devices:
             newer = {k: known.pop(k) for k in (
                 "theme", "background", "borderSize", "gridWideCells", "gridSize", "gridShape",
                 "accentColor", "fullscreenOnTap", "keepAwake", "photoTime", "fadeTime", "photosAtOnce",
-                "gridSpeed", "accent", "transition") if k in known}
+                "gridSpeed", "accent", "transition", "defaultOnly") if k in known}
             if known.get("layout") == "quadview":
                 newer["layout"], known["layout"] = "quadview", "tripleview"
             for number, low, high in (("gridColumns", 1, 16), ("gridRows", 1, 16), ("gridChangeCount", 1, 10),
@@ -590,8 +606,8 @@ class Devices:
                 if not 0 < len(name) <= 40 or not name.isprintable():
                     raise ValueError("The name must have 1 to 40 characters")
                 device["name"] = name
-            if reset:
-                device["settings"] = {}
+            if reset:  # except for the shield, which only comes off on purpose
+                device["settings"] = {k: v for k, v in device["settings"].items() if k == "defaultOnly"}
             device["settings"].update(changes or {})
             self.save()
 
@@ -709,7 +725,14 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
 
         def config_for(self, client):
             own = devices.settings(client)
-            return {k: v for k, v in {**settings, **own}.items() if k not in (*SERVER_ONLY, *OLD_GRID, *OLD_TIMING, "accentColor")}
+            shown = {k: v for k, v in {**settings, **own}.items() if k not in (*SERVER_ONLY, *OLD_GRID, *OLD_TIMING, "accentColor")}
+            # Tells screens when the default source changes. Not its name, because this needs no token.
+            name = settings["defaultSource"]
+            return {**shown, "defaultOnly": own.get("defaultOnly", False),
+                    "defaultSource": name and hmac.new(token.encode(), name.encode("utf-8", "surrogateescape"), "sha256").hexdigest()[:8]}
+
+        def default_only(self, client):
+            return devices.settings(client).get("defaultOnly", False)
 
         def read_json(self):
             length = int(self.headers.get("Content-Length", 0))
@@ -755,6 +778,8 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                     return self.json({})
                 if path == "/api/admin/settings":
                     changes = validate(self.read_json())
+                    if "defaultOnly" in changes:
+                        raise ValueError("The shield is set on each screen")
                     if "sourcesOff" in changes and library.sources and set(library.sources) <= set(changes["sourcesOff"]):
                         raise ValueError("At least one photo source must stay on")
                     with save_lock:
@@ -768,8 +793,8 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                         if "cacheLimit" in changes:
                             cache.set_limit(changes["cacheLimit"])
                         library.rescan = settings["rescanSeconds"]
-                        if "sourcesOff" in changes:
-                            library.set_off(changes["sourcesOff"])
+                        if "sourcesOff" in changes or "defaultSource" in changes:
+                            library.choose(settings["sourcesOff"], settings["defaultSource"])
                         slots.set_limit(settings["photosProcessed"])
                         if resized:
                             cache.clear()  # copies of the old size would never be used again
@@ -818,14 +843,14 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                 if parts == ["api", "Cache"]:
                     return self.json({"resizing": cache.resizing})
                 if parts == ["api", "Problem"]:
-                    return self.json({"problem": library.problem(), "looking": library.looking()})
+                    return self.json({"problem": library.problem(self.default_only(client)), "looking": library.looking()})
                 if parts == ["api", "Asset"]:
                     if client:
                         devices.touch(client)
-                    assets = (describe(k, p) for k, p in library.batch(client))
+                    assets = (describe(k, p) for k, p in library.batch(client, self.default_only(client)))
                     return self.json([a for a in assets if a])
                 if len(parts) == 4 and parts[:2] == ["api", "Asset"]:
-                    path = library.file(parts[2])
+                    path = library.file(parts[2], self.default_only(client))
                     if path and parts[3] == "Asset":
                         size = max_size = settings["maxImageSize"]
                         wanted = parse_qs(url.query).get("size", [""])[0]
@@ -918,9 +943,12 @@ def main():
     if not is_name_list(user.get("sourcesOff", [])):
         print("Ignoring sourcesOff in the config, which must be a list of names")
         del user["sourcesOff"]
+    if not isinstance(user.get("defaultSource", ""), str):
+        print("Ignoring defaultSource in the config, which must be a name")
+        del user["defaultSource"]
     settings = {**DEFAULTS, **user, **FIXED}
     cache = Cache(args.cache, settings["cacheLimit"])
-    library = Library(folders, args.sources, settings["rescanSeconds"], settings["sourcesOff"])
+    library = Library(folders, args.sources, settings["rescanSeconds"], settings["sourcesOff"], settings["defaultSource"])
     token = os.environ.get("AUTH_TOKEN", "").strip()
     if token:
         print("Token required: add ?authsecret=YOUR_TOKEN to the address")

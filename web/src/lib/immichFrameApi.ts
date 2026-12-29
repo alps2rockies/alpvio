@@ -201,6 +201,8 @@ export type ClientSettingsDto = {
     fullscreenOnTap?: boolean;
     keepAwake?: boolean;
     gridWideCells?: boolean;
+    defaultOnly?: boolean; // this screen shows only the default source
+    defaultSource?: string; // changes with the source, or empty if none is chosen
     layout?: string | null;
     language?: string | null;
 };
