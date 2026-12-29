@@ -276,7 +276,7 @@
 		});
 	}
 
-	// The space bar, a right click and a double tap only turn it on, so that no accident can bring the other photos back
+	// The space bar, a right click, the back button of a mouse and a double tap only turn it on, so that no accident can bring the other photos back
 	let shieldFlash = $state(false);
 	let flashTimer: number | undefined;
 
@@ -306,6 +306,15 @@
 		if (!forShield || (event.target as Element).closest('[data-quick-settings], input')) return;
 		event.preventDefault();
 		shieldOn();
+	}
+
+	const BACK_BUTTON = 3; // on the side of a mouse
+
+	// Browsers go back at different ones of these events
+	function onBackButton(event: MouseEvent) {
+		if (event.button !== BACK_BUTTON || !shieldReady()) return;
+		event.preventDefault();
+		if (event.type === 'mousedown') shieldOn();
 	}
 
 	interface Tap {
@@ -388,6 +397,8 @@
 		window.addEventListener('click', onClick, true);
 		window.addEventListener('keydown', onSpace);
 		window.addEventListener('contextmenu', onContextMenu);
+		const backEvents = ['mousedown', 'mouseup', 'auxclick'] as const;
+		backEvents.forEach((name) => window.addEventListener(name, onBackButton, true));
 		const onFullscreen = () => (isFullscreen = !!document.fullscreenElement);
 		window.addEventListener('keydown', onKeyDown);
 		document.addEventListener('fullscreenchange', onFullscreen);
@@ -406,6 +417,7 @@
 			window.removeEventListener('click', onClick, true);
 			window.removeEventListener('keydown', onSpace);
 			window.removeEventListener('contextmenu', onContextMenu);
+			backEvents.forEach((name) => window.removeEventListener(name, onBackButton, true));
 			window.removeEventListener('keydown', onKeyDown);
 			document.removeEventListener('fullscreenchange', onFullscreen);
 			window.clearTimeout(hideTimer);

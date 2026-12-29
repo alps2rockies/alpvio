@@ -226,8 +226,9 @@ you mark a source as Default on the [admin page](#photos-and-image-cache). All o
 screen at once, and back can't return to them. If the default source has no photos, the screen says so
 instead of showing others. It works even if that source is turned off for the normal slideshow.
 
-The space bar, a right click on the slideshow, or a double tap on a touch screen turns the shield on too. Only
-its button turns it off. While no source is marked as Default, a right click opens the menu of the browser.
+The space bar, a right click on the slideshow, the back button on the side of a mouse, or a double tap on a
+touch screen turns the shield on too. Only its button in the menu turns it off. While no source is marked as
+Default, the right click and the back button do what they usually do in the browser.
 
 On a phone or tablet, **pinch** the slideshow to change the layout without the menu: single, split, triple and
 quad view, then the grid from large to small frames. Fingers together shows more photos, and apart fewer. A
