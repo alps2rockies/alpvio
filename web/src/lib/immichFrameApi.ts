@@ -167,6 +167,7 @@ export type ClientSettingsDto = {
     photoTime?: number;
     fadeTime?: number;
     gridSpeed?: number;
+    transition?: string;
     downloadImages?: boolean;
     renewImagesDuration?: number;
     showClock?: boolean;

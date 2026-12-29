@@ -1,10 +1,10 @@
 <script lang="ts">
 	import * as api from '$lib/index';
 	import { onMount, untrack } from 'svelte';
-	import { fade } from 'svelte/transition';
 	import { configStore } from '$lib/stores/config.store';
 	import { isTallAsset, isWideAsset } from '$lib/constants/asset-type';
 	import { gridLayout } from '$lib/constants/grid';
+	import { enter, leave, pickKind, type Kind } from '$lib/constants/transitions';
 	import { gridTiming } from '$lib/constants/timing';
 	import { gridPhotoCount } from '$lib/stores/grid.store';
 	import { authSecretStore, clientIdentifierStore } from '$lib/stores/persist.store';
@@ -29,6 +29,7 @@
 		cell: number;
 		span: 1 | 2;
 		photo: Photo;
+		kind: Kind;
 	}
 
 	const authsecret = page.url.searchParams.get('authsecret');
@@ -68,6 +69,7 @@
 	let changedAt: number[] = [];
 	let history: { cell: number; span: 1 | 2; asset: api.AssetResponseDto }[][] = [];
 	let nextId = 1;
+	const leaving = new Map<number, Kind>(); // how a removed tile leaves: like the one replacing it
 	let sinceNarrow = 0; // photos downloaded since the last one that needs a single cell
 	let goingBack = false;
 	let timer: number | undefined;
@@ -216,18 +218,23 @@
 		const removed = tiles.filter(
 			(tile) => covered.has(tile.cell) || (tile.span === 2 && covered.has(tile.cell + step))
 		);
+		const kind = removed.length ? pickKind($configStore.transition, true) : 'crossfade';
+		for (const { id } of removed) leaving.set(id, kind);
 		tiles = [
 			...tiles.filter((tile) => !removed.includes(tile)),
-			...added.map((tile) => ({ ...tile, id: nextId++ }))
+			...added.map((tile) => ({ ...tile, id: nextId++, kind }))
 		];
 		const now = performance.now();
 		for (const cell of covered) {
 			changedAt[cell] = now;
 			busyUntil[cell] = now + Math.max(fadeMs, 50);
 		}
-		// Free the old images once they have faded out
-		for (const { photo } of removed) {
-			window.setTimeout(() => URL.revokeObjectURL(photo.url), fadeMs + 500);
+		// Free the old images once they are gone
+		for (const { id, photo } of removed) {
+			window.setTimeout(() => {
+				URL.revokeObjectURL(photo.url);
+				leaving.delete(id);
+			}, fadeMs + 500);
 		}
 		return removed;
 	}
@@ -475,11 +482,6 @@
 		resizeTimer = window.setTimeout(layOut, RESIZE_WAIT_MS);
 	}
 
-	// Keeps the old photo in place while the new one fades in over it
-	function hold(_node: Element, { duration }: { duration: number }) {
-		return { duration };
-	}
-
 	function showCursor() {
 		cursorVisible = true;
 		window.clearTimeout(cursorTimer);
@@ -531,24 +533,29 @@
 				grid-template-rows: repeat({rows}, minmax(0, 1fr));"
 		>
 			{#key version}
-			{#each tiles as { id, cell, span, photo } (id)}
-				<!-- A newer photo is stacked above the one it replaces, which stays until the fade ends -->
+			{#each tiles as { id, cell, span, photo, kind } (id)}
+				<!-- A newer photo is stacked above the one it replaces, which stays until the transition ends -->
+				<!-- The outer one keeps moving photos inside their place -->
 				<div
-					class="min-h-0 min-w-0 overflow-hidden bg-frame-secondary"
+					class="min-h-0 min-w-0 overflow-hidden"
 					style="grid-row: {Math.floor(cell / columns) + 1} / span {layout.doubles === 'tall'
 						? span
 						: 1}; grid-column: {(cell % columns) + 1} / span {layout.doubles === 'tall'
 						? 1
 						: span}; z-index: {id};"
 					data-span={span}
-					in:fade={{ duration: fadeMs }}
-					out:hold={{ duration: fadeMs }}
 				>
-					<img
-						class="h-full w-full {$configStore.imageFill ? 'object-cover' : 'object-contain'}"
-						src={photo.url}
-						alt={photo.asset.originalFileName}
-					/>
+					<div
+						class="h-full w-full bg-frame-secondary"
+						in:enter={{ kind, duration: fadeMs, inGrid: true }}
+						out:leave={{ kind: leaving.get(id) ?? 'crossfade', duration: fadeMs, inGrid: true }}
+					>
+						<img
+							class="h-full w-full {$configStore.imageFill ? 'object-cover' : 'object-contain'}"
+							src={photo.url}
+							alt={photo.asset.originalFileName}
+						/>
+					</div>
 				</div>
 			{/each}
 			{/key}

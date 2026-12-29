@@ -1,6 +1,7 @@
 {
   "photoTime": 20,
   "fadeTime": 1,
+  "transition": "fade",
   "gridSpeed": 4,
   "layout": "splitview",
   "gridSize": 5,

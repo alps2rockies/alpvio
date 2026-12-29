@@ -13,6 +13,7 @@
 	import Icon from './icon.svelte';
 	import { configStore } from '$lib/stores/config.store';
 	import { FRAME_SHAPES, frameShape } from '$lib/constants/grid';
+	import { transitions } from '$lib/constants/transitions';
 	import { gridTiming, photoTime, slideFade } from '$lib/constants/timing';
 	import { gridPhotoCount } from '$lib/stores/grid.store';
 	import { backgrounds } from '$lib/hooks/useTheme';
@@ -333,6 +334,18 @@
 					Photos can take two frames
 				</label>
 			{/if}
+			<label class="row">
+				Transition
+				<select
+					id="transition"
+					value={isGrid && values.transition === 'crossfade' ? 'fade' : values.transition}
+					onchange={(event) => change({ transition: event.currentTarget.value })}
+				>
+					{#each transitions as [value, text] (value)}
+						{#if !(isGrid && value === 'crossfade')}<option {value}>{text}</option>{/if}
+					{/each}
+				</select>
+			</label>
 			{#if values.layout !== 'single'}
 				<label class="block">
 					<span class="flex justify-between">Border size<output>{values.borderSize}</output></span>

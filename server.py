@@ -15,7 +15,7 @@ HERE = Path(__file__).resolve().parent
 WEB = HERE / "web" / "build"
 
 DEFAULTS = {
-    "photoTime": 20, "fadeTime": 1, "gridSpeed": 4, "layout": "splitview",
+    "photoTime": 20, "fadeTime": 1, "transition": "fade", "gridSpeed": 4, "layout": "splitview",
     "gridSize": 5, "gridShape": "4:3",
     "imageZoom": True, "imagePan": False, "imageFill": False,
     "showProgressBar": True, "showPhotoDate": True, "photoDateFormat": "MM/dd/yyyy",
@@ -220,6 +220,7 @@ SERVER_ONLY = ("cacheLimit", "maxImageSize", "rescanSeconds")  # about the serve
 FRAME_SHAPES = {"9:16": 9 / 16, "2:3": 2 / 3, "3:4": 3 / 4, "4:5": 4 / 5, "1:1": 1,
                 "5:4": 5 / 4, "4:3": 4 / 3, "3:2": 3 / 2, "16:9": 16 / 9}
 CHOICES = {"gridShape": tuple(FRAME_SHAPES), "layout": ("single", "splitview", "tripleview", "quadview", "grid"), "style": ("none", "solid", "transition", "blur"),
+           "transition": ("fade", "crossfade", "slide", "flip", "scale", "random"),
            "accent": ("red", "green", "purple", "lightgrey", "darkgrey", "contrast"),
            "theme": ("night", "day", "auto"),
            "background": ("blur", "black", "offblack", "darkgrey", "grey", "lightgrey", "white")}
@@ -317,7 +318,7 @@ def convert_accent(old):
 
 
 # What a screen's own menu may change. It needs only the access token, not the admin password.
-QUICK_SETTINGS = ("gridSpeed", "photoTime", "fadeTime", "layout", "gridSize", "gridShape",
+QUICK_SETTINGS = ("transition", "gridSpeed", "photoTime", "fadeTime", "layout", "gridSize", "gridShape",
                   "imageZoom", "imagePan", "imageFill", "theme", "background",
                   "borderSize", "gridWideCells")
 
@@ -368,7 +369,7 @@ class Devices:
             newer = {k: known.pop(k) for k in (
                 "theme", "background", "borderSize", "gridWideCells", "gridSize", "gridShape",
                 "accentColor", "fullscreenOnTap", "keepAwake", "photoTime", "fadeTime", "photosAtOnce",
-                "gridSpeed", "accent") if k in known}
+                "gridSpeed", "accent", "transition") if k in known}
             if known.get("layout") == "quadview":
                 newer["layout"], known["layout"] = "quadview", "tripleview"
             for number, low, high in (("gridColumns", 1, 16), ("gridRows", 1, 16), ("gridChangeCount", 1, 10),

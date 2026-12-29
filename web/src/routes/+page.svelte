@@ -23,6 +23,7 @@
 		'fullscreenOnTap',
 		'keepAwake',
 		'fadeTime',
+		'transition',
 		'imageZoom',
 		'imagePan',
 		'imageFill',
