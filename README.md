@@ -67,8 +67,8 @@ Screens are stored in `devices.json`, beside `config.json`.
 - `fadeTime`: length of the transition in the other layouts, 0 to 5 seconds, but at most 70% of `photoTime`
 - `transition`: how photos change. `fade` fades the old photos out before the new ones fade in, and in the grid
   the new photo fades in over the old one. `crossfade` blends them outside the grid, and is the same as `fade`
-  in it. `slide`, `flip` and `scale` (grows a little while fading in) work in every layout, and `random` picks one
-  of them for each change. The settings above set how long they take
+  in it. `slide` (from a random side each time), `flip` and `scale` (grows a little while fading in) work in
+  every layout, and `random` picks one of them for each change. The settings above set how long they take
 - `layout`: `splitview` shows two photos side by side, whatever their shape. `tripleview` shows three
   portrait photos and `quadview` four, of which a landscape photo takes the place of two;
   `grid` shows many photos at once, changing a few at a time; `single` shows one at a time

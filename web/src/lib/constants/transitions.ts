@@ -11,16 +11,31 @@ export const transitions = [
 	['random', 'Random mix']
 ] as const;
 
-export type Kind = 'fade' | 'crossfade' | 'slide' | 'flip' | 'scale';
+// Where a sliding photo starts, in widths and heights of its own place
+const SIDES = { left: [-1, 0], right: [1, 0], top: [0, -1], bottom: [0, 1] } as const;
+type Side = keyof typeof SIDES;
 
-const GRID_KINDS: Kind[] = ['crossfade', 'slide', 'flip', 'scale'];
-const ALL_KINDS: Kind[] = ['fade', ...GRID_KINDS];
+type Choice = 'fade' | 'crossfade' | 'slide' | 'flip' | 'scale';
+export type Kind = Exclude<Choice, 'slide'> | `slide-${Side}`;
 
-/** The transition for the next change, which is another one each time with a random mix. */
+const GRID_KINDS: Choice[] = ['crossfade', 'slide', 'flip', 'scale'];
+const ALL_KINDS: Choice[] = ['fade', ...GRID_KINDS];
+
+/** The transition for the next change. Random are the kind in a random mix, and the side of a slide. */
 export function pickKind(setting: string | undefined, inGrid: boolean): Kind {
 	const kinds = inGrid ? GRID_KINDS : ALL_KINDS;
-	if (setting === 'random') return kinds[Math.floor(Math.random() * kinds.length)];
-	return kinds.find((kind) => kind === setting) ?? kinds[0];
+	const choice =
+		setting === 'random' ? oneOf(kinds) : (kinds.find((kind) => kind === setting) ?? kinds[0]);
+	return choice === 'slide' ? `slide-${oneOf(Object.keys(SIDES) as Side[])}` : choice;
+}
+
+function oneOf<T>(items: T[]) {
+	return items[Math.floor(Math.random() * items.length)];
+}
+
+function slide(kind: Kind, distance: number) {
+	const [x, y] = SIDES[kind.slice('slide-'.length) as Side];
+	return `transform: translate(${x * distance * 100}%, ${y * distance * 100}%);`;
 }
 
 interface Options {
@@ -46,8 +61,11 @@ export function enter(
 			};
 		case 'crossfade':
 			return { duration, css: (t) => `opacity: ${t}` };
-		case 'slide':
-			return { duration, easing: cubicInOut, css: (_t, u) => `transform: translateX(${u * 100}%);` };
+		case 'slide-left':
+		case 'slide-right':
+		case 'slide-top':
+		case 'slide-bottom':
+			return { duration, easing: cubicInOut, css: (_t, u) => slide(kind, u) };
 		case 'flip':
 			return {
 				duration,
@@ -71,9 +89,12 @@ export function leave(
 	switch (kind) {
 		case 'fade':
 			return { duration: duration / 2, css: (t) => `opacity: ${t}` };
-		case 'slide':
+		case 'slide-left':
+		case 'slide-right':
+		case 'slide-top':
+		case 'slide-bottom':
 			if (inGrid) return { duration };
-			return { duration, easing: cubicInOut, css: (_t, u) => `transform: translateX(${-u * 100}%);` };
+			return { duration, easing: cubicInOut, css: (_t, u) => slide(kind, -u) };
 		case 'flip':
 			return { duration, easing: cubicInOut, css: (_t, u) => turn(Math.min(90, u * 180), inGrid) };
 		default:
