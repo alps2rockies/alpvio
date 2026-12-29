@@ -44,7 +44,7 @@ jobs:
       - name: Check that the image starts and serves its pages
         run: |
           mkdir photos
-          cp web/build/logo_512.png photos/
+          cp web/build/icon-512.png photos/
           docker run -d --name test -p 8090:8080 -v "$PWD/photos:/photos:ro" \
             -e AUTH_TOKEN=token -e ADMIN_PASSWORD=password folder-to-display:test
           trap 'docker logs test' EXIT
