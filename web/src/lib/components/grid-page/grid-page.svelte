@@ -13,6 +13,7 @@
 	import KeyboardShortcuts from '../elements/keyboard-shortcuts.svelte';
 	import ErrorElement from '../elements/error-element.svelte';
 	import LoadingElement from '../elements/LoadingElement.svelte';
+	import { playSplash } from '$lib/splash';
 	import CacheMessage from '../elements/cache-message.svelte';
 	import { ProgressBarStatus } from '../elements/progress-bar.types';
 
@@ -69,6 +70,7 @@
 	let fetching: Promise<void> | undefined;
 	let repeats = false; // there are too few photos to fill the grid without repeating some
 	let stopped = false;
+	let splashEnded = false; // no photos are shown before that
 	let order: number[] = []; // cells not yet changed in this round
 	let busyUntil: number[] = [];
 	let changedAt: number[] = [];
@@ -138,6 +140,7 @@
 
 	// Photos to download: enough for every empty cell, or else for the next changes
 	function needed() {
+		if (!splashEnded) return cellCount - ready.length;
 		const empty = owners().filter((tile) => !tile).length;
 		const soon = Math.ceil(3 / timing.gap); // for 3 seconds
 		return empty || Math.max(soon, 3) - ready.length;
@@ -145,7 +148,7 @@
 
 	function checkWaiting() {
 		if (needed() <= 0) behind = false;
-		waiting = behind || owners().includes(undefined);
+		waiting = behind || (splashEnded ? owners().includes(undefined) : needed() > 0);
 	}
 
 	// Downloads what is needed. Calling it again meanwhile makes it check once more before it ends.
@@ -385,6 +388,7 @@
 
 	// Puts downloaded photos into empty cells. Those that take two wait a little for two free neighbours.
 	function fillEmptyCells(waiting: number) {
+		if (!splashEnded) return;
 		for (;;) {
 			const covering = owners();
 			const pairs = (a: number, b: number) => beside(a, b) && !covering[b];
@@ -411,6 +415,14 @@
 	// Fill the screen as photos arrive, then start changing them
 	async function start() {
 		const before = version;
+		if (!splashEnded) {
+			const showing = playSplash().then(() => {
+				splashEnded = true;
+				if (!stopped) fillEmptyCells(MAX_WAITING);
+			});
+			await fill();
+			await showing;
+		}
 		await fill();
 		if (stopped || before !== version) return; // laid out again meanwhile, which starts over
 		fillEmptyCells(0);
