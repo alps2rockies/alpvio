@@ -58,6 +58,11 @@
   .actions > :last-child { margin-left: auto; }
   .with-text { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .75rem; margin: .6rem 0; }
   .with-text span { flex: 1 1 9rem; }
+  #sources { margin: .6rem 0 1rem; }
+  #sources label { justify-content: flex-start; gap: .75rem; }
+  #sources span { min-width: 0; overflow-wrap: anywhere; }
+  #sources output { flex: none; opacity: .75; }
+  #problem { font-weight: 600; }
   #cache-bar { width: 100%; height: 1rem; }
   #message { min-height: 1.4em; }
 </style>
@@ -86,6 +91,11 @@
     <div id="fields"></div>
     <fieldset>
       <legend>Photos and cache</legend>
+      <div role="group" aria-labelledby="sources-title">
+        <span id="sources-title">Photo sources</span>
+        <p id="problem" role="alert" hidden></p>
+        <div id="sources"></div>
+      </div>
       <label class="field"><span>Check for new photos every</span>
         <input type="range" id="rescan-seconds"></label>
       <div class="with-text">
@@ -419,6 +429,7 @@ function showLayout() {
 const SERVER_ONLY = ["cacheLimit", "maxImageSize", "rescanSeconds", "photosProcessed"]; // shared by all screens
 
 let data = null; // the server's last answer
+let sourceEdits = {}; // name: on or off, not saved yet
 let target = ""; // id of the screen being edited, or "" for the shared settings
 let thisScreen = "";
 try {
@@ -456,6 +467,7 @@ async function call(path, body) {
   }
   if (!response.ok) throw new Error(await response.text());
   data = await response.json();
+  sourceEdits = {};
   render();
   $("info").textContent = `${data.photos.toLocaleString()} photos, last scanned ${new Date(data.scanned * 1000).toLocaleString()}`;
   show(true);
@@ -500,6 +512,7 @@ function render() {
   showMode(values.theme);
   showLayout();
   showCache();
+  showSources();
 }
 
 function nearest(choices, value) {
@@ -520,6 +533,36 @@ setInterval(async () => {
     showTiming();
   } catch { /* try again next time */ }
 }, 20000);
+
+const sourceIsOn = ({ name, on }) => sourceEdits[name] ?? on;
+
+function showSources() {
+  $("problem").textContent = data.problem;
+  $("problem").hidden = !data.problem;
+  $("sources").replaceChildren(...data.sources.map((source) => {
+    const label = document.createElement("label");
+    const box = Object.assign(document.createElement("input"), { type: "checkbox", checked: sourceIsOn(source) });
+    box.onchange = () => {
+      sourceEdits[source.name] = box.checked;
+      $("message").textContent = "";
+      if (data.sources.some(sourceIsOn)) return;
+      sourceEdits[source.name] = box.checked = true;
+      $("message").textContent = "At least one photo source must stay on.";
+    };
+    label.append(box, Object.assign(document.createElement("span"), { textContent: source.name }),
+      Object.assign(document.createElement("output"),
+        { value: `${source.photos.toLocaleString()} ${source.photos === 1 ? "photo" : "photos"}` }));
+    return label;
+  }));
+}
+
+// The sources to turn off, or undefined if nothing was changed. Those that are missing now stay as they are.
+function changedSources() {
+  if (data.sources.every((source) => sourceIsOn(source) === source.on)) return undefined;
+  const listed = data.sources.map(({ name }) => name);
+  return [...data.settings.sourcesOff.filter((name) => !listed.includes(name)),
+    ...data.sources.filter((source) => !sourceIsOn(source)).map(({ name }) => name)];
+}
 
 function showCache() {
   const { bytes, files } = data.cache;
@@ -564,7 +607,10 @@ async function runKeepingEdits(path, body, done) {
   const edits = Object.values(inputs).filter((input) => read(input) !== input.shown)
     .map((input) => [input, input.type === "checkbox" ? input.checked : input === inputs.transition ? read(input) : input.value]);
   const name = $("name").value;
+  const sources = sourceEdits;
   await run(path, body, done);
+  sourceEdits = sources;
+  showSources();
   for (const [input, value] of edits) {
     input.exact = undefined;
     input[input.type === "checkbox" ? "checked" : "value"] = value;
@@ -601,17 +647,21 @@ $("settings").onsubmit = async (event) => {
     // Only what was changed, so that a screen follows the shared settings otherwise
     if (read(input) !== input.shown) changes[key] = read(input);
   }
+  const sourcesOff = changedSources();
   const done = "Saved. Frames will update within a minute.";
+  if (!target && sourcesOff) changes.sourcesOff = sourcesOff;
   if (!target) return run("settings", changes, done);
   // These aren't part of a screen's settings, so they are saved on their own
   const shared = SERVER_ONLY.filter((key) => read(inputs[key]) !== inputs[key].shown)
     .map((key) => [key, read(inputs[key])]);
+  if (sourcesOff) shared.push(["sourcesOff", sourcesOff]);
   const saved = await run("device", { id: target, name: $("name").value, settings: changes }, done);
   if (!shared.length || !saved) return;
   await run("settings", Object.fromEntries(shared), done);
 };
 $("target").onchange = () => {
   target = $("target").value;
+  sourceEdits = {};
   $("message").textContent = "";
   render();
 };

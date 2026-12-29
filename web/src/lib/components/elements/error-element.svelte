@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
+	import * as api from '$lib/index';
 	import { authSecretStore } from '$lib/stores/persist.store';
 	interface Props {
 		message?: string;
@@ -13,6 +15,12 @@
 	}
 
 	let { message = '', authError: authError = false }: Props = $props();
+
+	// The server knows more if its photo folders aren't set up
+	let problem = $state('');
+	onMount(() => {
+		if (!authError) api.getProblem().then((res) => (problem = res.problem), () => {});
+	});
 	let retryMessage = $derived(
 		!authError
 			? 'The page will automatically refresh every 30 seconds until a connection is re-established.'
@@ -51,9 +59,9 @@
 			<button class="text-xl border-frame-primary border-2 rounded-md p-2 m-2" onclick={Authenticate}
 				>Authenticate</button
 			>
-		{:else if message}
+		{:else if problem || message}
 			<p>
-				{message}
+				{problem || message}
 			</p>
 		{:else}
 			<p>

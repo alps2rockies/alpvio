@@ -43,14 +43,16 @@ jobs:
 
       - name: Check that the image starts and serves its pages
         run: |
-          mkdir photos
+          mkdir photos family
           cp web/build/icon-512.png photos/
-          docker run -d --name test -p 8090:8080 -v "$PWD/photos:/photos:ro" \
+          cp web/build/icon-512.png family/
+          docker run -d --name test -p 8090:8080 -v "$PWD/photos:/sources/Photos:ro" \
+            -v "$PWD/family:/sources/Family Photos:ro" \
             -e AUTH_TOKEN=token -e ADMIN_PASSWORD=password folder-to-display:test
           trap 'docker logs test' EXIT
           curl -fsS --retry 15 --retry-delay 1 --retry-all-errors -o /dev/null http://localhost:8090/
           curl -fsS -o /dev/null http://localhost:8090/admin
-          docker logs test 2>&1 | grep 'Found 1 photos'
+          docker logs test 2>&1 | grep 'Found 2 photos'
 
       # Only main (latest) and beta are published. Pull requests stop after the check above.
       - name: Sign in to the GitHub container registry

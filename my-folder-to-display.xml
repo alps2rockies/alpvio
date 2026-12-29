@@ -11,7 +11,7 @@
   <WebUI>http://[IP]:[PORT:8080]/</WebUI>
   <Icon>https://raw.githubusercontent.com/alps2rockies/folder-to-display/b9fc4b32575a1428082297ea9cee39a8b3a376f5/web/static/icon-512.png</Icon>
   <Config Name="Web port" Target="8080" Default="8090" Mode="tcp" Type="Port" Display="always" Required="true" Mask="false">8090</Config>
-  <Config Name="Photos" Target="/photos" Default="/mnt/user/photos" Mode="ro" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/photos</Config>
+  <Config Name="Photos" Target="/sources/Photos" Default="/mnt/user/photos" Description="The end of the container path is the name on the admin page. For more folders, add paths such as /sources/Family, set to Read Only." Mode="ro" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/photos</Config>
   <Config Name="Appdata" Target="/config" Default="/mnt/user/appdata/folder-to-display" Mode="rw" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/folder-to-display</Config>
   <Config Name="Auth token" Target="AUTH_TOKEN" Default="" Description="Letters and numbers only. Open the page with ?authsecret=TOKEN. Blank disables protection." Type="Variable" Display="always" Required="false" Mask="true"></Config>
   <Config Name="Admin password" Target="ADMIN_PASSWORD" Default="" Description="Enables the settings page at /admin. Blank keeps it off." Type="Variable" Display="always" Required="false" Mask="true"></Config>

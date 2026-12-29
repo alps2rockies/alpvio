@@ -18,6 +18,7 @@ done
 cp -a "$old_data" "$new_data"
 sed -e 's|<Name>FolderFrame</Name>|<Name>folder-to-display</Name>|' \
     -e 's|<Repository>folderframe\(:[^<]*\)\{0,1\}</Repository>|<Repository>ghcr.io/alps2rockies/folder-to-display:latest</Repository>|' \
+    -e 's|Target="/photos"|Target="/sources/Photos"|' \
     -e 's|appdata/folderframe\([/"<]\)|appdata/folder-to-display\1|g' \
     "$old_template" > "$new_template"
 echo "Copied settings to $new_data"

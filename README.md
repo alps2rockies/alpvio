@@ -42,7 +42,7 @@ Choose one of these: [docker run](#docker-run), [Docker Compose](#docker-compose
 | Setting | What it is |
 | --- | --- |
 | Port `8080` | The web page inside the container. The examples make it available on port `8090` |
-| `/photos` | Your photo folder, mounted read-only (`:ro`) |
+| `/sources/<name>` | A photo folder, mounted read-only (`:ro`). Add as many as you like, see [Photo sources](#photo-sources) |
 | `/config` | Where settings and the image cache are kept. Use a folder that stays when the container is replaced |
 | `AUTH_TOKEN` | The [access token](#access-token) for the screens. Without it, anyone who can reach the server can see the photos |
 | `ADMIN_PASSWORD` | The password for the [admin page](#admin-page). Without it, that page is off |
@@ -59,7 +59,7 @@ docker run -d \
   --name folder-to-display \
   --restart unless-stopped \
   -p 8090:8080 \
-  -v /path/to/photos:/photos:ro \
+  -v /path/to/photos:/sources/Photos:ro \
   -v /path/to/config:/config \
   -e AUTH_TOKEN=YOUR_TOKEN \
   -e ADMIN_PASSWORD=YOUR_PASSWORD \
@@ -81,7 +81,7 @@ services:
     ports:
       - "8090:8080"
     volumes:
-      - /path/to/photos:/photos:ro
+      - /path/to/photos:/sources/Photos:ro
       - ./config:/config
     environment:
       AUTH_TOKEN: "YOUR_TOKEN"
@@ -108,8 +108,29 @@ If your password contains a `$`, write it as `$$` in this file.
 
 2. Go to Docker tab > Add Container > Template: folder-to-display.
 3. Set your Photos path, "Auth token" and "Admin password", then Apply.
+4. For more photo folders, see [Photo sources](#photo-sources).
 
 Settings and the image cache are kept in `/mnt/user/appdata/folder-to-display`.
+
+### Photo sources
+
+Every folder under `/sources` in the container is a photo source. The end of its path is the name on the
+admin page, where you can turn each one on or off:
+
+| Folder on your server | Path in the container | Name |
+| --- | --- | --- |
+| `/mnt/user/family` | `/sources/Family` | Family |
+| `/mnt/user/travel` | `/sources/Travel Photos` | Travel Photos |
+
+- **Docker:** add a `-v` option or a line under `volumes` for each folder, such as
+  `/mnt/user/family:/sources/Family:ro`. Put it in quotes if the name has spaces.
+- **Unraid:** go to Docker tab > folder-to-display > Edit > "Add another Path, Port, Variable, Label or
+  Device". Choose Path, enter the container path and the host path, set Access Mode to Read Only, then Apply.
+
+Photos that are directly in `/sources`, and not in a folder there, are not shown.
+
+**From an older version:** `/photos` is no longer read. Change that container path to `/sources/Photos`.
+Resized copies are then made again once.
 
 ## First setup
 
@@ -190,6 +211,9 @@ within a minute.
 
 These settings on the admin page are shared by all screens:
 
+- **Photo sources:** which of your [photo folders](#photo-sources) are shown. New ones start turned on, and
+  at least one has to stay on. After you turn one off, screens may still show photos that were already in
+  their list. Reload a screen to stop that at once.
 - **Check for new photos every:** from 10 seconds to 24 hours, 5 minutes at first. "Rescan photos now"
   does it at once.
 - **Max image size:** the longest edge of a resized copy, from 256 to 7680 pixels, 2560 at first.
@@ -302,6 +326,7 @@ The admin page is the easiest way to change settings. They are stored in `/confi
 | `rescanSeconds` | `300` | How often new photos are looked for, 10 to 86400 seconds |
 | `maxImageSize` | `2560` | Longest edge of a resized copy, 256 to 7680 pixels |
 | `photosProcessed` | `4` | Photos processed at once, 4 to 10 |
+| `sourcesOff` | `[]` | Names of the photo sources that are turned off, for example `["Travel Photos"]` |
 | `cacheLimit` | `0` | Maximum cache size in GB, 0 to 1000. `0` means no limit |
 
 If you change `maxImageSize` here instead of on the admin page, the copies in the old size stay in the

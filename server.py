@@ -12,6 +12,7 @@ from PIL import Image, ImageOps
 
 EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
 BATCH = 25
+OLD_PHOTOS = Path("/photos")  # where the container read photos before there were sources
 HERE = Path(__file__).resolve().parent
 WEB = HERE / "web" / "build"
 
@@ -25,6 +26,7 @@ DEFAULTS = {
     "gridWideCells": True, "accent": "contrast",
     "fullscreenOnTap": True, "keepAwake": True,
     "cacheLimit": 0, "maxImageSize": 2560, "rescanSeconds": 300, "photosProcessed": 4,
+    "sourcesOff": [],
 }
 # Features the folder version does not have
 FIXED = {"showClock": False, "showImageDesc": False, "showPeopleDesc": False,
@@ -32,21 +34,65 @@ FIXED = {"showClock": False, "showImageDesc": False, "showPeopleDesc": False,
 
 
 class Library:
-    def __init__(self, root, rescan_seconds):
-        self.root, self.rescan = root, rescan_seconds
+    """The photos of all sources. Each source is a folder tree with a name, and can be turned off."""
+
+    def __init__(self, folders, parent, rescan_seconds, off):
+        self.folders = folders  # name: folder, for those given one by one
+        self.parent = parent  # every folder in this one is a source too
+        self.rescan, self.off = rescan_seconds, set(off)
+        self.sources = {}  # name: {id: file}, also for sources that are off
         self.files, self.decks, self.scanned = {}, {}, 0.0
         self.lock = threading.Lock()
 
     def scan(self):
+        folders = dict(self.folders)
+        if self.parent and self.parent.is_dir():
+            folders.update((f.name, f) for f in self.parent.iterdir()
+                           if f.is_dir() and not f.name.startswith((".", "@")))
+        self.sources = {name: self.scan_source(name, folders[name]) for name in sorted(folders, key=str.lower)}
+        self.scanned = time.time()
+        self.select()
+
+    @staticmethod
+    def scan_source(source, root):
         found = {}
-        for folder, dirs, names in os.walk(self.root):
+        for folder, dirs, names in os.walk(root):
             dirs[:] = [d for d in dirs if not d.startswith((".", "@"))]
             for name in names:
                 if not name.startswith(".") and Path(name).suffix.lower() in EXTENSIONS:
                     path = Path(folder) / name
-                    key = str(uuid.uuid5(uuid.NAMESPACE_URL, path.relative_to(self.root).as_posix()))
+                    # With the source, because two sources can have files with the same name
+                    key = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{source}/{path.relative_to(root).as_posix()}"))
                     found[key] = path
-        self.files, self.scanned = found, time.time()
+        return found
+
+    def select(self):
+        self.files = {k: path for name, found in self.sources.items() if name not in self.off
+                      for k, path in found.items()}
+
+    def set_off(self, names):
+        with self.lock:
+            self.off = set(names)
+            self.select()
+
+    def file(self, key):
+        """Also from sources that are off: screens still ask for photos they have in their list."""
+        return next((found[key] for found in list(self.sources.values()) if key in found), None)
+
+    def listing(self):
+        return [{"name": name, "photos": len(found), "on": name not in self.off}
+                for name, found in self.sources.items()]
+
+    def problem(self):
+        """What to change if there are no photos because of the setup, or an empty text."""
+        if not self.sources:
+            if OLD_PHOTOS.is_dir():
+                return ("Photos are no longer read from /photos. In the container's settings, change the "
+                        "container path /photos to /sources/Photos.")
+            return "No photo sources found. Add a photo folder to the container, for example as /sources/Photos."
+        if all(name in self.off for name in self.sources):
+            return "All photo sources are turned off. Turn one on at the admin page."
+        return ""
 
     def batch(self, client):
         """Shuffled playback: every photo is shown once before any repeats."""
@@ -250,7 +296,7 @@ INTEGERS = ("gridSpeed", "photosAtOnce", "gridColumns", "gridRows", "gridSize", 
             "rescanSeconds", "photosProcessed")
 TENTHS = ("photoTime", "fadeTime", "transitionDuration", "gridInterval", "cacheLimit")
 AUTOMATIC = {"fadeTime": 1, "photosAtOnce": 1}  # one beta stored None, which now means these
-SERVER_ONLY = ("cacheLimit", "maxImageSize", "rescanSeconds", "photosProcessed")  # about the server, so not part of what a screen gets or stores
+SERVER_ONLY = ("cacheLimit", "maxImageSize", "rescanSeconds", "photosProcessed", "sourcesOff")  # about the server, so not part of what a screen gets or stores
 FRAME_SHAPES = {"9:16": 9 / 16, "2:3": 2 / 3, "3:4": 3 / 4, "4:5": 4 / 5, "1:1": 1,
                 "5:4": 5 / 4, "4:3": 4 / 3, "3:2": 3 / 2, "16:9": 16 / 9}
 CHOICES = {"gridShape": tuple(FRAME_SHAPES), "layout": ("single", "splitview", "tripleview", "quadview", "grid"), "style": ("none", "solid", "transition", "blur"),
@@ -266,6 +312,11 @@ PATTERNS = {
 OPTIONAL = ("baseFontSize",)
 OLD_ACCENTS = {"red": "blue", "green": "blue"}
 RETIRED = ("primaryColor", "secondaryColor")  # replaced by the day and night looks
+
+
+def is_name_list(value):
+    return (isinstance(value, list) and len(value) <= 1000
+            and all(isinstance(x, str) and 0 < len(x) <= 255 for x in value))
 
 
 def validate(changes):
@@ -285,6 +336,8 @@ def validate(changes):
                 value = round(value, 1)
         elif key in CHOICES:
             valid = value in CHOICES[key]
+        elif key == "sourcesOff":
+            valid = is_name_list(value)
         elif key in PATTERNS:
             if key in OPTIONAL and value in ("", None):
                 value, valid = None, True
@@ -580,7 +633,8 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
 
         def status(self):
             self.json({"settings": {k: settings[k] for k in DEFAULTS}, "photos": len(library.files),
-                       "scanned": library.scanned, "devices": devices.listing(), "cache": cache.usage()})
+                       "scanned": library.scanned, "sources": library.listing(),
+                       "problem": library.problem(), "devices": devices.listing(), "cache": cache.usage()})
 
         def config_for(self, client):
             own = devices.settings(client)
@@ -630,6 +684,8 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                     return self.json({})
                 if path == "/api/admin/settings":
                     changes = validate(self.read_json())
+                    if "sourcesOff" in changes and library.sources and set(library.sources) <= set(changes["sourcesOff"]):
+                        raise ValueError("At least one photo source must stay on")
                     with save_lock:
                         saved = json.loads(config_path.read_text()) if config_path.exists() else {}
                         saved.update(changes)
@@ -641,6 +697,8 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                         if "cacheLimit" in changes:
                             cache.set_limit(changes["cacheLimit"])
                         library.rescan = settings["rescanSeconds"]
+                        if "sourcesOff" in changes:
+                            library.set_off(changes["sourcesOff"])
                         slots.set_limit(settings["photosProcessed"])
                         if resized:
                             cache.clear()  # copies of the old size would never be used again
@@ -690,13 +748,15 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                     return self.json({"name": devices.name(client)})
                 if parts == ["api", "Cache"]:
                     return self.json({"resizing": cache.resizing})
+                if parts == ["api", "Problem"]:
+                    return self.json({"problem": library.problem()})
                 if parts == ["api", "Asset"]:
                     if client:
                         devices.touch(client)
                     assets = (describe(k, p) for k, p in library.batch(client))
                     return self.json([a for a in assets if a])
                 if len(parts) == 4 and parts[:2] == ["api", "Asset"]:
-                    path = library.files.get(parts[2])
+                    path = library.file(parts[2])
                     if path and parts[3] == "Asset":
                         size = max_size = settings["maxImageSize"]
                         wanted = parse_qs(url.query).get("size", [""])[0]
@@ -731,7 +791,9 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
 
 def main():
     ap = argparse.ArgumentParser(description="Photo frame slideshow from a folder tree")
-    ap.add_argument("photos", type=Path, help="folder to read, including subfolders")
+    ap.add_argument("photos", type=Path, nargs="*",
+                    help="folders to read, including subfolders; each is a source on the admin page")
+    ap.add_argument("--sources", type=Path, help="folder in which every folder is a source")
     ap.add_argument("--host", default="127.0.0.1", help="use 0.0.0.0 to allow other devices")
     ap.add_argument("--port", type=int, default=8080)
     ap.add_argument("--config", type=Path, default=HERE / "config.json")
@@ -741,8 +803,16 @@ def main():
                     help="seconds between folder rescans, until it is saved in the config like --max-size")
     ap.add_argument("--cache", type=Path, default=HERE / ".cache")
     args = ap.parse_args()
-    if not args.photos.is_dir():
-        ap.error(f"not a folder: {args.photos}")
+    if not (args.photos or args.sources):
+        ap.error("no photo folder given")
+    folders = {}
+    for folder in args.photos:
+        if not folder.is_dir():
+            ap.error(f"not a folder: {folder}")
+        folder = folder.resolve()
+        if folder.name in folders:
+            ap.error(f"two folders are named {folder.name}")
+        folders[folder.name] = folder
     user = json.loads(args.config.read_text()) if args.config.exists() else {}
     if "transitionDuration" in user:  # older versions allowed up to 10
         user["transitionDuration"] = min(5, user["transitionDuration"])
@@ -775,10 +845,17 @@ def main():
         temp.write_text(json.dumps(user, indent=2))
         temp.replace(args.config)
     user.update({k: v for k, v in AUTOMATIC.items() if k in user and user[k] is None})
+    if not is_name_list(user.get("sourcesOff", [])):
+        print("Ignoring sourcesOff in the config, which must be a list of names")
+        del user["sourcesOff"]
     settings = {**DEFAULTS, **user, **FIXED}
     cache = Cache(args.cache, settings["cacheLimit"])
-    library = Library(args.photos.resolve(), settings["rescanSeconds"])
+    library = Library(folders, args.sources, settings["rescanSeconds"], settings["sourcesOff"])
     library.scan()
+    for source in library.listing():
+        print(f"Source {source['name']}: {source['photos']} photos{'' if source['on'] else ' (off)'}")
+    if library.problem():
+        print(f"WARNING: {library.problem()}")
     print(f"Found {len(library.files)} photos. Open http://{args.host}:{args.port}")
     token = os.environ.get("AUTH_TOKEN", "").strip()
     if token:
