@@ -8,11 +8,12 @@
 	let { next, back, pause }: Props = $props();
 
 	function onkeydown(event: KeyboardEvent) {
-		// Arrows and space belong to the sliders and checkboxes there
+		// Arrows belong to the sliders there
 		if ((event.target as Element | null)?.closest?.('[data-quick-settings]')) return;
-		const action = { ArrowRight: next, ArrowLeft: back, ' ': pause }[event.key];
+		const action = { ArrowRight: next, ArrowLeft: back, ArrowUp: pause, ArrowDown: pause }[event.key];
 		if (!action) return;
 		event.preventDefault();
+		if (action === pause && event.repeat) return; // held down
 		action();
 	}
 </script>

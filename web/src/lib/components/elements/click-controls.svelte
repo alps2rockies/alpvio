@@ -53,6 +53,7 @@
 	}
 
 	function use(action: () => void) {
+		(document.activeElement as HTMLElement | null)?.blur(); // so that the space bar doesn't press it again
 		if (!ignoreClick) action();
 		ignoreClick = false;
 	}
@@ -77,6 +78,7 @@
 		type="button"
 		tabindex="-1"
 		data-control={place}
+		data-shown={visible || reminder || undefined}
 		class="group fixed top-1/2 z-90 grid size-24 -translate-y-1/2 place-items-center outline-none {position} {visible ||
 		reminder
 			? 'cursor-pointer'

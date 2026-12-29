@@ -25,6 +25,9 @@
 
 	const SAVE_DELAY_MS = 300;
 	const SHIELD_RETRY_MS = 3000;
+	const SHIELD_FLASH_MS = 1000;
+	const DOUBLE_TAP_MS = 350; // between the two taps, and the longest a tap can be
+	const DOUBLE_TAP_DISTANCE = 40;
 	const BUTTON_HIDE_MS = 2000;
 	const MENU_HIDE_MS = 60000;
 
@@ -191,6 +194,74 @@
 		});
 	}
 
+	// The space bar and a double tap only turn it on, so that no accident can bring the other photos back
+	let shieldFlash = $state(false);
+	let flashTimer: number | undefined;
+
+	function shieldOn() {
+		if (!shield) toggleShield();
+		shieldFlash = true;
+		window.clearTimeout(flashTimer);
+		flashTimer = window.setTimeout(() => (shieldFlash = false), SHIELD_FLASH_MS);
+	}
+
+	const shieldReady = () => !!$configStore.defaultSource || shield;
+
+	function onSpace(event: KeyboardEvent) {
+		if (event.key !== ' ' || event.ctrlKey || event.altKey || event.metaKey || !shieldReady()) return;
+		// Space belongs to the menu's own controls, and to the field for the access token
+		if ((event.target as Element | null)?.closest?.('[data-quick-settings], input, button:not([data-control])')) return;
+		event.preventDefault();
+		if (!event.repeat) shieldOn();
+	}
+
+	interface Tap {
+		x: number;
+		y: number;
+		time: number;
+	}
+	let press: Tap | undefined; // a finger that is down now
+	let lastTap: Tap | undefined;
+	let ignoreClick = false; // of the second tap, which can land on a symbol that the first one made appear
+
+	const near = (a: Tap, b: Tap) =>
+		b.time - a.time < DOUBLE_TAP_MS && Math.hypot(a.x - b.x, a.y - b.y) < DOUBLE_TAP_DISTANCE;
+	const tapAt = (event: PointerEvent): Tap => ({ x: event.clientX, y: event.clientY, time: event.timeStamp });
+
+	function onTapStart(event: PointerEvent) {
+		ignoreClick = false;
+		press = undefined;
+		if (event.pointerType !== 'touch') return;
+		const second = !!lastTap && near(lastTap, tapAt(event));
+		// Taps on a symbol that was already showing are for that symbol, however quick they are
+		const forOther =
+			!event.isPrimary ||
+			open ||
+			root.contains(event.target as Node) ||
+			(!second && !!(event.target as Element).closest('[data-shown], input, button:not([data-control])'));
+		if (forOther) lastTap = undefined;
+		else press = tapAt(event);
+	}
+
+	function onTapEnd(event: PointerEvent) {
+		if (!press) return;
+		const tap = tapAt(event);
+		const second = !!lastTap && near(lastTap, press);
+		const valid = near(press, tap);
+		press = undefined;
+		lastTap = valid ? tap : undefined;
+		if (!valid || !second || !shieldReady()) return;
+		ignoreClick = true;
+		shieldOn();
+	}
+
+	const onTapCancel = () => (press = lastTap = undefined);
+
+	function onClick(event: MouseEvent) {
+		if (ignoreClick) event.stopPropagation();
+		ignoreClick = false;
+	}
+
 	async function openAdmin(event: MouseEvent) {
 		event.preventDefault();
 		await save();
@@ -207,17 +278,29 @@
 		const activity = ['mousemove', 'click', 'keydown', 'input'];
 		activity.forEach((name) => window.addEventListener(name, onActivity));
 		window.addEventListener('pointerdown', onPointerDown);
+		// Before the slideshow or the menu handle them
+		window.addEventListener('pointerdown', onTapStart, true);
+		window.addEventListener('pointerup', onTapEnd, true);
+		window.addEventListener('pointercancel', onTapCancel, true);
+		window.addEventListener('click', onClick, true);
+		window.addEventListener('keydown', onSpace);
 		const onFullscreen = () => (isFullscreen = !!document.fullscreenElement);
 		window.addEventListener('keydown', onKeyDown);
 		document.addEventListener('fullscreenchange', onFullscreen);
 		return () => {
 			activity.forEach((name) => window.removeEventListener(name, onActivity));
 			window.removeEventListener('pointerdown', onPointerDown);
+			window.removeEventListener('pointerdown', onTapStart, true);
+			window.removeEventListener('pointerup', onTapEnd, true);
+			window.removeEventListener('pointercancel', onTapCancel, true);
+			window.removeEventListener('click', onClick, true);
+			window.removeEventListener('keydown', onSpace);
 			window.removeEventListener('keydown', onKeyDown);
 			document.removeEventListener('fullscreenchange', onFullscreen);
 			window.clearTimeout(hideTimer);
 			window.clearTimeout(saveTimer);
 			window.clearTimeout(shieldTimer);
+			window.clearTimeout(flashTimer);
 		};
 	});
 </script>
@@ -233,6 +316,22 @@
 		{text}
 	</label>
 {/snippet}
+
+{#if shieldFlash}
+	<div
+		id="shield-flash"
+		class="pointer-events-none fixed top-1/2 left-1/2 z-200 grid size-28 -translate-1/2 place-items-center rounded-full bg-frame-secondary/60 text-frame-primary"
+	>
+		<Icon path={mdiShieldCheck} size="4.5rem" ariaHidden />
+	</div>
+{:else if message && $shieldPending && !open}
+	<p
+		id="shield-message"
+		class="pointer-events-none fixed top-1/2 left-1/2 z-200 w-max max-w-[90vw] -translate-1/2 text-center text-xl text-frame-primary"
+	>
+		{message}
+	</p>
+{/if}
 
 <div bind:this={root} data-quick-settings>
 	{#if buttonVisible || open}

@@ -192,6 +192,8 @@ you mark a source as Default on the [admin page](#photos-and-image-cache). All o
 screen at once, and back can't return to them. If the default source has no photos, the screen says so
 instead of showing others. It works even if that source is turned off for the normal slideshow.
 
+The space bar, or a double tap on a touch screen, turns the shield on too. Only its button turns it off.
+
 The menu needs the access token but not the admin password, so anyone at a signed-in screen can use it.
 
 ### Back, pause and forward
@@ -203,7 +205,8 @@ paused.
 In the grid, forward changes all photos at once, and back returns to the page before, up to 10 pages. The
 symbol pulses while the photos load, which can take a while in a large grid with an empty image cache.
 
-On a keyboard, the left and right arrows do the same as the symbols, and the space bar pauses.
+On a keyboard, the left and right arrows do the same as the symbols, and the up and down arrows pause and
+resume.
 
 ### Admin page
 
