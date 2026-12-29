@@ -21,7 +21,7 @@ DEFAULTS = {
     "showProgressBar": True, "showPhotoDate": True, "photoDateFormat": "MM/dd/yyyy",
     "showAlbumName": False, "style": "none", "language": "en",
     "baseFontSize": None, "theme": "night", "background": "blur", "borderSize": 2,
-    "gridWideCells": True, "accentColor": 0,
+    "gridWideCells": True, "accent": "contrast",
     "fullscreenOnTap": True, "keepAwake": True,
     "cacheLimit": 0, "maxImageSize": 2560, "rescanSeconds": 300,
 }
@@ -207,7 +207,7 @@ def render(path, max_size, cache):
 
 
 BOOLEANS = ("fullscreenOnTap", "keepAwake", "gridWideCells", "imageZoom", "imagePan", "imageFill", "showProgressBar", "showPhotoDate", "showAlbumName")
-NUMBERS = {"gridSpeed": (1, 250), "photoTime": (1, 3600), "fadeTime": (0, 5), "photosAtOnce": (1, 40),
+NUMBERS = {"gridSpeed": (1, 400), "photoTime": (1, 3600), "fadeTime": (0, 5), "photosAtOnce": (1, 40),
            "interval": (1, 3600), "transitionDuration": (0, 5), "gridInterval": (0.1, 5), "gridChangeCount": (1, 30),
            "gridColumns": (1, 20), "gridRows": (1, 20), "gridSize": (1, 20),
            "borderSize": (0, 40), "accentColor": (0, 35), "cacheLimit": (0, 1000),
@@ -220,6 +220,7 @@ SERVER_ONLY = ("cacheLimit", "maxImageSize", "rescanSeconds")  # about the serve
 FRAME_SHAPES = {"9:16": 9 / 16, "2:3": 2 / 3, "3:4": 3 / 4, "4:5": 4 / 5, "1:1": 1,
                 "5:4": 5 / 4, "4:3": 4 / 3, "3:2": 3 / 2, "16:9": 16 / 9}
 CHOICES = {"gridShape": tuple(FRAME_SHAPES), "layout": ("single", "splitview", "tripleview", "quadview", "grid"), "style": ("none", "solid", "transition", "blur"),
+           "accent": ("red", "green", "purple", "lightgrey", "darkgrey", "contrast"),
            "theme": ("night", "day", "auto"),
            "background": ("blur", "black", "offblack", "darkgrey", "grey", "lightgrey", "white")}
 PATTERNS = {
@@ -303,7 +304,16 @@ def convert_timing(old):
 def convert_speed(old):
     """The number of photos every 10 seconds that keeps each photo in the grid as long as before."""
     old = {**DEFAULTS, **old}
-    return {"gridSpeed": min(250, max(1, round(grid_photos(old) * 10 / old["photoTime"])))}
+    return {"gridSpeed": min(400, max(1, round(grid_photos(old) * 10 / old["photoTime"])))}
+
+
+def convert_accent(old):
+    """The nearest of the fixed accent colors for a position on the older color slider, where 0 was tan."""
+    position = old.get("accentColor", 0)
+    hue = 39 + position * 10
+    hues = {"red": 0, "green": 130, "purple": 275}
+    nearest = min(hues, key=lambda k: abs((hue - hues[k] + 180) % 360 - 180))
+    return {"accent": nearest if position else "contrast"}
 
 
 # What a screen's own menu may change. It needs only the access token, not the admin password.
@@ -358,7 +368,7 @@ class Devices:
             newer = {k: known.pop(k) for k in (
                 "theme", "background", "borderSize", "gridWideCells", "gridSize", "gridShape",
                 "accentColor", "fullscreenOnTap", "keepAwake", "photoTime", "fadeTime", "photosAtOnce",
-                "gridSpeed") if k in known}
+                "gridSpeed", "accent") if k in known}
             if known.get("layout") == "quadview":
                 newer["layout"], known["layout"] = "quadview", "tripleview"
             for number, low, high in (("gridColumns", 1, 16), ("gridRows", 1, 16), ("gridChangeCount", 1, 10),
@@ -534,7 +544,7 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
 
         def config_for(self, client):
             own = devices.settings(client)
-            return {k: v for k, v in {**settings, **own}.items() if k not in (*SERVER_ONLY, *OLD_GRID, *OLD_TIMING)}
+            return {k: v for k, v in {**settings, **own}.items() if k not in (*SERVER_ONLY, *OLD_GRID, *OLD_TIMING, "accentColor")}
 
         def read_json(self):
             length = int(self.headers.get("Content-Length", 0))
@@ -706,7 +716,7 @@ def main():
         convert_grid(item["settings"], user)
     convert_grid(user, {})
     # Only once each: afterwards the new setting counts, and the older ones may be out of date
-    for new, convert in (("photoTime", convert_timing), ("gridSpeed", convert_speed)):
+    for new, convert in (("photoTime", convert_timing), ("gridSpeed", convert_speed), ("accent", convert_accent)):
         if user and new not in user:
             shared = convert(user)
             for item in devices.items.values():

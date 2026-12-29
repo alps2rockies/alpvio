@@ -18,7 +18,7 @@
   "theme": "night",
   "background": "blur",
   "borderSize": 2,
-  "accentColor": 0,
+  "accent": "contrast",
   "fullscreenOnTap": true,
   "keepAwake": true,
   "gridWideCells": true,

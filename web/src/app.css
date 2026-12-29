@@ -80,7 +80,7 @@
 
 :root {
 	/* Default colors */
-	--primary-color: #f5deb3;
+	--primary-color: #ffffff;
 	--secondary-color: #000000;
 	--panel-color: #171717;
 	--panel-text-color: #ffffff;
@@ -100,7 +100,7 @@
 }
 
 :root[data-tone='light'] {
-	--primary-color: #111827;
+	--primary-color: #000000;
 	/* Keeps dark text and buttons readable on dark photos */
 	--frame-halo: drop-shadow(0 0 2px #fff) drop-shadow(0 0 4px #fff);
 }

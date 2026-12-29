@@ -105,32 +105,26 @@ function duration(seconds) {
   return `${Math.round((seconds / size) * 10) / 10}\u00a0${unit}`;
 }
 
-const hueOf = (position) => (39 + position * 10) % 360;
-
-function colorName(position) {
-  if (!position) return "Tan";
-  const names = [[15, "Red"], [45, "Orange"], [70, "Yellow"], [90, "Lime"], [150, "Green"], [175, "Teal"],
-    [200, "Cyan"], [250, "Blue"], [290, "Purple"], [330, "Pink"], [345, "Rose"], [360, "Red"]];
-  return names.find(([end]) => hueOf(position) < end)[1];
-}
-
-// The same function as web/src/lib/hooks/accent.ts: a shade that is readable on the background
-function accentOn(position, background) {
+// The same as web/src/lib/hooks/accent.ts: a shade that is readable on the background
+function accentOn(name, background) {
   const luminance = (color) => {
     const [r, g, b] = color.map((x) => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4));
     return 0.2126 * r + 0.7152 * g + 0.0722 * b;
   };
-  const rgb = (hue, light) => [0, 8, 4].map((n) => {
+  const rgb = (hue, saturation, light) => [0, 8, 4].map((n) => {
     const k = (n + hue / 30) % 12;
-    return light - 0.8 * Math.min(light, 1 - light) * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+    return light - saturation * Math.min(light, 1 - light) * Math.max(-1, Math.min(k - 3, 9 - k, 1));
   });
+  const accents = { red: [0, 0.8, 0.5], green: [130, 0.6, 0.4], purple: [275, 0.65, 0.5], lightgrey: [0, 0, 0.83],
+    darkgrey: [0, 0, 0.33] };
   const behind = luminance([1, 3, 5].map((i) => parseInt(background.slice(i, i + 2), 16) / 255)) + 0.05;
   const onDark = behind < 0.23;
-  if (!position && onDark) return "#f5deb3";
-  const hue = hueOf(position);
-  for (let light = onDark ? 80 : 45; light > 0 && light < 100; light += onDark ? 1 : -1) {
-    const color = luminance(rgb(hue, light / 100)) + 0.05;
-    if (Math.max(color, behind) / Math.min(color, behind) >= 4.5) return `hsl(${hue} 80% ${light}%)`;
+  if (name in accents) {
+    const [hue, saturation, start] = accents[name];
+    for (let light = Math.round(start * 100); light > 0 && light < 100; light += onDark ? 1 : -1) {
+      const color = luminance(rgb(hue, saturation, light / 100)) + 0.05;
+      if (Math.max(color, behind) / Math.min(color, behind) >= 4.5) return `hsl(${hue} ${saturation * 100}% ${light}%)`;
+    }
   }
   return onDark ? "#ffffff" : "#000000";
 }
@@ -165,7 +159,7 @@ function photoCountText(gridSize) {
 // What the timing settings lead to: the same numbers as in web/src/lib/constants/timing.ts
 function timing() {
   const { photos } = photoCount();
-  const speed = Math.min(read(inputs.gridSpeed), photos * 10);
+  const speed = Math.min(read(inputs.gridSpeed), photos * 30);
   return { speed, fade: Math.min(3 * speed ** -0.3, (photos * 10 / speed) * 0.7) };
 }
 
@@ -180,16 +174,26 @@ function fadeText(chosen) {
   return duration(chosen) + (chosen > limit ? `, limited to ${duration(limit)}` : "");
 }
 
+const BACKGROUNDS = {
+  blur: ["Blur", "radial-gradient(circle at 30% 30%, #f9a8d4, transparent 60%), radial-gradient(circle at 75% 70%, #60a5fa, #6d28d9)"],
+  black: ["Black", "#000000"], offblack: ["Off black", "#141414"], darkgrey: ["Dark grey", "#333333"],
+  grey: ["Grey", "#808080"], lightgrey: ["Light grey", "#d3d3d3"], white: ["White", "#ffffff"],
+};
+const ACCENTS = {
+  red: ["Red", "hsl(0 80% 50%)"], green: ["Green", "hsl(130 60% 40%)"], purple: ["Purple", "hsl(275 65% 50%)"],
+  lightgrey: ["Light grey", "#d3d3d3"], darkgrey: ["Dark grey", "#545454"],
+  contrast: ["Black by day, white by night", "linear-gradient(135deg, #000 50%, #fff 50%)"],
+};
 const GROUPS = {
   Slideshow: [
     ["layout", "Layout", [["single", "Single"], ["splitview", "Split view"],
       ["tripleview", "Triple view"], ["quadview", "Quad view"], ["grid", "Grid"]]],
-    ["gridSpeed", "Grid: photos every 10 s", "range", { min: 1, max: 250, show: speedText }],
+    ["gridSpeed", "Grid: photos every 10 s", "range", { min: 1, max: 400, show: speedText }],
     ["photoTime", "Time each photo stays", "range", { choices: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20,
       25, 30, 40, 50, 60, 90, 120, 180, 300, 600, 900, 1800, 3600], show: duration }],
     ["fadeTime", "Animation length", "range", { max: 5, step: 0.1, show: fadeText }],
-    ["background", "Background", "swatches"],
-    ["accentColor", "Accent color", "range", { max: 35, show: colorName }],
+    ["background", "Background", "swatches", BACKGROUNDS],
+    ["accent", "Accent color", "swatches", ACCENTS],
     ["borderSize", "Border size (between photos)", "range", { max: 40 }],
     ["gridSize", "Grid size", "range", { min: 1, max: 20, show: photoCountText }],
     ["gridShape", "Grid: frame shape", "range", { choices: Object.keys(SHAPES),
@@ -203,11 +207,6 @@ const GROUPS = {
     ["fullscreenOnTap", "Fullscreen on first tap", "checkbox"],
     ["keepAwake", "Keep screen on (HTTPS)", "checkbox"],
   ],
-};
-const BACKGROUNDS = {
-  blur: ["Blur", "radial-gradient(circle at 30% 30%, #f9a8d4, transparent 60%), radial-gradient(circle at 75% 70%, #60a5fa, #6d28d9)"],
-  black: ["Black", "#000000"], offblack: ["Off black", "#141414"], darkgrey: ["Dark grey", "#333333"],
-  grey: ["Grey", "#808080"], lightgrey: ["Light grey", "#d3d3d3"], white: ["White", "#ffffff"],
 };
 // Each press of the mode button goes to the next one
 const MODES = {
@@ -257,19 +256,19 @@ for (const [title, fields] of Object.entries(GROUPS)) {
     if (type === "swatches") {
       const output = document.createElement("output");
       const row = Object.assign(document.createElement("span"), { className: "swatches" });
-      for (const [value, [name, look]] of Object.entries(BACKGROUNDS)) {
+      for (const [value, [name, look]] of Object.entries(range)) {
         const button = Object.assign(document.createElement("button"), { type: "button", title: name });
         button.setAttribute("aria-label", `${text}: ${name}`);
         button.style.background = look;
         button.onclick = () => {
           input.value = value;
-          input.oninput();
+          input.dispatchEvent(new Event("input"));
         };
         button.dataset.value = value;
         row.append(button);
       }
       input.oninput = () => {
-        output.value = BACKGROUNDS[input.value]?.[0] || "";
+        output.value = range[input.value]?.[0] || "";
         for (const button of row.children) {
           button.setAttribute("aria-pressed", button.dataset.value === input.value);
         }
@@ -305,12 +304,12 @@ for (const key of ["gridShape", "gridWideCells"]) {
 for (const key of ["photoTime", "gridSize", "gridShape", "gridWideCells"]) {
   inputs[key].addEventListener("input", showTiming);
 }
-inputs.accentColor.addEventListener("input", showAccent);
+inputs.accent.addEventListener("input", showAccent);
 inputs.layout.addEventListener("input", showLayout);
 
 function showAccent() {
   const day = document.documentElement.dataset.theme === "day";
-  document.documentElement.style.setProperty("--accent", accentOn(read(inputs.accentColor), day ? "#ffffff" : "#171717"));
+  document.documentElement.style.setProperty("--accent", accentOn(read(inputs.accent), day ? "#ffffff" : "#171717"));
 }
 
 function showTiming() {

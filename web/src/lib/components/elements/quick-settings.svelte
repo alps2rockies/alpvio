@@ -261,7 +261,7 @@
 						class="w-full"
 						type="range"
 						min="1"
-						max="250"
+						max="400"
 						value={values.gridSpeed}
 						aria-valuetext={speedText}
 						oninput={(event) => change({ gridSpeed: event.currentTarget.valueAsNumber })}

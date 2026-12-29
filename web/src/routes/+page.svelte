@@ -19,7 +19,7 @@
 		'theme',
 		'background',
 		'borderSize',
-		'accentColor',
+		'accent',
 		'fullscreenOnTap',
 		'keepAwake',
 		'fadeTime',

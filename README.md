@@ -59,10 +59,10 @@ yourself, add `client` to the start page: `/?authsecret=YOUR_TOKEN&client=kitche
 Screens are stored in `devices.json`, beside `config.json`.
 
 ## Settings (config.json; restart after editing by hand)
-- `gridSpeed`: how many photos the grid changes every 10 seconds, 1 to 250. They change one at a time, evenly
-  spaced. The transition follows from it: 3 seconds at 1, getting gradually shorter to 0.6 seconds at 250.
-  Transitions in different frames overlap at faster settings. Each photo stays for at least a second, so a grid
-  of fewer than 25 photos has a lower limit. A slow server, network or screen shows fewer
+- `gridSpeed`: how many photos the grid changes every 10 seconds, 1 to 400. They change one at a time, evenly
+  spaced. The transition follows from it: 3 seconds at 1, getting gradually shorter to 0.5 seconds at 400.
+  Transitions in different frames overlap at faster settings. No frame changes more than 3 times a second,
+  because flashing can be harmful, so a grid of 13 photos or fewer has a lower limit. A slow server, network or screen shows fewer
 - `photoTime`: how long photos stay in the other layouts, 1 to 3600 seconds
 - `fadeTime`: length of the transition in the other layouts, 0 to 5 seconds, but at most 70% of `photoTime`
 - `layout`: `splitview` shows two photos side by side, whatever their shape. `tripleview` shows three
@@ -84,8 +84,10 @@ Screens are stored in `devices.json`, beside `config.json`.
   used in every layout, whatever the `theme`
 - `borderSize`: space between photos shown together, 0 to 40 pixels. It has the color of the background;
   with `blur` that is black, or off-white in `day`
-- `accentColor`: 0 to 35, the color of captions, the menu button and the controls. 0 is tan, and each step
-  is 10 degrees further around the color wheel. It gets lighter or darker to stay readable
+- `accent`: the color of captions, the menu button and the controls: `red`, `green`, `purple`, `lightgrey`,
+  `darkgrey` or `contrast` (the default), which is black in `day` and white in `night`. A chosen `background`
+  counts instead of the mode where the color is on it. Colors get lighter or darker as far as needed to stay
+  readable. `accentColor` from older versions is converted once to the closest of these; tan becomes `contrast`
 - `fullscreenOnTap`, `keepAwake`: for phones and tablets; computers and TVs ignore them. The first tap opens
   full screen (not on iPhones, which don't offer it to web pages), and the screen doesn't go to sleep.
   Browsers offer the second one over HTTPS only, so it needs a reverse proxy with a certificate that the
