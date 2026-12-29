@@ -1,6 +1,6 @@
 # Folder to Display
 
-The ImmichFrame slideshow, reading photos from a folder tree instead of Immich.
+The ImmichFrame slideshow, heavily modified and reading photos from a folder tree instead of Immich.
 
 ## Run
     python3 -m venv .venv
