@@ -1,24 +1,25 @@
 import type { ClientSettingsDto } from '$lib/immichFrameApi';
 
-// Three settings: how long a photo stays, how many change at once, and how long the fade takes.
-// All times are in seconds. The same numbers are in admin.html.
-const MAX_PER_SECOND = 50; // new grid photos that a server and a network can keep up with
+// All times are in seconds. The numbers for the grid are also in admin.html.
 const FADE_LIMIT = 0.7; // a photo has faded in before it is replaced, which can be a little early
+const SLOWEST_FADE = 3;
+const FADE_CURVE = 0.3; // how quickly fades get shorter: 1.5 s at 10 photos every 10 seconds, 0.6 s at 250
+const MIN_TIME = 1; // no grid photo stays shorter than this, so that a small grid doesn't flash
 
 export const photoTime = (settings: ClientSettingsDto) => settings.photoTime ?? 20;
 
-const fadeFor = (settings: ClientSettingsDto, time: number) =>
-	Math.min(settings.fadeTime ?? 1, time * FADE_LIMIT);
-
-export const slideFade = (settings: ClientSettingsDto) => fadeFor(settings, photoTime(settings));
+export const slideFade = (settings: ClientSettingsDto) =>
+	Math.min(settings.fadeTime ?? 1, photoTime(settings) * FADE_LIMIT);
 
 /**
- * For a grid showing this many photos: how long they stay, how many change together, and how often.
- * Fades of different photos may overlap.
+ * The grid changes one photo at a time, evenly spaced. `gridSpeed` is the number every 10 seconds.
+ * Returns that number for a grid showing this many photos, the time between changes, how long each
+ * photo stays, and the length of its fade. Fades of different photos may overlap.
  */
 export function gridTiming(settings: ClientSettingsDto, photos: number) {
 	const shown = Math.max(1, photos);
-	const time = Math.max(photoTime(settings), shown / MAX_PER_SECOND);
-	const count = Math.min(shown, settings.photosAtOnce ?? 1);
-	return { time, count, gap: (time * count) / shown, fade: fadeFor(settings, time) };
+	const speed = Math.min(settings.gridSpeed ?? 4, (shown * 10) / MIN_TIME);
+	const gap = 10 / speed;
+	const time = shown * gap;
+	return { speed, gap, time, fade: Math.min(SLOWEST_FADE * speed ** -FADE_CURVE, time * FADE_LIMIT) };
 }

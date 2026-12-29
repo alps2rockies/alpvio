@@ -26,7 +26,7 @@
 		'imageZoom',
 		'imagePan',
 		'imageFill',
-		'photosAtOnce',
+		'gridSpeed',
 		'gridSize',
 		'gridShape',
 		'gridWideCells',

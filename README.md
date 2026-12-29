@@ -59,13 +59,12 @@ yourself, add `client` to the start page: `/?authsecret=YOUR_TOKEN&client=kitche
 Screens are stored in `devices.json`, beside `config.json`.
 
 ## Settings (config.json; restart after editing by hand)
-- `photoTime`: how long each photo stays on screen, 1 to 3600 seconds, in every layout. In the grid it is an
-  average, and changes are spread evenly over it. The grid shows at most 50 new photos a second, so with 240
-  photos on screen each stays for at least 4.8 seconds. A slow server or network shows fewer
-- `photosAtOnce`: 1 to 40 grid photos that change together. The time between changes follows from it and the
-  photo time
-- `fadeTime`: length of the fade, 0 to 5 seconds, but at most 70% of the photo time. Fades of different grid
-  photos may overlap
+- `gridSpeed`: how many photos the grid changes every 10 seconds, 1 to 250. They change one at a time, evenly
+  spaced. The transition follows from it: 3 seconds at 1, getting gradually shorter to 0.6 seconds at 250.
+  Transitions in different frames overlap at faster settings. Each photo stays for at least a second, so a grid
+  of fewer than 25 photos has a lower limit. A slow server, network or screen shows fewer
+- `photoTime`: how long photos stay in the other layouts, 1 to 3600 seconds
+- `fadeTime`: length of the transition in the other layouts, 0 to 5 seconds, but at most 70% of `photoTime`
 - `layout`: `splitview` shows two photos side by side, whatever their shape. `tripleview` shows three
   portrait photos and `quadview` four, of which a landscape photo takes the place of two;
   `grid` shows many photos at once, changing a few at a time; `single` shows one at a time
@@ -91,8 +90,8 @@ Screens are stored in `devices.json`, beside `config.json`.
   full screen (not on iPhones, which don't offer it to web pages), and the screen doesn't go to sleep.
   Browsers offer the second one over HTTPS only, so it needs a reverse proxy with a certificate that the
   device trusts. Without that, set the device itself to stay on
-- `interval`, `transitionDuration`, `gridChangeCount` and `gridInterval` from older versions are converted once
-  to the closest match, and no longer used after that
+- `photosAtOnce`, `interval`, `transitionDuration`, `gridChangeCount` and `gridInterval` from older versions
+  are converted once to the closest match, and no longer used after that
 - `imageZoom`, `imagePan`, `imageFill`, `showProgressBar`: true or false
 - `showPhotoDate`, `photoDateFormat`: date from EXIF, else file modified time
 - `showAlbumName`: shows the parent folder name

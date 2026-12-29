@@ -49,7 +49,6 @@
 
 	let tiles: Tile[] = $state.raw([]);
 	const timing = $derived(gridTiming($configStore, tiles.length));
-	const changeCount = $derived(timing.count);
 	const fadeMs = $derived(timing.fade * 1000);
 	let status: ProgressBarStatus = $state(ProgressBarStatus.Playing);
 	let cursorVisible = $state(false);
@@ -129,8 +128,8 @@
 	// Photos to download: enough for every empty cell, or else for the next changes
 	function needed() {
 		const empty = owners().filter((tile) => !tile).length;
-		const soon = Math.ceil((tiles.length / timing.time) * 3); // for 3 seconds
-		return empty || Math.max(soon, Math.min(changeCount * 3, changeCount + 20)) - ready.length;
+		const soon = Math.ceil(3 / timing.gap); // for 3 seconds
+		return empty || Math.max(soon, 3) - ready.length;
 	}
 
 	// Downloads what is needed. Calling it again meanwhile makes it check once more before it ends.
@@ -175,7 +174,7 @@
 					}
 					const [asset] = queue.splice(index, 1);
 					// Asks for the next batch in time, so that a fast grid doesn't wait for it
-					if (queue.length < tiles.length / timing.time) fetchMore().catch(() => {});
+					if (queue.length < 1 / timing.gap) fetchMore().catch(() => {});
 					const downloading = download(asset);
 					pending.set(asset.id, downloading);
 					try {
@@ -286,32 +285,25 @@
 			.map(({ cell }) => cell);
 	}
 
-	// Changes photos in random places, each cell once per round; cells still fading are left alone
+	// Changes a photo in a random place, each cell once per round; cells still fading are left alone
 	function change() {
-		const changed: (typeof history)[number] = [];
-		const now = performance.now(); // fixed, so that no cell changes twice
-		let count = 0;
-		for (let pass = 0; pass < 2 && count < changeCount; pass++) {
-			if (pass || !order.length) {
-				order = newRound();
-			}
-			for (const cell of [...order]) {
-				if (count >= changeCount || !ready.length) break;
-				if (!order.includes(cell)) continue; // changed together with another cell
+		const now = performance.now();
+		for (let pass = 0; pass < 2 && ready.length; pass++) {
+			if (pass || !order.length) order = newRound();
+			for (const cell of order) {
 				const added = placeAt(cell, owners(), now);
 				if (!added) continue;
 				const used = added.map((x) => x.photo);
 				ready = ready.filter((photo) => !used.includes(photo));
-				for (const old of show(added)) {
-					changed.push({ cell: old.cell, span: old.span, asset: old.photo.asset });
-				}
+				history.push(
+					show(added).map((old) => ({ cell: old.cell, span: old.span, asset: old.photo.asset }))
+				);
 				const covered = added.flatMap((x) => (x.span === 2 ? [x.cell, x.cell + step] : [x.cell]));
 				order = order.filter((x) => !covered.includes(x));
-				count += added.length;
+				pass = 2;
+				break;
 			}
-			if (!ready.length) break;
 		}
-		if (changed.length) history.push(changed);
 		if (history.length > 50) history.shift();
 		fill();
 	}
@@ -438,7 +430,7 @@
 		ready = [...shown, ...ready];
 		fillEmptyCells(MAX_WAITING);
 		// Photos that no longer fit come first when the next ones are needed
-		const extra = ready.splice(Math.max(MAX_WAITING, changeCount));
+		const extra = ready.splice(MAX_WAITING);
 		queue = [...extra.map((photo) => photo.asset), ...queue];
 		for (const photo of extra) URL.revokeObjectURL(photo.url);
 		start();
@@ -470,9 +462,9 @@
 		untrack(layOut);
 	});
 
-	// A shorter time applies now, not only after a long wait that already started
+	// A faster speed applies now, not only after a long wait that already started
 	$effect(() => {
-		void [$configStore.photoTime, $configStore.photosAtOnce];
+		void $configStore.gridSpeed;
 		untrack(() => {
 			if (timer !== undefined) schedule();
 		});

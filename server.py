@@ -15,7 +15,7 @@ HERE = Path(__file__).resolve().parent
 WEB = HERE / "web" / "build"
 
 DEFAULTS = {
-    "photoTime": 20, "fadeTime": 1, "photosAtOnce": 1, "layout": "splitview",
+    "photoTime": 20, "fadeTime": 1, "gridSpeed": 4, "layout": "splitview",
     "gridSize": 5, "gridShape": "4:3",
     "imageZoom": True, "imagePan": False, "imageFill": False,
     "showProgressBar": True, "showPhotoDate": True, "photoDateFormat": "MM/dd/yyyy",
@@ -207,15 +207,15 @@ def render(path, max_size, cache):
 
 
 BOOLEANS = ("fullscreenOnTap", "keepAwake", "gridWideCells", "imageZoom", "imagePan", "imageFill", "showProgressBar", "showPhotoDate", "showAlbumName")
-NUMBERS = {"photoTime": (1, 3600), "fadeTime": (0, 5), "photosAtOnce": (1, 40),
+NUMBERS = {"gridSpeed": (1, 250), "photoTime": (1, 3600), "fadeTime": (0, 5), "photosAtOnce": (1, 40),
            "interval": (1, 3600), "transitionDuration": (0, 5), "gridInterval": (0.1, 5), "gridChangeCount": (1, 30),
            "gridColumns": (1, 20), "gridRows": (1, 20), "gridSize": (1, 20),
            "borderSize": (0, 40), "accentColor": (0, 35), "cacheLimit": (0, 1000),
            "maxImageSize": (256, 7680), "rescanSeconds": (10, 86400)}
-INTEGERS = ("photosAtOnce", "gridColumns", "gridRows", "gridSize", "gridChangeCount", "borderSize", "accentColor", "maxImageSize",
+INTEGERS = ("gridSpeed", "photosAtOnce", "gridColumns", "gridRows", "gridSize", "gridChangeCount", "borderSize", "accentColor", "maxImageSize",
             "rescanSeconds")
 TENTHS = ("photoTime", "fadeTime", "transitionDuration", "gridInterval", "cacheLimit")
-AUTOMATIC = ("fadeTime", "photosAtOnce")  # one beta stored None, which now means the default
+AUTOMATIC = {"fadeTime": 1, "photosAtOnce": 1}  # one beta stored None, which now means these
 SERVER_ONLY = ("cacheLimit", "maxImageSize", "rescanSeconds")  # about the server, so not part of what a screen gets or stores
 FRAME_SHAPES = {"9:16": 9 / 16, "2:3": 2 / 3, "3:4": 3 / 4, "4:5": 4 / 5, "1:1": 1,
                 "5:4": 5 / 4, "4:3": 4 / 3, "3:2": 3 / 2, "16:9": 16 / 9}
@@ -240,7 +240,7 @@ def validate(changes):
         if key in BOOLEANS:
             valid = isinstance(value, bool)
         elif key in AUTOMATIC and value is None:
-            value, valid = DEFAULTS[key], True
+            value, valid = AUTOMATIC[key], True
         elif key in NUMBERS:
             low, high = NUMBERS[key]
             valid = type(value) in ((int,) if key in INTEGERS else (int, float)) and low <= value <= high
@@ -275,29 +275,39 @@ def convert_grid(own, shared):
         own["gridShape"] = min(FRAME_SHAPES, key=lambda k: abs(math.log(FRAME_SHAPES[k] / ratio)))
 
 
-OLD_TIMING = {"interval": 20, "transitionDuration": 1, "gridChangeCount": 1, "gridInterval": 2}  # also only kept
+OLD_TIMING = {"interval": 20, "transitionDuration": 1, "gridChangeCount": 1, "gridInterval": 2,
+              "photosAtOnce": 1}  # also only kept
+
+
+def grid_photos(settings):
+    """About how many photos a grid shows. The same numbers as in web/src/lib/constants/grid.ts, for a 16:9 screen."""
+    ratio = FRAME_SHAPES[settings["gridShape"]]
+    side = max(1920 / settings["gridSize"], math.sqrt(1920 * 1080 / 240))
+    columns = max(1, round(1920 / (side * math.sqrt(ratio))))
+    rows = max(1, round(1080 / (side / math.sqrt(ratio))))
+    doubles = settings["gridWideCells"] and ((ratio < 1 and columns > 1) or (ratio > 1 and rows > 1))
+    return columns * rows / (1.5 if doubles else 1)
 
 
 def convert_timing(old):
-    """The photo time, fade and number changed at once that come closest to the four older timing settings."""
+    """The photo time and fade that come closest to the four oldest timing settings."""
     old = {**DEFAULTS, **OLD_TIMING, **old}
     seconds = old["interval"]
     if old["layout"] == "grid":
-        # The same numbers as in web/src/lib/constants/grid.ts, for a 16:9 screen
-        ratio = FRAME_SHAPES[old["gridShape"]]
-        side = max(1920 / old["gridSize"], math.sqrt(1920 * 1080 / 240))
-        columns = max(1, round(1920 / (side * math.sqrt(ratio))))
-        rows = max(1, round(1080 / (side / math.sqrt(ratio))))
-        doubles = old["gridWideCells"] and ((ratio < 1 and columns > 1) or (ratio > 1 and rows > 1))
-        photos = columns * rows / (1.5 if doubles else 1)
+        photos = grid_photos(old)
         seconds = round(photos * old["gridInterval"] / min(photos, old["gridChangeCount"]))
     return {"photoTime": min(3600, max(1, seconds)),
-            "fadeTime": old["transitionDuration"],
-            "photosAtOnce": old["gridChangeCount"]}
+            "fadeTime": old["transitionDuration"]}
+
+
+def convert_speed(old):
+    """The number of photos every 10 seconds that keeps each photo in the grid as long as before."""
+    old = {**DEFAULTS, **old}
+    return {"gridSpeed": min(250, max(1, round(grid_photos(old) * 10 / old["photoTime"])))}
 
 
 # What a screen's own menu may change. It needs only the access token, not the admin password.
-QUICK_SETTINGS = ("photoTime", "fadeTime", "photosAtOnce", "layout", "gridSize", "gridShape",
+QUICK_SETTINGS = ("gridSpeed", "photoTime", "fadeTime", "layout", "gridSize", "gridShape",
                   "imageZoom", "imagePan", "imageFill", "theme", "background",
                   "borderSize", "gridWideCells")
 
@@ -347,7 +357,8 @@ class Devices:
             known = dict(item["settings"])
             newer = {k: known.pop(k) for k in (
                 "theme", "background", "borderSize", "gridWideCells", "gridSize", "gridShape",
-                "accentColor", "fullscreenOnTap", "keepAwake", "photoTime", "fadeTime", "photosAtOnce") if k in known}
+                "accentColor", "fullscreenOnTap", "keepAwake", "photoTime", "fadeTime", "photosAtOnce",
+                "gridSpeed") if k in known}
             if known.get("layout") == "quadview":
                 newer["layout"], known["layout"] = "quadview", "tripleview"
             for number, low, high in (("gridColumns", 1, 16), ("gridRows", 1, 16), ("gridChangeCount", 1, 10),
@@ -694,20 +705,21 @@ def main():
     for item in devices.items.values():
         convert_grid(item["settings"], user)
     convert_grid(user, {})
-    # Only once: afterwards the photo time counts, and the older settings may be out of date
-    if user and "photoTime" not in user:
-        shared = convert_timing(user)
-        for item in devices.items.values():
-            own = convert_timing({**user, **item["settings"]})
-            item["settings"].update({k: v for k, v in own.items() if v != shared[k]})
-        devices.save()
-        user.update(shared)
-        moved["photoTime"] = user["photoTime"]
+    # Only once each: afterwards the new setting counts, and the older ones may be out of date
+    for new, convert in (("photoTime", convert_timing), ("gridSpeed", convert_speed)):
+        if user and new not in user:
+            shared = convert(user)
+            for item in devices.items.values():
+                own = convert({**user, **item["settings"]})
+                item["settings"].update({k: v for k, v in own.items() if v != shared[k]})
+            devices.save()
+            user.update(shared)
+            moved[new] = user[new]
     if moved:
         temp = args.config.with_suffix(".tmp")
         temp.write_text(json.dumps(user, indent=2))
         temp.replace(args.config)
-    user.update({k: DEFAULTS[k] for k in AUTOMATIC if k in user and user[k] is None})
+    user.update({k: v for k, v in AUTOMATIC.items() if k in user and user[k] is None})
     settings = {**DEFAULTS, **user, **FIXED}
     cache = Cache(args.cache, settings["cacheLimit"])
     library = Library(args.photos.resolve(), settings["rescanSeconds"])
