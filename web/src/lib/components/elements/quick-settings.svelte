@@ -268,6 +268,16 @@
 
 			{#if isGrid}
 				<StepSlider
+					id="grid-size"
+					name="Grid size"
+					steps={GRID_SIZES}
+					value={values.gridSize ?? 5}
+					valueText={photosText}
+					onchange={(gridSize) => change({ gridSize })}
+				>
+					<span class="flex justify-between">Grid size<output>{photosText}</output></span>
+				</StepSlider>
+				<StepSlider
 					id="grid-speed"
 					name="Photos every 10 s"
 					steps={gridSpeeds}
@@ -308,16 +318,6 @@
 				</label>
 			{/if}
 			{#if isGrid}
-				<StepSlider
-					id="grid-size"
-					name="Grid size"
-					steps={GRID_SIZES}
-					value={values.gridSize ?? 5}
-					valueText={photosText}
-					onchange={(gridSize) => change({ gridSize })}
-				>
-					<span class="flex justify-between">Grid size<output>{photosText}</output></span>
-				</StepSlider>
 				<label class="block">
 					<span class="flex justify-between">Frame shape<output>{frameShape(values).text}</output></span>
 					<input

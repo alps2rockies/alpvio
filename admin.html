@@ -212,8 +212,8 @@ const GROUPS = {
       ["tripleview", "Triple view"], ["quadview", "Quad view"], ["grid", "Grid"]]],
   ],
   Grid: [
-    ["gridSpeed", "Photos every 10 s", "range", { choices: SPEEDS, show: speedText, buttons: true }],
     ["gridSize", "Grid size", "range", { min: 1, max: 22, show: photoCountText, buttons: true }],
+    ["gridSpeed", "Photos every 10 s", "range", { choices: SPEEDS, show: speedText, buttons: true }],
     ["gridShape", "Frame shape", "range", { choices: Object.keys(SHAPES),
       show: (shape) => (SHAPES[shape] === 1 ? "Square" : `${SHAPES[shape] < 1 ? "Tall" : "Wide"} ${shape}`) }],
     ["gridWideCells", "Photos can take two frames", "checkbox"],
