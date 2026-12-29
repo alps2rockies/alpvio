@@ -11,6 +11,7 @@
 	import { applyBaseFontSize } from '$lib/hooks/useTheme';
 	import ErrorElement from '../elements/error-element.svelte';
 	import LoadingElement from '../elements/LoadingElement.svelte';
+	import { playSplash } from '$lib/splash';
 	import CacheMessage from '../elements/cache-message.svelte';
 	import { page } from '$app/state';
 	import { ProgressBarLocation, ProgressBarStatus } from '../elements/progress-bar.types';
@@ -148,6 +149,7 @@
 	}
 
 	let isHandlingAssetTransition = $state(false);
+	let splashEnding = $state(false); // the first photos are ready before the opening animation has ended
 	let transitionEpoch = 0;
 	let pendingTransition: { previous: boolean; instant: boolean } | null = $state(null);
 
@@ -236,6 +238,9 @@
 		await updateAssetPromises();
 		const epoch = transitionEpoch;
 		const picked = await pickAssets(next);
+		splashEnding = true;
+		await playSplash();
+		splashEnding = false;
 		if (epoch === transitionEpoch) assetsState = picked; // otherwise the watchdog has moved on
 	}
 
@@ -599,5 +604,5 @@
 	{:else}
 		<LoadingElement />
 	{/if}
-	<CacheMessage waiting={isHandlingAssetTransition} />
+	<CacheMessage waiting={isHandlingAssetTransition && !splashEnding} />
 </section>
