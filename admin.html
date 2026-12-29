@@ -24,12 +24,23 @@
   /* Checkboxes side by side, each in front of its text */
   .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 0 1rem; }
   .pair .field { flex-direction: row-reverse; justify-content: flex-end; gap: .75rem; }
-  /* The timing sliders: "Text: value" with the full width below for the slider */
+  /* The main sliders: "Text: value" with the full width below for the slider */
   .stacked { flex-wrap: wrap; justify-content: flex-start; gap: .3rem; }
-  .stacked > span::after { content: ":"; }
+  .stacked > span:first-child::after { content: ":"; }
   .stacked.own > span:first-child::after { content: "own"; }
   .stacked output { margin: 0; }
   .stacked input:not([type=checkbox]) { width: 100%; flex: none; margin: 0; }
+  .steps { display: flex; align-items: center; gap: .75rem; width: 100%; }
+  .stacked .steps input { flex: 1; min-width: 0; }
+  .steps button { flex: none; width: 2.25rem; height: 2.25rem; padding: 0; touch-action: manipulation; }
+  input[type=range] { touch-action: pan-y; }
+  /* Large enough for a finger. The same is in web/src/lib/components/elements/quick-settings.svelte */
+  @media (pointer: coarse) {
+    .steps button { width: 2.75rem; height: 2.75rem; }
+    input[type=range] { appearance: none; height: 2.75rem; padding: 0; background: linear-gradient(#8889, #8889) center / 100% .35rem no-repeat; }
+    input[type=range]::-webkit-slider-thumb { appearance: none; width: 1.75rem; height: 1.75rem; border-radius: 50%; background: var(--accent); }
+    input[type=range]::-moz-range-thumb { width: 1.75rem; height: 1.75rem; border: 0; border-radius: 50%; background: var(--accent); }
+  }
   .unused { opacity: .45; }
   .hint { font-size: .85rem; opacity: .75; }
   /* Wide displays: screens on the left, their settings in one list on the right */
@@ -42,7 +53,6 @@
   #cache-bar { width: 100%; height: 1rem; }
   #message { min-height: 1.4em; }
 </style>
-<h1>Folder to Display admin</h1>
 <form id="login">
   <label>Admin password <input type="password" id="password" required autocomplete="current-password"></label>
   <label>Stay signed in on this browser <input type="checkbox" id="remember" checked></label>
@@ -184,11 +194,14 @@ const ACCENTS = {
   lightgrey: ["Light grey", "#d3d3d3"], darkgrey: ["Dark grey", "#545454"],
   contrast: ["Black by day, white by night", "linear-gradient(135deg, #000 50%, #fff 50%)"],
 };
+// Every number up to 20, then larger steps: the same as in web/src/lib/constants/timing.ts
+const SPEEDS = [];
+for (let x = 1; x <= 400; x += x < 20 ? 1 : x < 40 ? 2 : x < 100 ? 5 : x < 200 ? 10 : 20) SPEEDS.push(x);
 const GROUPS = {
   Slideshow: [
     ["layout", "Layout", [["single", "Single"], ["splitview", "Split view"],
       ["tripleview", "Triple view"], ["quadview", "Quad view"], ["grid", "Grid"]]],
-    ["gridSpeed", "Grid: photos every 10 s", "range", { min: 1, max: 400, show: speedText }],
+    ["gridSpeed", "Grid: photos every 10 s", "range", { choices: SPEEDS, show: speedText, buttons: true }],
     ["photoTime", "Time each photo stays", "range", { choices: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20,
       25, 30, 40, 50, 60, 90, 120, 180, 300, 600, 900, 1800, 3600], show: duration }],
     ["fadeTime", "Animation length", "range", { max: 5, step: 0.1, show: fadeText }],
@@ -197,7 +210,7 @@ const GROUPS = {
     ["background", "Background", "swatches", BACKGROUNDS],
     ["accent", "Accent color", "swatches", ACCENTS],
     ["borderSize", "Border size (between photos)", "range", { max: 40 }],
-    ["gridSize", "Grid size", "range", { min: 1, max: 22, show: photoCountText }],
+    ["gridSize", "Grid size", "range", { min: 1, max: 22, show: photoCountText, buttons: true }],
     ["gridShape", "Grid: frame shape", "range", { choices: Object.keys(SHAPES),
       show: (shape) => (SHAPES[shape] === 1 ? "Square" : `${SHAPES[shape] < 1 ? "Tall" : "Wide"} ${shape}`) }],
     ["gridWideCells", "Grid: photos can take two frames", "checkbox"],
@@ -230,7 +243,47 @@ function slider(input, { min = 0, max, step = 1, choices, show = String }) {
     input.setAttribute("aria-valuetext", output.value);
   };
   input.addEventListener("input", () => (input.exact = undefined), { capture: true });
+  // A swipe that scrolls the page can start on a slider, which moves the slider first. Undo that.
+  let before;
+  input.addEventListener("pointerdown", () => (before = [input.value, input.exact]));
+  input.addEventListener("pointercancel", () => {
+    input.value = before[0];
+    input.dispatchEvent(new Event("input"));
+    input.exact = before[1];
+    input.oninput();
+  });
   return output;
+}
+
+// A slider with − and + beside it, for one step at a time
+function withButtons(input, text) {
+  const button = (sign, label, find) => {
+    const button = Object.assign(document.createElement("button"), { type: "button", textContent: sign });
+    button.setAttribute("aria-label", `${text}: ${label}`);
+    // The next position from the exact value, which can be between two of them
+    const next = () => {
+      const now = read(input);
+      return Array.from({ length: input.max - input.min + 1 }, (_, i) => i + Number(input.min))
+        [find]((x) => (sign === "+" ? valueAt(input, x) > now : valueAt(input, x) < now));
+    };
+    button.onclick = () => {
+      input.value = next();
+      input.dispatchEvent(new Event("input"));
+    };
+    button.update = () => (button.disabled = input.disabled || next() === undefined);
+    return button;
+  };
+  const less = button("−", "less", "findLast");
+  const more = button("+", "more", "find");
+  const show = input.oninput;
+  input.oninput = () => {
+    show();
+    less.update();
+    more.update();
+  };
+  const row = Object.assign(document.createElement("span"), { className: "steps" });
+  row.append(less, input, more);
+  return row;
 }
 
 for (const [title, fields] of Object.entries(GROUPS)) {
@@ -240,8 +293,8 @@ for (const [title, fields] of Object.entries(GROUPS)) {
   set.append(box);
   for (const [key, text, type, range] of fields) {
     // A label would pass clicks beside the buttons on to the first one
-    const label = document.createElement(type === "swatches" ? "div" : "label");
-    label.className = ["gridSpeed", "photoTime", "fadeTime"].includes(key) ? "field stacked" : "field";
+    const label = document.createElement(type === "swatches" || range?.buttons ? "div" : "label");
+    label.className = ["gridSpeed", "photoTime", "fadeTime", "gridSize"].includes(key) ? "field stacked" : "field";
     let input;
     if (Array.isArray(type)) {
       input = document.createElement("select");
@@ -277,7 +330,8 @@ for (const [title, fields] of Object.entries(GROUPS)) {
       };
       label.append(output, row);
     }
-    label.append(input);
+    if (range?.buttons) input.setAttribute("aria-label", text);
+    label.append(range?.buttons ? withButtons(input, text) : input);
     box.append(label);
   }
   $("fields").append(set);
@@ -324,6 +378,7 @@ function showLayout() {
     inputs[key].disabled = isGrid === ["photoTime", "fadeTime"].includes(key);
     labels[key].classList.toggle("unused", inputs[key].disabled);
   }
+  for (const key of ["gridSpeed", "gridSize"]) inputs[key].oninput(); // their buttons
 }
 const SERVER_ONLY = ["cacheLimit", "maxImageSize", "rescanSeconds"]; // shared by all screens
 
@@ -373,9 +428,11 @@ async function call(path, body) {
 function read(input) {
   if (input.type === "checkbox") return input.checked;
   if (input.exact !== undefined) return input.exact; // not moved yet, and maybe between two steps
-  if (input.choices) return input.choices[input.value];
-  return ["number", "range"].includes(input.type) ? Number(input.value) : input.value.trim();
+  if (input.type === "range") return valueAt(input, input.value);
+  return input.type === "number" ? Number(input.value) : input.value.trim();
 }
+
+const valueAt = (input, position) => (input.choices ? input.choices[position] : Number(position));
 
 function render() {
   const device = data.devices.find((item) => item.id === target);

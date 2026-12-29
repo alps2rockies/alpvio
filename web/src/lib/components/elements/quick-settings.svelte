@@ -11,10 +11,11 @@
 		mdiWhiteBalanceSunny
 	} from '@mdi/js';
 	import Icon from './icon.svelte';
+	import StepSlider from './step-slider.svelte';
 	import { configStore } from '$lib/stores/config.store';
-	import { FRAME_SHAPES, frameShape } from '$lib/constants/grid';
+	import { FRAME_SHAPES, frameShape, GRID_SIZES } from '$lib/constants/grid';
 	import { transitions } from '$lib/constants/transitions';
-	import { gridTiming, photoTime, slideFade } from '$lib/constants/timing';
+	import { gridSpeeds, gridTiming, photoTime, slideFade } from '$lib/constants/timing';
 	import { gridPhotoCount } from '$lib/stores/grid.store';
 	import { backgrounds } from '$lib/hooks/useTheme';
 
@@ -66,6 +67,8 @@
 		const chosen = values.gridSpeed ?? 4;
 		return `${speed < chosen ? `at most ${speed}` : chosen}, ${formatSeconds(fade)} transition`;
 	});
+
+	const photosText = $derived(`${$gridPhotoCount} ${$gridPhotoCount === 1 ? 'photo' : 'photos'}`);
 
 	// Safari on iPhone has no full screen for web pages, so the button is left out there
 	const canFullscreen = document.fullscreenEnabled;
@@ -123,6 +126,16 @@
 		unsaved = { ...unsaved, ...changes };
 		window.clearTimeout(saveTimer);
 		saveTimer = window.setTimeout(save, SAVE_DELAY_MS);
+	}
+
+	// A swipe that scrolls the menu can start on a slider, which moves the slider first. Undo that.
+	let beforeTouch: api.ClientSettingsDto = {};
+	const onTouch = () => (beforeTouch = { ...values });
+	function onScrollInstead() {
+		const moved = Object.entries(beforeTouch).filter(
+			([key, value]) => value !== values[key as keyof api.ClientSettingsDto]
+		);
+		if (moved.length) change(Object.fromEntries(moved));
 	}
 
 	// One request at a time, so that an older reply can't undo a newer change
@@ -195,7 +208,10 @@
 			id="quick-settings"
 			role="dialog"
 			aria-label="Quick settings"
-			class="fixed top-18 right-3 z-200 flex max-h-[calc(100vh-5.5rem)] w-88 max-w-[calc(100vw-1.5rem)] flex-col gap-3 overflow-y-auto rounded-xl bg-frame-panel/95 p-4 text-base text-frame-panel-text shadow-2xl"
+			tabindex="-1"
+			onpointerdowncapture={onTouch}
+			onpointercancel={onScrollInstead}
+			class="fixed top-18 right-3 z-200 flex max-h-[calc(100vh-5.5rem)] w-88 max-w-[calc(100vw-1.5rem)] flex-col gap-3 overflow-y-auto overscroll-contain rounded-xl bg-frame-panel/95 p-4 text-base text-frame-panel-text shadow-2xl"
 		>
 			<div class="flex items-start justify-between gap-3">
 				<div class="min-w-0">
@@ -255,19 +271,16 @@
 			</label>
 
 			{#if isGrid}
-				<label class="block">
+				<StepSlider
+					id="grid-speed"
+					name="Photos every 10 s"
+					steps={gridSpeeds}
+					value={values.gridSpeed ?? 4}
+					valueText={speedText}
+					onchange={(gridSpeed) => change({ gridSpeed })}
+				>
 					Photos every 10 s: {speedText}
-					<input
-						id="grid-speed"
-						class="w-full"
-						type="range"
-						min="1"
-						max="400"
-						value={values.gridSpeed}
-						aria-valuetext={speedText}
-						oninput={(event) => change({ gridSpeed: event.currentTarget.valueAsNumber })}
-					/>
-				</label>
+				</StepSlider>
 			{:else}
 				<label class="block">
 					Time each photo stays: {formatSeconds(photoTime(values))}
@@ -299,19 +312,16 @@
 				</label>
 			{/if}
 			{#if isGrid}
-				<label class="block">
-					<span class="flex justify-between">
-						Grid size<output>{$gridPhotoCount} {$gridPhotoCount === 1 ? 'photo' : 'photos'}</output>
-					</span>
-					<input
-						class="w-full"
-						type="range"
-						min="1"
-						max="22"
-						value={values.gridSize}
-						oninput={(event) => change({ gridSize: event.currentTarget.valueAsNumber })}
-					/>
-				</label>
+				<StepSlider
+					id="grid-size"
+					name="Grid size"
+					steps={GRID_SIZES}
+					value={values.gridSize ?? 5}
+					valueText={photosText}
+					onchange={(gridSize) => change({ gridSize })}
+				>
+					<span class="flex justify-between">Grid size<output>{photosText}</output></span>
+				</StepSlider>
 				<label class="block">
 					<span class="flex justify-between">Frame shape<output>{frameShape(values).text}</output></span>
 					<input
@@ -451,5 +461,35 @@
 	}
 	.unused {
 		opacity: 0.45;
+	}
+	/* Sideways moves a slider, up and down scrolls the menu */
+	#quick-settings :global(input[type='range']) {
+		touch-action: pan-y;
+	}
+	/* Large enough for a finger. The same is in admin.html. */
+	@media (pointer: coarse) {
+		#quick-settings :global(input[type='range']) {
+			appearance: none;
+			height: 2.75rem;
+			background: linear-gradient(
+					color-mix(in srgb, currentColor 35%, transparent),
+					color-mix(in srgb, currentColor 35%, transparent)
+				)
+				center / 100% 0.35rem no-repeat;
+		}
+		#quick-settings :global(input[type='range']::-webkit-slider-thumb) {
+			appearance: none;
+			width: 1.75rem;
+			height: 1.75rem;
+			border-radius: 50%;
+			background: var(--panel-accent-color);
+		}
+		#quick-settings :global(input[type='range']::-moz-range-thumb) {
+			width: 1.75rem;
+			height: 1.75rem;
+			border: 0;
+			border-radius: 50%;
+			background: var(--panel-accent-color);
+		}
 	}
 </style>
