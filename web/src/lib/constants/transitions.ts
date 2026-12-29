@@ -8,25 +8,31 @@ export const transitions = [
 	['slide', 'Slide'],
 	['flip', 'Flip'],
 	['scale', 'Scale in'],
-	['random', 'Random mix']
+	['random', 'Random']
 ] as const;
 
 // Where a sliding photo starts, in widths and heights of its own place
 const SIDES = { left: [-1, 0], right: [1, 0], top: [0, -1], bottom: [0, 1] } as const;
 type Side = keyof typeof SIDES;
 
+// The axis a flipping photo turns around, and which way
+const FLIPS = { left: ['Y', -1], right: ['Y', 1], up: ['X', 1], down: ['X', -1] } as const;
+type Flip = keyof typeof FLIPS;
+
 type Choice = 'fade' | 'crossfade' | 'slide' | 'flip' | 'scale';
-export type Kind = Exclude<Choice, 'slide'> | `slide-${Side}`;
+export type Kind = Exclude<Choice, 'slide' | 'flip'> | `slide-${Side}` | `flip-${Flip}`;
 
 const GRID_KINDS: Choice[] = ['crossfade', 'slide', 'flip', 'scale'];
 const ALL_KINDS: Choice[] = ['fade', ...GRID_KINDS];
 
-/** The transition for the next change. Random are the kind in a random mix, and the side of a slide. */
+/** The transition for the next change. `random` picks a kind, and slides and flips pick a direction. */
 export function pickKind(setting: string | undefined, inGrid: boolean): Kind {
 	const kinds = inGrid ? GRID_KINDS : ALL_KINDS;
 	const choice =
 		setting === 'random' ? oneOf(kinds) : (kinds.find((kind) => kind === setting) ?? kinds[0]);
-	return choice === 'slide' ? `slide-${oneOf(Object.keys(SIDES) as Side[])}` : choice;
+	if (choice === 'slide') return `slide-${oneOf(Object.keys(SIDES) as Side[])}`;
+	if (choice === 'flip') return `flip-${oneOf(Object.keys(FLIPS) as Flip[])}`;
+	return choice;
 }
 
 function oneOf<T>(items: T[]) {
@@ -44,8 +50,10 @@ interface Options {
 	inGrid?: boolean;
 }
 
-const turn = (degrees: number, inGrid?: boolean) =>
-	`transform: perspective(${inGrid ? 40 : 200}vw) rotateY(${degrees}deg);`;
+function turn(kind: Kind, degrees: number, inGrid?: boolean) {
+	const [axis, way] = FLIPS[kind.slice('flip-'.length) as Flip];
+	return `transform: perspective(${inGrid ? 40 : 200}vw) rotate${axis}(${way * degrees}deg);`;
+}
 
 // How a new photo appears. It is on top of the old one.
 export function enter(
@@ -66,11 +74,14 @@ export function enter(
 		case 'slide-top':
 		case 'slide-bottom':
 			return { duration, easing: cubicInOut, css: (_t, u) => slide(kind, u) };
-		case 'flip':
+		case 'flip-left':
+		case 'flip-right':
+		case 'flip-up':
+		case 'flip-down':
 			return {
 				duration,
 				easing: cubicInOut,
-				css: (t) => turn(t < 0.5 ? -90 : (t - 1) * 180, inGrid)
+				css: (t) => turn(kind, t < 0.5 ? -90 : (t - 1) * 180, inGrid)
 			};
 		case 'scale':
 			return {
@@ -95,8 +106,11 @@ export function leave(
 		case 'slide-bottom':
 			if (inGrid) return { duration };
 			return { duration, easing: cubicInOut, css: (_t, u) => slide(kind, -u) };
-		case 'flip':
-			return { duration, easing: cubicInOut, css: (_t, u) => turn(Math.min(90, u * 180), inGrid) };
+		case 'flip-left':
+		case 'flip-right':
+		case 'flip-up':
+		case 'flip-down':
+			return { duration, easing: cubicInOut, css: (_t, u) => turn(kind, Math.min(90, u * 180), inGrid) };
 		default:
 			return { duration };
 	}
