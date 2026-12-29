@@ -1,0 +1,62 @@
+import type { ClientSettingsDto } from '$lib/immichFrameApi';
+import { GRID_SIZES, gridLayout } from './grid';
+
+// From the largest photos to the smallest. After these come the grid sizes.
+export const layouts = [
+	['single', 'Single'],
+	['splitview', 'Split view'],
+	['tripleview', 'Triple view'],
+	['quadview', 'Quad view'],
+	['grid', 'Grid']
+];
+
+const STEP = Math.log(1.22); // how much closer or further apart the fingers are for one step
+
+interface Step {
+	text: string;
+	changes: ClientSettingsDto;
+}
+
+/** What each step shows in a window. Grid sizes that look like quad view or the size before are left out. */
+function pinchSteps(settings: ClientSettingsDto, width: number, height: number) {
+	const steps: Step[] = layouts
+		.filter(([layout]) => layout !== 'grid')
+		.map(([layout, text]) => ({ text, changes: { layout } }));
+	let before = '';
+	for (const gridSize of GRID_SIZES) {
+		const { columns, rows, doubles } = gridLayout({ ...settings, gridSize }, width, height);
+		const photos = (columns * rows) / (doubles ? 1.5 : 1); // about, because some take two frames
+		if (photos <= 4 || before === `${columns}x${rows}`) continue;
+		before = `${columns}x${rows}`;
+		steps.push({ text: `Grid size ${gridSize}`, changes: { layout: 'grid', gridSize } });
+	}
+	return steps;
+}
+
+/**
+ * Where a pinch leads. `scale` is the distance of the fingers divided by that at the start, so less
+ * than 1 means together, for more and smaller photos. There are no `changes` if it stays as it is.
+ */
+export function pinchTarget(settings: ClientSettingsDto, scale: number, width: number, height: number) {
+	const steps = pinchSteps(settings, width, height);
+	const move = -Math.trunc(Math.log(scale) / STEP);
+	const isGrid = settings.layout === 'grid';
+	const size = settings.gridSize ?? 5;
+	const now = isGrid
+		? { layout: 'grid', gridSize: size }
+		: { layout: settings.layout ?? 'splitview' };
+	const text = isGrid ? `Grid size ${size}` : (layouts.find(([x]) => x === now.layout)?.[1] ?? '');
+	if (!move) return { text };
+
+	// A grid size that isn't one of the steps lies between two of them
+	const isSmaller = (step: Step) =>
+		isGrid && (step.changes.gridSize === undefined || step.changes.gridSize < size);
+	const isNow = (step: Step) => step.changes.layout === now.layout && step.changes.gridSize === now.gridSize;
+	let index = steps.findIndex(isNow);
+	if (index < 0) {
+		const smaller = steps.filter(isSmaller).length;
+		index = move > 0 ? smaller - 1 : smaller;
+	}
+	const step = steps[Math.max(0, Math.min(steps.length - 1, index + move))];
+	return isNow(step) ? { text } : { text: step.text, changes: step.changes };
+}

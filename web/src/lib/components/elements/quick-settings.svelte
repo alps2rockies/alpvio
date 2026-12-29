@@ -14,9 +14,11 @@
 		mdiWhiteBalanceSunny
 	} from '@mdi/js';
 	import Icon from './icon.svelte';
+	import Pinch from './pinch.svelte';
 	import StepSlider from './step-slider.svelte';
 	import { configStore } from '$lib/stores/config.store';
 	import { FRAME_SHAPES, frameShape, GRID_SIZES } from '$lib/constants/grid';
+	import { layouts } from '$lib/constants/pinch';
 	import { transitions } from '$lib/constants/transitions';
 	import { gridSpeeds, gridTiming, photoTime, slideFade } from '$lib/constants/timing';
 	import { shieldPending } from '$lib/stores/shield.store';
@@ -35,13 +37,6 @@
 	const LIST_OPEN_MS = 60000; // for browsers that don't say whether a list is open
 	const TAP_END_MS = 400; // a tap can still click this long after the finger is up
 
-	const layouts = [
-		['single', 'Single'],
-		['splitview', 'Split view'],
-		['tripleview', 'Triple view'],
-		['quadview', 'Quad view'],
-		['grid', 'Grid']
-	];
 	// Small steps for short times, larger ones up to an hour
 	const times = [
 		1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20, 25, 30, 40, 50, 60, 90, 120, 180, 300, 600, 900, 1800, 3600
@@ -207,6 +202,12 @@
 		unsaved = { ...unsaved, ...changes };
 		window.clearTimeout(saveTimer);
 		saveTimer = window.setTimeout(save, SAVE_DELAY_MS);
+	}
+
+	async function onPinch(changes: api.ClientSettingsDto) {
+		change(changes);
+		await save();
+		return open ? '' : message; // the open menu shows it itself
 	}
 
 	// A swipe that scrolls the menu can start on a slider, which moves the slider first. Undo that.
@@ -425,6 +426,8 @@
 		{message}
 	</p>
 {/if}
+
+<Pinch {values} onchange={onPinch} />
 
 <div bind:this={root} data-quick-settings>
 	{#if buttonVisible || open}

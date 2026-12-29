@@ -194,6 +194,10 @@ instead of showing others. It works even if that source is turned off for the no
 
 The space bar, or a double tap on a touch screen, turns the shield on too. Only its button turns it off.
 
+On a phone or tablet, **pinch** the slideshow to change the layout without the menu: single, split, triple and
+quad view, then the grid from large to small frames. Fingers together shows more photos, and apart fewer. A
+wider pinch moves more steps. The label in the middle shows what you get when you let go.
+
 The menu closes by itself: after 5 seconds without activity it fades out over 3 seconds. Any movement, tap or
 key brings it back. It stays while a list is open or an error is showing.
 

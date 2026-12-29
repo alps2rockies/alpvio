@@ -134,7 +134,7 @@
 }
 
 html {
-	touch-action: manipulation; /* no zoom on a double tap, which turns on the shield */
+	touch-action: pan-x pan-y; /* no zoom: a double tap turns on the shield, and a pinch changes the layout */
 	background-color: var(--secondary-color);
 	height: 100%;
 	width: 100%;
