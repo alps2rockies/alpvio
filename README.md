@@ -154,7 +154,7 @@ without a question, and the next one of the folder follows.
 - **Undo:** for 3 seconds, a line at the top lets you put the photo back.
 - **Undelete:** a trash symbol with a number shows at the top left whenever the menu button shows at the top
   right, unless there is nothing to put back. It opens a list of the last 50 deleted photos, each with an
-  Undelete button. The list fades out after 3 seconds without activity on it. The **Deleted photos** button
+  Undelete button. The list fades out like the quick settings do. The **Deleted photos** button
   on the admin page opens the same list while Destructive mode is on. **Clear list** beside it empties the list
   at once. The photos stay in your folder for deleted photos, but you can then only move them back by hand.
 - A photo goes back to its old folder, which is made again if needed. It is never put over another file.
@@ -238,8 +238,9 @@ wider pinch moves more steps. The label in the middle shows what you get when yo
 On a computer, the **scroll wheel** does the same: up for fewer and larger photos, down for more and smaller
 ones. The layout changes half a second after you stop. Over the open menu, the wheel scrolls the menu.
 
-The menu closes by itself: after 3 seconds without activity it fades out over 2.25 seconds. Any movement, tap or
-key brings it back. It stays while a list is open or an error is showing.
+The menu closes by itself: after 3 seconds without activity it fades out over 2.25 seconds. With a mouse,
+it stays for as long as the mouse is on it, and going back onto it brings it back. On a touch screen, a tap
+brings it back. It also stays while a list is open or an error is showing.
 
 The menu needs the access token but not the admin password, so anyone at a signed-in screen can use it.
 

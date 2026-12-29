@@ -25,6 +25,7 @@
 	import { gridPhotoCount } from '$lib/stores/grid.store';
 	import { menuButtonShown, viewedPhoto } from '$lib/stores/viewer.store';
 	import { backgrounds } from '$lib/hooks/useTheme';
+	import { watchMouse } from '$lib/hooks/mouseOver';
 
 	const SAVE_DELAY_MS = 300;
 	const SHIELD_RETRY_MS = 3000;
@@ -92,7 +93,7 @@
 
 	function waitToFade(wait = FADE_AFTER_MS) {
 		hideTimer = window.setTimeout(() => {
-			if (message || listIsOpen()) {
+			if (mouseOver || message || listIsOpen()) {
 				heldOpen = true;
 				return waitToFade(RECHECK_MS);
 			}
@@ -108,6 +109,25 @@
 		}, wait);
 	}
 	let heldOpen = false;
+
+	// The open menu stays while the mouse is on it. What happens elsewhere doesn't keep it open.
+	let mouseOver = false;
+	function onMouseOver(over: boolean) {
+		mouseOver = over;
+		heldOpen = false;
+		if (open) onActivity();
+	}
+
+	function isForMenu(event: Event) {
+		if (!open) return true;
+		// The menu button keeps the focus after a click, but most keys are for the slideshow then
+		if (event instanceof KeyboardEvent) return event.key === 'Tab' || !!panel?.contains(event.target as Node);
+		return root.contains(event.target as Node);
+	}
+
+	function onWindowActivity(event: Event) {
+		if (isForMenu(event)) onActivity();
+	}
 
 	// Browsers report no mouse movement in an open list, so the menu waits for it
 	const canAskList = CSS.supports('selector(select:open)');
@@ -131,12 +151,12 @@
 		const at = `${event.screenX},${event.screenY}`;
 		if (at === mouseAt) return;
 		mouseAt = at;
-		onActivity();
+		onWindowActivity(event);
 	}
 
 	function onMenuActivity(event: Event) {
 		if (event.type === 'pointermove' && (event as PointerEvent).pointerType !== 'touch') return; // see above
-		if (open) onActivity();
+		if (open) onWindowActivity(event);
 	}
 
 	// A tap or key that brings the fading menu back does nothing else in it
@@ -201,13 +221,17 @@
 
 	function change(changes: api.ClientSettingsDto) {
 		onActivity(); // also while a button is held down
+		saveSoon(changes);
+	}
+
+	function saveSoon(changes: api.ClientSettingsDto) {
 		unsaved = { ...unsaved, ...changes };
 		window.clearTimeout(saveTimer);
 		saveTimer = window.setTimeout(save, SAVE_DELAY_MS);
 	}
 
 	async function onPinch(changes: api.ClientSettingsDto) {
-		change(changes);
+		saveSoon(changes);
 		await save();
 		return open ? '' : message; // the open menu shows it itself
 	}
@@ -380,7 +404,8 @@
 			if (open && event.key === 'Escape') close();
 		};
 		const activity = ['click', 'keydown', 'input'];
-		activity.forEach((name) => window.addEventListener(name, onActivity));
+		activity.forEach((name) => window.addEventListener(name, onWindowActivity));
+		const stopWatching = watchMouse((element) => root.contains(element), onMouseOver);
 		window.addEventListener('mousemove', onMouseMove);
 		// These don't show the menu button, but keep the menu open. Scrolling doesn't bubble.
 		const presses = ['pointerdown', 'keydown'];
@@ -403,7 +428,8 @@
 		window.addEventListener('keydown', onKeyDown);
 		document.addEventListener('fullscreenchange', onFullscreen);
 		return () => {
-			activity.forEach((name) => window.removeEventListener(name, onActivity));
+			activity.forEach((name) => window.removeEventListener(name, onWindowActivity));
+			stopWatching();
 			window.removeEventListener('mousemove', onMouseMove);
 			presses.forEach((name) => window.removeEventListener(name, onFadingPress, true));
 			menuActivity.forEach((name) => window.removeEventListener(name, onMenuActivity, true));

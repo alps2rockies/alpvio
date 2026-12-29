@@ -3,6 +3,7 @@
 	import { onMount } from 'svelte';
 	import { mdiClose, mdiTrashCanOutline } from '@mdi/js';
 	import Icon from './icon.svelte';
+	import { watchMouse } from '$lib/hooks/mouseOver';
 	import { shieldPending } from '$lib/stores/shield.store';
 	import { menuButtonShown, removedPhotos } from '$lib/stores/viewer.store';
 
@@ -147,11 +148,18 @@
 	function onActivity() {
 		fading = false;
 		window.clearTimeout(fadeTimer);
-		if (!open) return;
+		if (!open || mouseOver) return;
 		fadeTimer = window.setTimeout(() => {
 			fading = true;
 			fadeTimer = window.setTimeout(close, FADE_MS);
 		}, FADE_AFTER_MS);
+	}
+
+	// The list stays while the mouse is on it or on its button
+	let mouseOver = false;
+	function onMouseOver(over: boolean) {
+		mouseOver = over;
+		onActivity();
 	}
 
 	// Chrome also reports movement when only the photos under the pointer change
@@ -230,7 +238,10 @@
 		window.addEventListener('pointerdown', onPress, true);
 		window.addEventListener('click', onClick, true);
 		window.addEventListener('keydown', onKey, true);
+		const inList = (element: Element) => !!element.closest('#deleted-list, #deleted-photos');
+		const stopWatching = watchMouse(inList, onMouseOver);
 		return () => {
+			stopWatching();
 			window.removeEventListener('pointerdown', onPress, true);
 			window.removeEventListener('click', onClick, true);
 			window.removeEventListener('keydown', onKey, true);
