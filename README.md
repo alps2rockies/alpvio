@@ -6,8 +6,7 @@ Turn any screen with a web browser into a photo frame. Folder to Display reads a
 including its subfolders, and shows them as a slideshow on TVs, computers, tablets and phones. It
 runs on your own server with Docker, needs no account or database, and never changes your photos.
 
-It is based on the [ImmichFrame](https://github.com/immichFrame/ImmichFrame) slideshow, but doesn't
-need Immich.
+It is originally based on the [ImmichFrame](https://github.com/immichFrame/ImmichFrame) slideshow, but doesnt require Immich and has been heavily modified with new features.
 
 ![A grid of photos of different animals](docs/grid.jpg)
 
