@@ -1,179 +1,406 @@
 # Folder to Display
 
-The ImmichFrame slideshow, heavily modified and reading photos from a folder tree instead of Immich.
+<img src="web/static/icon-192.png" alt="" width="96" align="right">
 
-## Run
-    python3 -m venv .venv
-    .venv/bin/pip install -r requirements.txt      # Windows: .venv\Scripts\pip
-    .venv/bin/python server.py /path/to/photos     # Windows: .venv\Scripts\python
+Turn any screen with a web browser into a photo frame. Folder to Display reads a folder of photos,
+including its subfolders, and shows them as a slideshow on TVs, computers, tablets and phones. It
+runs on your own server with Docker, needs no account or database, and never changes your photos.
 
-Open http://127.0.0.1:8080. To view from another device, add `--host 0.0.0.0` and use
-the computer's IP address. Set an access token (below) when you do this.
+It is based on the [ImmichFrame](https://github.com/immichFrame/ImmichFrame) slideshow, but doesn't
+need Immich.
 
-Options: `--port`, `--config`, `--max-size` and `--rescan` (starting values for the two admin page settings below),
-`--cache` (resized copies are stored here; it is safe to delete).
+![A grid of photos of different animals](docs/grid.jpg)
 
-## Access token
-Set the `AUTH_TOKEN` environment variable (on Unraid: the "Auth token" field). Use letters and
-numbers only; `openssl rand -hex 16` makes a good one. Then open this once on each screen:
+**Contents:** [Features](#features) · [Install with Docker](#install-with-docker) ·
+[First setup](#first-setup) · [Everyday use](#everyday-use) · [Updating](#updating) ·
+[Settings reference](#settings-reference) · [Run or build it yourself](#run-or-build-it-yourself) ·
+[Moving from FolderFrame](#moving-from-folderframe) · [License and credits](#license-and-credits)
 
-    http://<server-ip>:<port>/?authsecret=YOUR_TOKEN
+## Features
 
-The browser remembers it. For kiosks that clear storage, use that full address as the start page.
-To revoke access, change the token and restart. This is plain HTTP, so for access from outside
-your network use a VPN or an HTTPS reverse proxy.
+- **Five layouts:** one photo, two, three or four side by side, or a grid of up to about 288 frames.
+- **Adjustable grid:** choose the size, the shape of the frames from 9:16 to 16:9, and the speed, from
+  1 to 400 photos every 10 seconds. Photos can take two frames when that suits their shape.
+- **Transitions:** fade, crossfade, slide, flip, scale in, or a random mix of them.
+- **Quick settings:** a menu on the slideshow itself, for changes to that screen only.
+- **Settings for each screen:** name your screens and give each its own look, or let them share one.
+- **Day, Night and Automatic mode,** seven backgrounds and five accent colors.
+- **Phones and tablets:** full screen on the first tap, and the screen can be kept on.
+- **Image cache:** photos are resized once and then load quickly. You can limit how much space it uses.
+- **Access control:** a token for the screens and a separate password for the admin page.
+- **New photos appear by themselves,** and every photo is shown once before any repeats.
 
-## Admin page
-Set `ADMIN_PASSWORD` (on Unraid: "Admin password"), then open `http://<server-ip>:<port>/admin`.
-You can change display settings, rescan the photo folder and manage the image cache.
-"Image cache" shows how much space the resized copies use and sets a maximum size in GB. It starts at
-0, which means no limit. When the cache is full, the copies shown longest ago are deleted first.
-While photos on a screen wait for new copies, "Creating image cache - performance may be affected" flashes there.
-"Max image size" is the longest edge of a resized copy in pixels (256 to 7680, default 2560).
-Changing it clears the cache. Grids use copies of 400 or 800 pixels, and that size only for larger frames.
-"Photos processed at once" (4 to 10, default 4) can fill the cache faster, but uses more memory and processor.
-"Check for new photos every" (10 seconds to 24 hours, default 5 minutes) is how often
-new photos are looked for. These two replace the `MAX_SIZE` and `RESCAN` container variables: values
-set there are copied once, the first time this version starts, and the variables are ignored after that.
-Open frames check for new settings every minute. The page is off when no password is set. Use a
-password different from the access token.
+It shows JPEG, PNG, WebP and GIF files. HEIC, RAW and videos are not supported.
 
-A browser stays signed in for a year unless you untick "Stay signed in on this browser". It stores a
-sign-in that the server can end, not the password. Anyone using that browser can open the admin
-page, so sign out on shared screens. "Sign out all" or a new `ADMIN_PASSWORD` ends every
-sign-in. Sign-ins are kept as hashes in `sessions.json`, beside `config.json`.
+## Install with Docker
 
-## Quick settings and screens
-On a keyboard, the right and left arrows show the next or previous photo and the space bar pauses.
+The image is `ghcr.io/alps2rockies/folder-to-display:latest`, for 64-bit Intel and AMD computers. On
+others, such as a Raspberry Pi, [build it yourself](#build-the-docker-image).
 
-Move the mouse or tap the slideshow, then open the menu at the top right. It changes the layout, its
-timing or grid size, the transition, zoom, pan, cropping, background, border size and Day / Night mode for that screen only,
-and has a full screen button in browsers that allow it (Safari on iPhone does not). It needs the
-access token but not the admin password, so anyone at a signed-in screen can use it. "All settings"
-opens the admin page.
+Choose one of these: [docker run](#docker-run), [Docker Compose](#docker-compose) or
+[Unraid](#unraid). They all use the same settings:
 
-Each screen (browser) appears on the admin page after it first opens the slideshow. Choose it under
-"Settings for" to rename it, change any setting for it, return it to the shared settings or remove
-it. A screen follows the shared settings except for the ones changed for it.
+| Setting | What it is |
+| --- | --- |
+| Port `8080` | The web page inside the container. The examples make it available on port `8090` |
+| `/photos` | Your photo folder, mounted read-only (`:ro`) |
+| `/config` | Where settings and the image cache are kept. Use a folder that stays when the container is replaced |
+| `AUTH_TOKEN` | The [access token](#access-token) for the screens. Without it, anyone who can reach the server can see the photos |
+| `ADMIN_PASSWORD` | The password for the [admin page](#admin-page). Without it, that page is off |
+| `PUID`, `PGID` | The user and group the app runs as, `99` and `100` by default, which suits Unraid. They must be able to read your photos. On most other Linux computers, use the numbers that `id -u` and `id -g` show |
 
-Browsers remember which screen they are. For kiosks that clear storage, or to choose the name
-yourself, add `client` to the start page: `/?authsecret=YOUR_TOKEN&client=kitchen`.
+Use letters and numbers only for the token. `openssl rand -hex 16` makes a good one.
 
-Screens are stored in `devices.json`, beside `config.json`.
+### docker run
 
-## Settings (config.json; restart after editing by hand)
-- `gridSpeed`: how many photos the grid changes every 10 seconds, 1 to 400. They change one at a time, evenly
-  spaced. The transition follows from it: 3 seconds at 1, getting gradually shorter to 0.5 seconds at 400.
-  Transitions in different frames overlap at faster settings. No frame changes more than 3 times a second,
-  because flashing can be harmful, so a grid of 13 photos or fewer has a lower limit. A slow server, network or screen shows fewer
-- `photoTime`: how long photos stay in the other layouts, 1 to 3600 seconds
-- `fadeTime`: length of the transition in the other layouts, 0 to 5 seconds, but at most 70% of `photoTime`
-- `transition`: how photos change. `fade` fades the old photos out before the new ones fade in, and in the grid
-  the new photo fades in over the old one. `crossfade` blends them outside the grid, and is the same as `fade`
-  in it. `slide` (from a random side each time), `flip` (in a random direction each time) and `scale` (grows a
-  little while fading in) work in every layout, and `random` picks one of them for each change. The settings
-  above set how long they take
-- `layout`: `splitview` shows two photos side by side, whatever their shape. `tripleview` shows three
-  portrait photos and `quadview` four, of which a landscape photo takes the place of two;
-  `grid` shows many photos at once, changing a few at a time; `single` shows one at a time
-- `gridSize`: 1 to 22, the number of square frames along the longer side of the screen. A larger number
-  gives more and smaller photos. The numbers across and down follow the window, also when a device is
-  rotated, up to about 288 frames. Photos repeat if there are too few to fill the grid. Captions, zoom and
-  pan are off in the grid; `imageFill` crops photos to fill each frame
-- `gridShape`: the shape of the frames, from tall to wide: `9:16`, `2:3`, `3:4`, `4:5`, `1:1`, `5:4`, `4:3`,
-  `3:2` or `16:9`. It doesn't affect which photos are shown
-- `gridWideCells`: `true` lets a wide photo take two tall frames side by side, and a tall photo take two
-  wide frames, one above the other. Other layouts ignore it. In square frames, or with `false`, every photo takes one
-- `gridColumns` and `gridRows` from older versions are converted to the nearest size and shape
-- `theme`: `night` (dark, the default), `day` (light) or `auto` (follows the light or dark setting of
-  each device), for the slideshow, its menu and the admin page
-- `background`: what shows around photos. `blur` is a blurred copy of the photo; in the grid it is
-  plain black, or off-white in `day`. `black`, `offblack`, `darkgrey`, `grey`, `lightgrey` and `white` are
-  used in every layout, whatever the `theme`
-- `borderSize`: space between photos shown together, 0 to 40 pixels. It has the color of the background;
-  with `blur` that is black, or off-white in `day`
-- `accent`: the color of captions, the menu button and the controls: `blue`, `purple`, `lightgrey`, `darkgrey`
-  or `contrast` (the default), which is black in `day` and white in `night`. A chosen `background`
-  counts instead of the mode where the color is on it. Colors get lighter or darker as far as needed to stay
-  readable. `accentColor` from older versions is converted once to the closest of these; tan becomes `contrast`.
-  `red` and `green` from older versions become `blue`
-- `fullscreenOnTap`, `keepAwake`: for phones and tablets; computers and TVs ignore them. The first tap opens
-  full screen (not on iPhones, which don't offer it to web pages), and the screen doesn't go to sleep.
-  Browsers offer the second one over HTTPS only, so it needs a reverse proxy with a certificate that the
-  device trusts. Without that, set the device itself to stay on
-- `photosAtOnce`, `interval`, `transitionDuration`, `gridChangeCount` and `gridInterval` from older versions
-  are converted once to the closest match, and no longer used after that
-- `imageZoom`, `imagePan`, `imageFill`, `showProgressBar`: true or false
-- `showPhotoDate`, `photoDateFormat`: date from EXIF, else file modified time
-- `showAlbumName`: shows the parent folder name
-- `showProgressBar`, the caption settings (`showPhotoDate`, `photoDateFormat`, `showAlbumName`, `style`,
-  `language`) and `baseFontSize` are not on the admin page; change them here
+Change the two paths, the token and the password:
 
-JPEG, PNG, WebP and GIF only. Photos are never modified.
+```sh
+docker run -d \
+  --name folder-to-display \
+  --restart unless-stopped \
+  -p 8090:8080 \
+  -v /path/to/photos:/photos:ro \
+  -v /path/to/config:/config \
+  -e AUTH_TOKEN=YOUR_TOKEN \
+  -e ADMIN_PASSWORD=YOUR_PASSWORD \
+  -e PUID=1000 \
+  -e PGID=1000 \
+  ghcr.io/alps2rockies/folder-to-display:latest
+```
 
-## Rebuilding the UI (only if you change web/src)
-    cd web && npm ci && npm run build
+### Docker Compose
 
-Derived from https://github.com/immichFrame/ImmichFrame, modified December 2026.
-Developed with [Claude](https://claude.com/claude-code), Anthropic's AI model, as a contributor.
-Licensed GPL-3.0 (see LICENSE.txt).
+Save this as `compose.yaml` in a new folder, and change the photo path, the token and the password:
 
-## Unraid
-The ready-made image is `ghcr.io/alps2rockies/folder-to-display:latest` (64-bit Intel/AMD). GitHub
-rebuilds it whenever `main` changes, and `:beta` whenever `beta` changes.
+```yaml
+services:
+  folder-to-display:
+    image: ghcr.io/alps2rockies/folder-to-display:latest
+    container_name: folder-to-display
+    restart: unless-stopped
+    ports:
+      - "8090:8080"
+    volumes:
+      - /path/to/photos:/photos:ro
+      - ./config:/config
+    environment:
+      AUTH_TOKEN: "YOUR_TOKEN"
+      ADMIN_PASSWORD: "YOUR_PASSWORD"
+      PUID: "1000"
+      PGID: "1000"
+```
 
-### Install
+Then start it from that folder:
+
+```sh
+docker compose up -d
+```
+
+If your password contains a `$`, write it as `$$` in this file.
+
+### Unraid
+
 1. In the Unraid terminal, download the template:
 
-       curl -fL -o /boot/config/plugins/dockerMan/templates-user/my-folder-to-display.xml https://raw.githubusercontent.com/alps2rockies/folder-to-display/main/my-folder-to-display.xml
+   ```sh
+   curl -fL -o /boot/config/plugins/dockerMan/templates-user/my-folder-to-display.xml https://raw.githubusercontent.com/alps2rockies/folder-to-display/main/my-folder-to-display.xml
+   ```
 
-2. Docker tab > Add Container > Template: folder-to-display. Set your Photos path, then Apply.
+2. Go to Docker tab > Add Container > Template: folder-to-display.
+3. Set your Photos path, "Auth token" and "Admin password", then Apply.
 
-Open `http://<server-ip>:8090`. Settings are in `/mnt/user/appdata/folder-to-display/config.json`
-(restart the container after editing). Resized copies build up in `cache/` beside it, up
-to the maximum size set on the admin page; delete them any time.
+Settings and the image cache are kept in `/mnt/user/appdata/folder-to-display`.
 
-### Update
-Docker tab > Check for Updates, then "apply update" beside folder-to-display. Do not download the
-template again: Unraid keeps your photo path, token and password in its own copy.
+## First setup
+
+### Access token
+
+Open this address once on each screen, with your server's IP address and your token:
+
+    http://<server-ip>:8090/?authsecret=YOUR_TOKEN
+
+The browser remembers the token. After that, `http://<server-ip>:8090` is enough. To revoke access,
+change the token and recreate the container.
+
+This is plain HTTP. For access from outside your network, use a VPN or an HTTPS reverse proxy.
+
+### Admin password
+
+Open `http://<server-ip>:8090/admin` and sign in with your `ADMIN_PASSWORD`. Use a password that is
+different from the access token, because people at the screens don't need it.
+
+A browser stays signed in for a year unless you untick "Stay signed in on this browser". Anyone using
+that browser can open the admin page, so sign out on shared screens. "Sign out all", or a new
+`ADMIN_PASSWORD`, ends every sign-in.
+
+### Naming your screens
+
+Each browser appears on the admin page after it first opens the slideshow, with a name such as
+"Screen 3F2A" that you can change there. You can also choose the name in the address:
+
+    http://<server-ip>:8090/?authsecret=YOUR_TOKEN&client=kitchen
+
+Use that full address as the start page of kiosks that clear their storage. They then keep their name
+and settings.
+
+### Phones and tablets
+
+- The first tap opens full screen. iPhones don't offer that to web pages.
+- The screen can be kept on, but browsers allow it over HTTPS only. That needs a reverse proxy with a
+  certificate the device trusts. Without one, set the device itself to stay on.
+
+Both can be turned off on the admin page. Computers and TVs ignore them.
+
+## Everyday use
+
+### Quick settings
+
+Move the mouse or tap the slideshow, then open the menu at the top right.
+
+![The quick settings menu over a grid of photos](docs/quick-settings.jpg)
+
+It changes the layout, timing or grid, transition, background, border size, zoom, pan, cropping and
+Day / Night mode, for that screen only. It also has a full screen button in browsers that allow it.
+"All settings" opens the admin page.
+
+The menu needs the access token but not the admin password, so anyone at a signed-in screen can use it.
+
+On a keyboard, the left and right arrows show the previous or next photo, and the space bar pauses.
+
+### Admin page
+
+![The admin page, with settings for photos, cache, layout and grid](docs/admin.png)
+
+Under "Settings for", choose what to change:
+
+- **All screens (shared settings)** applies to every screen, except where a screen has its own setting.
+- **One screen** lets you rename it, change any display setting for it, return it to the shared
+  settings, or remove it.
+
+The button beside it switches between Day, Night and Automatic mode. Open screens pick up changes
+within a minute.
+
+### Photos and image cache
+
+These settings on the admin page are shared by all screens:
+
+- **Check for new photos every:** from 10 seconds to 24 hours, 5 minutes at first. "Rescan photos now"
+  does it at once.
+- **Max image size:** the longest edge of a resized copy, from 256 to 7680 pixels, 2560 at first.
+  Larger is sharper but uses more space. Changing it clears the cache. Grids use copies of 400 or 800
+  pixels, and this size only for larger frames.
+- **Photos processed at once:** from 4 to 10, 4 at first. More can fill the cache faster, but uses more
+  memory and processor.
+- **Max cache size:** in GB. It starts at 0, which means no limit. When the cache is full, the copies
+  shown longest ago are deleted first.
+- **Clean cache:** deletes all resized copies. They are made again when needed.
+
+While photos on a screen wait for new copies, "Creating image cache - performance may be affected"
+flashes there. This is normal the first time photos are shown.
+
+## Updating
+
+Your settings, screens and cache are in `/config`, so they are kept.
+
+**Unraid:** Docker tab > Check for Updates, then "apply update" beside folder-to-display. Do not
+download the template again: Unraid keeps your photo path, token and password in its own copy.
+
+**Docker Compose,** from the folder with `compose.yaml`:
+
+```sh
+docker compose pull
+docker compose up -d
+```
+
+**docker run:** download the new image and remove the old container, then use your `docker run` command
+again:
+
+```sh
+docker pull ghcr.io/alps2rockies/folder-to-display:latest
+docker rm -f folder-to-display
+```
 
 ### Trying the beta
-The `beta` branch is published as `ghcr.io/alps2rockies/folder-to-display:beta`. To switch, go to
-Docker tab > folder-to-display > Edit, change Repository to that address, then Apply. To go back,
-change the end of it to `:latest` again. Both use the same settings, and a screen's name and settings
-are kept either way.
 
-### Switching from a locally built image
-If folder-to-display is already installed from a local build, go to Docker tab > folder-to-display >
-Edit, change Repository to `ghcr.io/alps2rockies/folder-to-display:latest`, then Apply.
+New features sometimes appear first in `ghcr.io/alps2rockies/folder-to-display:beta`. To try it, change
+the image to that address. On Unraid, that is Docker tab > folder-to-display > Edit > Repository, then
+Apply. To go back, change the end to `:latest` again. Both use the same settings.
 
-### Moving from FolderFrame
-The app used to be called FolderFrame. These steps copy its settings, image cache and Unraid
-template (photo path, port, access token, admin password) to the new name. The old files are kept.
+## Settings reference
+
+The admin page is the easiest way to change settings. They are stored in `/config`:
+
+| File | Contents |
+| --- | --- |
+| `config.json` | The shared settings, listed below. Restart the container after editing it by hand |
+| `devices.json` | The screens, with their names and own settings |
+| `sessions.json` | Admin sign-ins, stored as hashes and not as passwords |
+| `cache/` | Resized copies of photos. It is safe to delete them |
+
+### Layout and timing
+
+| Setting | Default | Values |
+| --- | --- | --- |
+| `layout` | `splitview` | `single` shows one photo. `splitview` shows two side by side, whatever their shape. `tripleview` shows three portrait photos and `quadview` four, of which a landscape photo takes the place of two. `grid` shows many at once |
+| `photoTime` | `20` | How long photos stay, 1 to 3600 seconds. Not used in the grid |
+| `fadeTime` | `1` | Length of the transition, 0 to 5 seconds, but at most 70% of `photoTime`. Not used in the grid |
+| `transition` | `fade` | `fade`, `crossfade`, `slide`, `flip`, `scale` or `random`. See [Transitions](#transitions) |
+| `imageZoom`, `imagePan` | `true`, `false` | Slow movement while a photo is shown. Not used in the grid |
+| `imageFill` | `false` | `true` crops photos to fill their space |
+
+### Grid
+
+| Setting | Default | Values |
+| --- | --- | --- |
+| `gridSize` | `5` | 1 to 22, the number of square frames along the longer side of the screen. A larger number gives more and smaller photos, up to about 288 frames |
+| `gridSpeed` | `4` | How many photos change every 10 seconds, 1 to 400 |
+| `gridShape` | `4:3` | The shape of the frames, from tall to wide: `9:16`, `2:3`, `3:4`, `4:5`, `1:1`, `5:4`, `4:3`, `3:2` or `16:9`. It doesn't affect which photos are shown |
+| `gridWideCells` | `true` | Lets a wide photo take two tall frames side by side, and a tall photo take two wide frames, one above the other. In square frames, or with `false`, every photo takes one |
+
+- The numbers of frames across and down follow the window, also when a device is rotated.
+- Photos repeat if there are too few to fill the grid. Captions are off in the grid.
+- Photos change one at a time, evenly spaced. The transition takes 3 seconds at a speed of 1, and gets
+  gradually shorter, to 0.5 seconds at 400.
+- No frame changes more than 3 times a second, because flashing can be harmful. A grid of 13 photos or
+  fewer therefore has a lower speed limit. A slow server, network or screen also shows fewer.
+
+### Transitions
+
+- `fade` fades the old photos out before the new ones fade in. In the grid, the new photo fades in over
+  the old one.
+- `crossfade` blends the old and new photos. In the grid it is the same as `fade`.
+- `slide` comes from a random side each time, and `flip` turns in a random direction.
+- `scale` grows a little while fading in.
+- `random` picks one of the others for each change.
+
+### Colors
+
+| Setting | Default | Values |
+| --- | --- | --- |
+| `theme` | `night` | `night` (dark), `day` (light) or `auto`, which follows the light or dark setting of each device |
+| `background` | `blur` | What shows around photos: `blur`, `black`, `offblack`, `darkgrey`, `grey`, `lightgrey` or `white`. `blur` is a blurred copy of the photo; in the grid it is plain black, or off-white in `day` |
+| `borderSize` | `2` | Space between photos shown together, 0 to 40 pixels, in the color of the background. With `blur` it is black, or off-white in `day` |
+| `accent` | `contrast` | The color of captions, the menu button and the controls: `blue`, `purple`, `lightgrey`, `darkgrey` or `contrast`, which is black in `day` and white in `night`. Colors get lighter or darker as far as needed to stay readable |
+
+### Phones and tablets settings
+
+| Setting | Default | Values |
+| --- | --- | --- |
+| `fullscreenOnTap` | `true` | Opens full screen on the first tap |
+| `keepAwake` | `true` | Keeps the screen on, over HTTPS only |
+
+### Photos and cache settings
+
+| Setting | Default | Values |
+| --- | --- | --- |
+| `rescanSeconds` | `300` | How often new photos are looked for, 10 to 86400 seconds |
+| `maxImageSize` | `2560` | Longest edge of a resized copy, 256 to 7680 pixels |
+| `photosProcessed` | `4` | Photos processed at once, 4 to 10 |
+| `cacheLimit` | `0` | Maximum cache size in GB, 0 to 1000. `0` means no limit |
+
+If you change `maxImageSize` here instead of on the admin page, the copies in the old size stay in the
+cache until you clean it.
+
+### Captions and progress bar
+
+These are not on the admin page. Change them in `config.json`.
+
+| Setting | Default | Values |
+| --- | --- | --- |
+| `showProgressBar` | `true` | The bar that shows how long photos still stay |
+| `showPhotoDate` | `true` | The date the photo was taken, or the date of the file if that is unknown |
+| `photoDateFormat` | `MM/dd/yyyy` | For example `d MMMM yyyy` |
+| `showAlbumName` | `false` | The name of the folder the photo is in |
+| `style` | `none` | What is behind the captions: `none`, `solid`, `transition` or `blur` |
+| `language` | `en` | The language of dates, for example `de` or `enGB` |
+| `baseFontSize` | `null` | For example `20px`. `null` uses the normal size |
+
+### Settings from older versions
+
+They are converted once to the closest match, and no longer used after that:
+
+- `photosAtOnce`, `interval`, `transitionDuration`, `gridChangeCount` and `gridInterval` became
+  `photoTime`, `fadeTime` and `gridSpeed`.
+- `gridColumns` and `gridRows` became `gridSize` and `gridShape`.
+- `accentColor` became `accent`, and the accents `red` and `green` became `blue`.
+- The `MAX_SIZE` and `RESCAN` container variables became `maxImageSize` and `rescanSeconds`. You can
+  remove the variables from the container after its first start with this version.
+
+## Run or build it yourself
+
+### Run with Python
+
+You need a recent version of Python 3. From a copy of this repository:
+
+```sh
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/python server.py /path/to/photos
+```
+
+On Windows, use `.venv\Scripts\` instead of `.venv/bin/`. Then open http://127.0.0.1:8080.
+
+To view it from other devices, set the `AUTH_TOKEN` environment variable, add `--host 0.0.0.0`, and open
+the computer's IP address. `ADMIN_PASSWORD` turns on the admin page. The other options are `--port`,
+`--config` and `--cache`, for where settings and resized copies are kept, and `--max-size` and
+`--rescan`, the starting values for two of the settings above.
+
+### Build the Docker image
+
+```sh
+mkdir folder-to-display-src
+cd folder-to-display-src
+curl -fL https://github.com/alps2rockies/folder-to-display/archive/refs/heads/main.tar.gz | tar xz --strip-components=1
+docker build -t folder-to-display:latest .
+```
+
+Then use `folder-to-display:latest` as the image, or as the Repository on Unraid. Unraid can't check a
+local image for updates. To return to the ready-made image, change it back to
+`ghcr.io/alps2rockies/folder-to-display:latest`.
+
+### Rebuild the web page
+
+This is only needed if you change something in `web/src`:
+
+```sh
+cd web
+npm ci
+npm run build
+```
+
+## Moving from FolderFrame
+
+The app used to be called FolderFrame. These steps are for Unraid. They copy its settings, image cache
+and template (photo path, port, access token and admin password) to the new name. The old files are kept.
 
 1. In the Unraid terminal, download the image and the move script:
 
-       docker pull ghcr.io/alps2rockies/folder-to-display:latest
-       curl -fL -o /tmp/migrate-from-folderframe.sh https://raw.githubusercontent.com/alps2rockies/folder-to-display/main/migrate-from-folderframe.sh
+   ```sh
+   docker pull ghcr.io/alps2rockies/folder-to-display:latest
+   curl -fL -o /tmp/migrate-from-folderframe.sh https://raw.githubusercontent.com/alps2rockies/folder-to-display/main/migrate-from-folderframe.sh
+   ```
 
 2. If both downloads work, stop the old container and copy its settings and template:
 
-       docker stop FolderFrame
-       sh /tmp/migrate-from-folderframe.sh
+   ```sh
+   docker stop FolderFrame
+   sh /tmp/migrate-from-folderframe.sh
+   ```
 
-3. Docker tab > Add Container > Template: folder-to-display. Check that the Photos path, port,
+3. Go to Docker tab > Add Container > Template: folder-to-display. Check that the Photos path, port,
    token and password are filled in, then Apply.
-4. When the new container works, turn on its Autostart, then remove the old FolderFrame container
-   so that it does not start again and take the port.
+4. When the new container works, turn on its Autostart, then remove the old FolderFrame container so
+   that it does not start again and take the port.
 
-Keep the same server address and port. Browsers store the access token per address, so screens
-then stay signed in. To go back, stop folder-to-display and start FolderFrame.
+Keep the same server address and port. Browsers store the access token per address, so screens then stay
+signed in. To go back, stop folder-to-display and start FolderFrame.
 
-### Building the image yourself
-    mkdir -p /mnt/user/appdata/folder-to-display-src
-    cd /mnt/user/appdata/folder-to-display-src
-    curl -fL https://github.com/alps2rockies/folder-to-display/archive/refs/heads/main.tar.gz | tar xz --strip-components=1
-    docker build -t folder-to-display:latest .
+## License and credits
 
-Then set Repository to `folder-to-display:latest` in the container's settings. Unraid cannot check
-a local image for updates.
+Derived from [ImmichFrame](https://github.com/immichFrame/ImmichFrame) and modified since December 2026.
+Developed with [Claude](https://claude.com/claude-code), Anthropic's AI model, as a contributor. Licensed
+GPL-3.0, see [LICENSE.txt](LICENSE.txt).
+
+The animals in the screenshots were photographed at
+[Smithsonian's National Zoo and Conservation Biology Institute](https://www.si.edu/openaccess) (CC0).
