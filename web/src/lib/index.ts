@@ -97,7 +97,8 @@ export const getCacheStatus = (): Promise<{ resizing: number }> =>
 	deviceRequest(undefined, '/api/Cache');
 
 // What has to be changed in the setup before there can be photos, or an empty text
-export const getProblem = (): Promise<{ problem: string }> =>
+// `looking` is true while the server counts the photos after its start.
+export const getProblem = (): Promise<{ problem: string; looking: boolean }> =>
 	deviceRequest(undefined, '/api/Problem');
 
 export const getAssetStreamUrl = (

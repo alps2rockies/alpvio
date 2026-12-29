@@ -8,8 +8,10 @@
 		back: () => void;
 		pause: () => void;
 		paused: boolean;
+		/** The side whose photos are still loading after a click */
+		loading?: 'left' | 'right';
 	}
-	let { next, back, pause, paused }: Props = $props();
+	let { next, back, pause, paused, loading }: Props = $props();
 
 	const HIDE_MS = 2000; // like the mouse pointer and the menu button
 
@@ -83,11 +85,14 @@
 		onclick={() => use(action)}
 	>
 		<span
-			class="grid size-14 place-items-center rounded-full bg-frame-secondary/50 text-frame-primary transition group-hover:bg-frame-secondary/80 {visible
-				? ''
-				: reminder
-					? 'scale-75 opacity-50'
-					: 'opacity-0'}"
+			class="grid size-14 place-items-center rounded-full bg-frame-secondary/50 text-frame-primary transition group-hover:bg-frame-secondary/80 {loading ===
+			place
+				? 'animate-pulse'
+				: visible
+					? ''
+					: reminder
+						? 'scale-75 opacity-50'
+						: 'opacity-0'}"
 		>
 			<Icon path={reminder ? mdiPause : path} size="2.2rem" ariaHidden />
 		</span>

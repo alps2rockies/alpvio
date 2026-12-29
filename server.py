@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Folder to Display: serves the ImmichFrame slideshow UI from a folder tree (GPL-3.0)."""
-import argparse, hashlib, hmac, io, json, math, mimetypes, os, random, re, secrets, threading, time, uuid
+import argparse, hashlib, hmac, io, json, math, mimetypes, os, random, re, secrets, sys, threading, time, uuid
 from collections import OrderedDict
 from contextlib import contextmanager
 from datetime import datetime
@@ -40,35 +40,86 @@ class Library:
         self.folders = folders  # name: folder, for those given one by one
         self.parent = parent  # every folder in this one is a source too
         self.rescan, self.off = rescan_seconds, set(off)
-        self.sources = {}  # name: {id: file}, also for sources that are off
-        self.files, self.decks, self.scanned = {}, {}, 0.0
-        self.lock = threading.Lock()
+        self.sources = {}  # name: {id: file as text, which takes less memory than a Path}, also for sources that are off
+        self.ids, self.scanned = [], 0.0  # ids: of the photos in sources that are on. scanned: when the last scan ended, 0 during the first one
+        self.shown = {}  # screen: ids of the photos it got since it last started over
+        self.reported = set()  # folders that can't be read, to log each only once
+        self.lock = threading.Lock()  # for the photos and lists
+        self.scanning = threading.Lock()  # held during a scan, which can take minutes
 
     def scan(self):
-        folders = dict(self.folders)
-        if self.parent and self.parent.is_dir():
-            folders.update((f.name, f) for f in self.parent.iterdir()
-                           if f.is_dir() and not f.name.startswith((".", "@")))
-        self.sources = {name: self.scan_source(name, folders[name]) for name in sorted(folders, key=str.lower)}
-        self.scanned = time.time()
-        self.select()
+        """Returns when done. Screens keep getting photos meanwhile."""
+        with self.scanning:
+            self.scan_all()
 
-    @staticmethod
-    def scan_source(source, root):
-        found = {}
-        for folder, dirs, names in os.walk(root):
-            dirs[:] = [d for d in dirs if not d.startswith((".", "@"))]
+    def scan_soon(self):
+        """Scans in the background, unless a scan is already running."""
+        if self.scanning.acquire(blocking=False):
+            threading.Thread(target=self.scan_and_release, daemon=True).start()
+
+    def scan_and_release(self):
+        try:
+            self.scan_all()
+        finally:
+            self.scanning.release()
+
+    def scan_all(self):
+        first = not self.scanned
+        try:
+            folders = self.find_folders()
+            names = sorted(folders, key=str.lower)
+            with self.lock:  # each source keeps its photos until it has been scanned again
+                self.sources = {name: self.sources.get(name, {}) for name in names}
+                self.select()
             for name in names:
-                if not name.startswith(".") and Path(name).suffix.lower() in EXTENSIONS:
-                    path = Path(folder) / name
-                    # With the source, because two sources can have files with the same name
-                    key = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{source}/{path.relative_to(root).as_posix()}"))
-                    found[key] = path
+                if first:
+                    print(f"Looking for photos in {name}")
+                found = self.scan_source(name, folders[name])
+                with self.lock:
+                    self.sources[name] = found
+                    self.select()
+                if first:
+                    print(f"Source {name}: {len(found)} photos{' (off)' if name in self.off else ''}")
+        finally:
+            self.scanned = time.time()
+        if first:
+            if self.problem():
+                print(f"WARNING: {self.problem()}")
+            print(f"Found {len(self.ids)} photos")
+
+    def find_folders(self):
+        folders = dict(self.folders)
+        try:
+            folders.update((f.name, f) for f in (self.parent.iterdir() if self.parent else ())
+                           if os.path.isdir(f) and not f.name.startswith((".", "@")))
+        except FileNotFoundError:
+            pass
+        except OSError as error:
+            self.report(error)
+        return folders
+
+    def report(self, error):
+        if error.filename not in self.reported:
+            self.reported.add(error.filename)
+            print(f"Can't read {error.filename}: {error.strerror}")
+
+    def scan_source(self, source, root):
+        # Kept simple and quick, because there can be more than a million photos
+        found, start = {}, len(str(root))
+        for folder, dirs, names in os.walk(str(root), onerror=self.report):
+            dirs[:] = [d for d in dirs if not d.startswith((".", "@"))]
+            inside = folder[start:].replace(os.sep, "/").strip("/")
+            # With the source, because two sources can have files with the same name
+            prefix = f"{source}/{inside}/" if inside else f"{source}/"
+            for name in names:
+                if not name.startswith(".") and os.path.splitext(name)[1].lower() in EXTENSIONS:
+                    # Names in an old encoding have bytes that aren't valid text
+                    address = os.fsencode(prefix + name).decode("utf-8", "backslashreplace")
+                    found[str(uuid.uuid5(uuid.NAMESPACE_URL, address))] = os.path.join(folder, name)
         return found
 
     def select(self):
-        self.files = {k: path for name, found in self.sources.items() if name not in self.off
-                      for k, path in found.items()}
+        self.ids = [k for name, found in self.sources.items() if name not in self.off for k in found]
 
     def set_off(self, names):
         with self.lock:
@@ -77,16 +128,23 @@ class Library:
 
     def file(self, key):
         """Also from sources that are off: screens still ask for photos they have in their list."""
-        return next((found[key] for found in list(self.sources.values()) if key in found), None)
+        path = next((found[key] for found in list(self.sources.values()) if key in found), None)
+        return path and Path(path)
 
     def listing(self):
         return [{"name": name, "photos": len(found), "on": name not in self.off}
                 for name, found in self.sources.items()]
 
+    def looking(self):
+        """Whether the first scan is still running."""
+        return not self.scanned
+
     def problem(self):
         """What to change if there are no photos because of the setup, or an empty text."""
+        if self.looking() and not self.ids:
+            return "Looking for photos. This can take a while if there are many."
         if not self.sources:
-            if OLD_PHOTOS.is_dir():
+            if os.path.isdir(OLD_PHOTOS):
                 return ("Photos are no longer read from /photos. In the container's settings, change the "
                         "container path /photos to /sources/Photos.")
             return "No photo sources found. Add a photo folder to the container, for example as /sources/Photos."
@@ -95,16 +153,29 @@ class Library:
         return ""
 
     def batch(self, client):
-        """Shuffled playback: every photo is shown once before any repeats."""
+        """Shuffled playback: every photo is shown once before any repeats. New ones join in right away."""
+        if not self.ids or time.time() - self.scanned > self.rescan:
+            self.scan_soon()
         with self.lock:
-            if not self.files or time.time() - self.scanned > self.rescan:
-                self.scan()
-            deck = [k for k in self.decks.get(client, []) if k in self.files]
-            if not deck:
-                deck = list(self.files)
-                random.shuffle(deck)
-            self.decks[client] = deck[BATCH:]
-            return [(k, self.files[k]) for k in deck[:BATCH]]
+            shown = self.shown.setdefault(client, set())
+            picked = self.pick(shown)
+            if not picked:
+                shown.clear()
+                picked = self.pick(shown)
+            shown.update(picked)
+            return [(k, self.file(k)) for k in picked]
+
+    def pick(self, shown):
+        """Random photos that aren't in `shown`."""
+        picked = set()
+        for _ in range(BATCH * 40 if len(self.ids) > BATCH * 40 else 0):  # quick, unless few are left
+            key = random.choice(self.ids)
+            if key not in shown:
+                picked.add(key)
+                if len(picked) == BATCH:
+                    return list(picked)
+        left = [k for k in self.ids if k not in shown]
+        return random.sample(left, min(BATCH, len(left)))
 
 
 def describe(key, path):
@@ -267,7 +338,7 @@ def render(path, max_size, cache):
         if getattr(img, "is_animated", False):
             return path.read_bytes(), mimetypes.guess_type(path.name)[0] or "image/gif"
         stat = path.stat()
-        digest = hashlib.sha256(f"{path}|{stat.st_mtime_ns}|{stat.st_size}|{max_size}".encode()).hexdigest()
+        digest = hashlib.sha256(f"{path}|{stat.st_mtime_ns}|{stat.st_size}|{max_size}".encode("utf-8", "surrogateescape")).hexdigest()
         cached = cache.read(f"{digest}.jpg")
         if cached is not None:
             return cached, "image/jpeg"
@@ -632,9 +703,9 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
             return ok
 
         def status(self):
-            self.json({"settings": {k: settings[k] for k in DEFAULTS}, "photos": len(library.files),
+            self.json({"settings": {k: settings[k] for k in DEFAULTS}, "photos": len(library.ids),
                        "scanned": library.scanned, "sources": library.listing(),
-                       "problem": library.problem(), "devices": devices.listing(), "cache": cache.usage()})
+                       "problem": library.problem(), "looking": library.looking(), "devices": devices.listing(), "cache": cache.usage()})
 
         def config_for(self, client):
             own = devices.settings(client)
@@ -715,9 +786,7 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                             raise ValueError("The photo and cache settings are shared by all screens")
                         devices.update(key, changes, body.get("name"), reset)
                 elif path == "/api/admin/rescan":
-                    with library.lock:
-                        library.scan()
-                        library.decks.clear()
+                    library.scan()
                 elif path == "/api/admin/clear-cache":
                     cache.clear()
                 else:
@@ -749,7 +818,7 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                 if parts == ["api", "Cache"]:
                     return self.json({"resizing": cache.resizing})
                 if parts == ["api", "Problem"]:
-                    return self.json({"problem": library.problem()})
+                    return self.json({"problem": library.problem(), "looking": library.looking()})
                 if parts == ["api", "Asset"]:
                     if client:
                         devices.touch(client)
@@ -803,6 +872,7 @@ def main():
                     help="seconds between folder rescans, until it is saved in the config like --max-size")
     ap.add_argument("--cache", type=Path, default=HERE / ".cache")
     args = ap.parse_args()
+    sys.stdout.reconfigure(errors="backslashreplace")  # file names can have bytes that aren't valid text
     if not (args.photos or args.sources):
         ap.error("no photo folder given")
     folders = {}
@@ -851,12 +921,6 @@ def main():
     settings = {**DEFAULTS, **user, **FIXED}
     cache = Cache(args.cache, settings["cacheLimit"])
     library = Library(folders, args.sources, settings["rescanSeconds"], settings["sourcesOff"])
-    library.scan()
-    for source in library.listing():
-        print(f"Source {source['name']}: {source['photos']} photos{'' if source['on'] else ' (off)'}")
-    if library.problem():
-        print(f"WARNING: {library.problem()}")
-    print(f"Found {len(library.files)} photos. Open http://{args.host}:{args.port}")
     token = os.environ.get("AUTH_TOKEN", "").strip()
     if token:
         print("Token required: add ?authsecret=YOUR_TOKEN to the address")
@@ -868,7 +932,10 @@ def main():
                            admin_password, args.config, devices,
                            Sessions(args.config.with_name("sessions.json"), admin_password))
     ThreadingHTTPServer.request_queue_size = 128
-    ThreadingHTTPServer((args.host, args.port), handler).serve_forever()
+    server = ThreadingHTTPServer((args.host, args.port), handler)
+    print(f"Open http://{args.host}:{args.port}")
+    library.scan_soon()  # after the pages can be opened, because many photos take a while
+    server.serve_forever()
 
 
 if __name__ == "__main__":

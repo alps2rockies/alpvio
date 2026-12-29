@@ -127,6 +127,9 @@ admin page, where you can turn each one on or off:
 - **Unraid:** go to Docker tab > folder-to-display > Edit > "Add another Path, Port, Variable, Label or
   Device". Choose Path, enter the container path and the host path, set Access Mode to Read Only, then Apply.
 
+After a start, the pages open at once and the photos are counted in the background. The container log shows
+each source with its number of photos.
+
 Photos that are directly in `/sources`, and not in a folder there, are not shown.
 
 **From an older version:** `/photos` is no longer read. Change that container path to `/sources/Photos`.
@@ -192,7 +195,10 @@ Move the mouse to the left, middle or right of the screen and click the symbol t
 screen, tap once to show the symbols, then tap one. A small pause symbol stays while the slideshow is
 paused.
 
-On a keyboard, the left and right arrows show the previous or next photo, and the space bar pauses.
+In the grid, forward changes all photos at once, and back returns to the page before, up to 10 pages. The
+symbol pulses while the photos load, which can take a while in a large grid with an empty image cache.
+
+On a keyboard, the left and right arrows do the same as the symbols, and the space bar pauses.
 
 ### Admin page
 
@@ -213,7 +219,7 @@ These settings on the admin page are shared by all screens:
 
 - **Photo sources:** which of your [photo folders](#photo-sources) are shown. New ones start turned on, and
   at least one has to stay on. After you turn one off, screens may still show photos that were already in
-  their list. Reload a screen to stop that at once.
+  their list. Reload a screen to stop that at once. Photos of a source you turn on are mixed in right away.
 - **Check for new photos every:** from 10 seconds to 24 hours, 5 minutes at first. "Rescan photos now"
   does it at once.
 - **Max image size:** the longest edge of a resized copy, from 256 to 7680 pixels, 2560 at first.

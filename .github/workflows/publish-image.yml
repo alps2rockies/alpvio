@@ -52,7 +52,7 @@ jobs:
           trap 'docker logs test' EXIT
           curl -fsS --retry 15 --retry-delay 1 --retry-all-errors -o /dev/null http://localhost:8090/
           curl -fsS -o /dev/null http://localhost:8090/admin
-          docker logs test 2>&1 | grep 'Found 2 photos'
+          timeout 20 sh -c "until docker logs test 2>&1 | grep 'Found 2 photos'; do sleep 1; done"
 
       # Only main (latest) and beta are published. Pull requests stop after the check above.
       - name: Sign in to the GitHub container registry

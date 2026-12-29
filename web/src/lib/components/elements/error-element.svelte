@@ -2,6 +2,9 @@
 	import { onMount } from 'svelte';
 	import * as api from '$lib/index';
 	import { authSecretStore } from '$lib/stores/persist.store';
+
+	const LOOKING_MS = 2000;
+
 	interface Props {
 		message?: string;
 		authError?: boolean;
@@ -18,8 +21,22 @@
 
 	// The server knows more if its photo folders aren't set up
 	let problem = $state('');
+	let looking = $state(false); // for photos, after its start
 	onMount(() => {
-		if (!authError) api.getProblem().then((res) => (problem = res.problem), () => {});
+		if (authError) return;
+		let timer: number | undefined;
+		const check = async () => {
+			const before = looking;
+			try {
+				({ problem, looking } = await api.getProblem());
+			} catch {
+				return; // the page reloads later anyway
+			}
+			if (before && (!looking || !problem)) return location.reload(); // there are photos now, or never will be
+			if (looking) timer = window.setTimeout(check, LOOKING_MS);
+		};
+		check();
+		return () => window.clearTimeout(timer);
 	});
 	let retryMessage = $derived(
 		!authError
@@ -31,6 +48,7 @@
 <div
 	class="place-self-center container flex flex-col items-center justify-center px-5 mx-auto my-8 space-y-8 text-center sm:max-w-md"
 >
+	{#if !looking}
 	<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" class="w-40 h-40 text-frame-primary">
 		<path
 			fill="currentColor"
@@ -46,6 +64,7 @@
 			points="383.958 182.63 360.042 161.37 338.671 185.412 314.63 164.042 293.37 187.958 317.412 209.329 296.042 233.37 319.958 254.63 341.329 230.588 365.37 251.958 386.63 228.042 362.588 206.671 383.958 182.63"
 		></polygon>
 	</svg>
+	{/if}
 	<div class="text-3xl text-frame-primary">
 		{#if authError}
 			<p>Could not authenticate client</p>
@@ -60,7 +79,7 @@
 				>Authenticate</button
 			>
 		{:else if problem || message}
-			<p>
+			<p class={looking ? 'animate-pulse' : ''}>
 				{problem || message}
 			</p>
 		{:else}

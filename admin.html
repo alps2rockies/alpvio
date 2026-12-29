@@ -469,7 +469,6 @@ async function call(path, body) {
   data = await response.json();
   sourceEdits = {};
   render();
-  $("info").textContent = `${data.photos.toLocaleString()} photos, last scanned ${new Date(data.scanned * 1000).toLocaleString()}`;
   show(true);
 }
 
@@ -534,9 +533,23 @@ setInterval(async () => {
   } catch { /* try again next time */ }
 }, 20000);
 
+// Counts the photos up after a start of the server
+setInterval(async () => {
+  if (!session || !data?.looking || document.hidden || $("panel").hidden) return;
+  try {
+    const response = await fetch("/api/admin/settings", { headers: { Authorization: "Bearer " + session } });
+    if (!response.ok || !data) return;
+    const { photos, scanned, sources, problem, looking } = await response.json();
+    Object.assign(data, { photos, scanned, sources, problem, looking });
+    showSources();
+  } catch { /* try again next time */ }
+}, 2000);
+
 const sourceIsOn = ({ name, on }) => sourceEdits[name] ?? on;
 
 function showSources() {
+  $("info").textContent = `${data.photos.toLocaleString()} photos, ` + (data.looking ? "still looking for more"
+    : `last scanned ${new Date(data.scanned * 1000).toLocaleString()}`);
   $("problem").textContent = data.problem;
   $("problem").hidden = !data.problem;
   $("sources").replaceChildren(...data.sources.map((source) => {
