@@ -13,6 +13,7 @@
 	import LoadingElement from '../elements/LoadingElement.svelte';
 	import { playSplash } from '$lib/splash';
 	import CacheMessage from '../elements/cache-message.svelte';
+	import ClickControls from '../elements/click-controls.svelte';
 	import { page } from '$app/state';
 	import { ProgressBarLocation, ProgressBarStatus } from '../elements/progress-bar.types';
 	import { photoTime } from '$lib/constants/timing';
@@ -209,6 +210,25 @@
 					});
 				}
 			}
+		}
+	};
+
+	// For the keyboard and the symbols on screen
+	const next = async () => {
+		await handleDone(false, true);
+	};
+	const back = async () => {
+		await handleDone(true, true);
+	};
+	const togglePause = async () => {
+		if (progressBarStatus == ProgressBarStatus.Paused) {
+			userPaused = false;
+			await assetComponent?.play?.();
+			await progressBar.play();
+		} else {
+			userPaused = true;
+			await assetComponent?.pause?.();
+			await progressBar.pause();
 		}
 	};
 
@@ -573,25 +593,10 @@
 			/>
 		</div>
 
-		<KeyboardShortcuts
-			next={async () => {
-				await handleDone(false, true);
-			}}
-			back={async () => {
-				await handleDone(true, true);
-			}}
-			pause={async () => {
-				if (progressBarStatus == ProgressBarStatus.Paused) {
-					userPaused = false;
-					await assetComponent?.play?.();
-					await progressBar.play();
-				} else {
-					userPaused = true;
-					await assetComponent?.pause?.();
-					await progressBar.pause();
-				}
-			}}
-		/>
+		<KeyboardShortcuts {next} {back} pause={togglePause} />
+		{#if assetsState.loaded}
+			<ClickControls {next} {back} pause={togglePause} paused={userPaused} />
+		{/if}
 
 		<ProgressBar
 			duration={currentDuration}

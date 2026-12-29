@@ -165,6 +165,12 @@ browsers that allow it), Day / Night mode, and Settings, which opens the admin p
 
 The menu needs the access token but not the admin password, so anyone at a signed-in screen can use it.
 
+### Back, pause and forward
+
+Move the mouse to the left, middle or right of the screen and click the symbol that appears. On a touch
+screen, tap once to show the symbols, then tap one. A small pause symbol stays while the slideshow is
+paused.
+
 On a keyboard, the left and right arrows show the previous or next photo, and the space bar pauses.
 
 ### Admin page

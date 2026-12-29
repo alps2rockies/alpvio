@@ -15,6 +15,7 @@
 	import LoadingElement from '../elements/LoadingElement.svelte';
 	import { playSplash } from '$lib/splash';
 	import CacheMessage from '../elements/cache-message.svelte';
+	import ClickControls from '../elements/click-controls.svelte';
 	import { ProgressBarStatus } from '../elements/progress-bar.types';
 
 	// A photo ready to display: its image is already downloaded and decoded
@@ -595,5 +596,8 @@
 		{/if}
 		<CacheMessage {waiting} />
 		<KeyboardShortcuts {next} {back} pause={togglePause} />
+		{#if !loading}
+			<ClickControls {next} {back} pause={togglePause} paused={status === ProgressBarStatus.Paused} />
+		{/if}
 	{/if}
 </section>

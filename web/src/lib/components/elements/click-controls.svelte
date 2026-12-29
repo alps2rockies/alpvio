@@ -1,0 +1,99 @@
+<script lang="ts">
+	import { onMount } from 'svelte';
+	import { mdiChevronLeft, mdiChevronRight, mdiPause, mdiPlay } from '@mdi/js';
+	import Icon from './icon.svelte';
+
+	interface Props {
+		next: () => void;
+		back: () => void;
+		pause: () => void;
+		paused: boolean;
+	}
+	let { next, back, pause, paused }: Props = $props();
+
+	const HIDE_MS = 2000; // like the mouse pointer and the menu button
+
+	type Place = 'left' | 'middle' | 'right';
+	let shown: Place | 'all' | undefined = $state();
+	let hideTimer: number | undefined;
+	let ignoreClick = false;
+
+	const isShown = (place: Place) => shown === 'all' || shown === place;
+
+	function show(place: Place | 'all' | undefined) {
+		shown = place;
+		window.clearTimeout(hideTimer);
+		hideTimer = window.setTimeout(() => (shown = undefined), HIDE_MS);
+	}
+
+	const menuIsOpen = () => !!document.getElementById('quick-settings');
+	const inMenu = (event: Event) => !!(event.target as Element | null)?.closest?.('[data-quick-settings]');
+
+	// A mouse shows the symbol for the part of the screen it is in
+	function onpointermove(event: PointerEvent) {
+		if (event.pointerType === 'touch') return;
+		if (inMenu(event) || menuIsOpen()) return show(undefined);
+		const x = event.clientX / window.innerWidth;
+		show(x < 0.3 ? 'left' : x < 0.7 ? 'middle' : 'right');
+	}
+
+	// A finger can't hover, so the first tap shows all symbols, and only the next one uses them.
+	// A click that closes the menu does nothing else.
+	function onpointerdown(event: PointerEvent) {
+		const place = (event.target as Element | null)?.closest?.<HTMLElement>('[data-control]')?.dataset
+			.control as Place | undefined;
+		const visible = !!place && (isShown(place) || (place === 'middle' && paused));
+		ignoreClick = menuIsOpen() || (event.pointerType === 'touch' && !visible);
+	}
+
+	function onpointerup(event: PointerEvent) {
+		if (event.pointerType === 'touch' && !inMenu(event)) show('all');
+	}
+
+	function use(action: () => void) {
+		if (!ignoreClick) action();
+		ignoreClick = false;
+	}
+
+	onMount(() => {
+		// Before the menu closes itself
+		window.addEventListener('pointerdown', onpointerdown, true);
+		return () => {
+			window.removeEventListener('pointerdown', onpointerdown, true);
+			window.clearTimeout(hideTimer);
+		};
+	});
+</script>
+
+<svelte:window {onpointermove} {onpointerup} />
+
+{#snippet control(place: Place, label: string, path: string, action: () => void, position: string)}
+	{@const visible = isShown(place)}
+	{@const reminder = place === 'middle' && paused && !visible}
+	<!-- Larger than the symbol, so that it is easy to hit -->
+	<button
+		type="button"
+		tabindex="-1"
+		data-control={place}
+		class="group fixed top-1/2 z-90 grid size-24 -translate-y-1/2 place-items-center outline-none {position} {visible ||
+		reminder
+			? 'cursor-pointer'
+			: 'cursor-none'}"
+		aria-label={label}
+		onclick={() => use(action)}
+	>
+		<span
+			class="grid size-14 place-items-center rounded-full bg-frame-secondary/50 text-frame-primary transition group-hover:bg-frame-secondary/80 {visible
+				? ''
+				: reminder
+					? 'scale-75 opacity-50'
+					: 'opacity-0'}"
+		>
+			<Icon path={reminder ? mdiPause : path} size="2.2rem" ariaHidden />
+		</span>
+	</button>
+{/snippet}
+
+{@render control('left', 'Previous', mdiChevronLeft, back, 'left-0')}
+{@render control('middle', paused ? 'Play' : 'Pause', paused ? mdiPlay : mdiPause, pause, 'left-1/2 -translate-x-1/2')}
+{@render control('right', 'Next', mdiChevronRight, next, 'right-0')}
