@@ -194,6 +194,9 @@ instead of showing others. It works even if that source is turned off for the no
 
 The space bar, or a double tap on a touch screen, turns the shield on too. Only its button turns it off.
 
+The menu closes by itself: after 5 seconds without activity it fades out over 3 seconds. Any movement, tap or
+key brings it back. It stays while a list is open or an error is showing.
+
 The menu needs the access token but not the admin password, so anyone at a signed-in screen can use it.
 
 ### Back, pause and forward

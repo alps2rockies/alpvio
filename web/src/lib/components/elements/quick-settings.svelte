@@ -1,6 +1,6 @@
 <script lang="ts">
 	import * as api from '$lib/index';
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import {
 		mdiClose,
 		mdiCog,
@@ -29,7 +29,11 @@
 	const DOUBLE_TAP_MS = 350; // between the two taps, and the longest a tap can be
 	const DOUBLE_TAP_DISTANCE = 40;
 	const BUTTON_HIDE_MS = 2000;
-	const MENU_HIDE_MS = 60000;
+	const FADE_AFTER_MS = 5000; // without any activity, the menu starts to fade out
+	const FADE_MS = 3000; // the same as in the style below
+	const RECHECK_MS = 500; // while a list or an error keeps it open
+	const LIST_OPEN_MS = 60000; // for browsers that don't say whether a list is open
+	const TAP_END_MS = 400; // a tap can still click this long after the finger is up
 
 	const layouts = [
 		['single', 'Single'],
@@ -49,6 +53,7 @@
 		{ theme: 'auto', text: 'Automatic mode (follows this device)', icon: mdiThemeLightDark, next: 'day' }
 	];
 	let root: HTMLElement;
+	let panel: HTMLElement | undefined = $state();
 	let open = $state(false);
 	let buttonVisible = $state(false);
 	let screenName = $state('');
@@ -82,15 +87,88 @@
 
 	function onActivity() {
 		buttonVisible = true;
+		fading = false;
 		window.clearTimeout(hideTimer);
-		hideTimer = window.setTimeout(
-			() => {
-				buttonVisible = false;
-				if (open) close();
-			},
-			open ? MENU_HIDE_MS : BUTTON_HIDE_MS
-		);
+		if (open) waitToFade();
+		else hideTimer = window.setTimeout(() => (buttonVisible = false), BUTTON_HIDE_MS);
 	}
+
+	function waitToFade(wait = FADE_AFTER_MS) {
+		hideTimer = window.setTimeout(() => {
+			if (message || listIsOpen()) {
+				heldOpen = true;
+				return waitToFade(RECHECK_MS);
+			}
+			if (heldOpen) {
+				heldOpen = false;
+				return waitToFade();
+			}
+			fading = true;
+			hideTimer = window.setTimeout(() => {
+				close();
+				buttonVisible = false;
+			}, FADE_MS);
+		}, wait);
+	}
+	let heldOpen = false;
+
+	// Browsers report no mouse movement in an open list, so the menu waits for it
+	const canAskList = CSS.supports('selector(select:open)');
+	let listTouched = 0; // when a list was last pressed, for the other browsers
+
+	function listIsOpen() {
+		if (canAskList) return !!root.querySelector('select:open');
+		return performance.now() - listTouched < LIST_OPEN_MS && !!root.querySelector('select:focus');
+	}
+
+	function onListPress(event: Event) {
+		if (event instanceof KeyboardEvent && ![' ', 'Enter', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
+		if ((event.target as Element).matches('select')) listTouched = performance.now();
+	}
+
+	const onListChange = () => (listTouched = 0);
+
+	// Chrome also reports movement when only the photos under the pointer change
+	let mouseAt = '';
+	function onMouseMove(event: MouseEvent) {
+		const at = `${event.screenX},${event.screenY}`;
+		if (at === mouseAt) return;
+		mouseAt = at;
+		onActivity();
+	}
+
+	function onMenuActivity(event: Event) {
+		if (event.type === 'pointermove' && (event as PointerEvent).pointerType !== 'touch') return; // see above
+		if (open) onActivity();
+	}
+
+	// A tap or key that brings the fading menu back does nothing else in it
+	let fading = $state(false);
+	let guarded = $state(false);
+	let guardTimer: number | undefined;
+
+	function onFadingPress(event: Event) {
+		if (!fading || !panel?.contains(event.target as Node)) return;
+		if (event instanceof KeyboardEvent) {
+			if (event.key === 'Escape') return;
+			event.preventDefault();
+			event.stopPropagation();
+			return onActivity();
+		}
+		window.clearTimeout(guardTimer);
+		guarded = true;
+	}
+
+	function onPressEnd() {
+		if (!guarded) return;
+		window.clearTimeout(guardTimer);
+		guardTimer = window.setTimeout(() => (guarded = false), TAP_END_MS);
+	}
+
+	// An error that arrives during the fade has to be seen
+	$effect(() => {
+		if (message && fading) untrack(onActivity);
+	});
 
 	function formatSeconds(seconds: number) {
 		return seconds < 60 ? `${Math.round(seconds * 10) / 10}\u00a0s` : `${Math.round((seconds / 60) * 10) / 10}\u00a0min`;
@@ -125,6 +203,7 @@
 	}
 
 	function change(changes: api.ClientSettingsDto) {
+		onActivity(); // also while a button is held down
 		unsaved = { ...unsaved, ...changes };
 		window.clearTimeout(saveTimer);
 		saveTimer = window.setTimeout(save, SAVE_DELAY_MS);
@@ -275,8 +354,16 @@
 		const onKeyDown = (event: KeyboardEvent) => {
 			if (open && event.key === 'Escape') close();
 		};
-		const activity = ['mousemove', 'click', 'keydown', 'input'];
+		const activity = ['click', 'keydown', 'input'];
 		activity.forEach((name) => window.addEventListener(name, onActivity));
+		window.addEventListener('mousemove', onMouseMove);
+		// These don't show the menu button, but keep the menu open. Scrolling doesn't bubble.
+		const presses = ['pointerdown', 'keydown'];
+		presses.forEach((name) => window.addEventListener(name, onFadingPress, true));
+		const menuActivity = ['pointerdown', 'pointermove', 'wheel', 'scroll'];
+		menuActivity.forEach((name) => window.addEventListener(name, onMenuActivity, true));
+		window.addEventListener('pointerup', onPressEnd, true);
+		window.addEventListener('pointercancel', onPressEnd, true);
 		window.addEventListener('pointerdown', onPointerDown);
 		// Before the slideshow or the menu handle them
 		window.addEventListener('pointerdown', onTapStart, true);
@@ -289,6 +376,12 @@
 		document.addEventListener('fullscreenchange', onFullscreen);
 		return () => {
 			activity.forEach((name) => window.removeEventListener(name, onActivity));
+			window.removeEventListener('mousemove', onMouseMove);
+			presses.forEach((name) => window.removeEventListener(name, onFadingPress, true));
+			menuActivity.forEach((name) => window.removeEventListener(name, onMenuActivity, true));
+			window.removeEventListener('pointerup', onPressEnd, true);
+			window.removeEventListener('pointercancel', onPressEnd, true);
+			window.clearTimeout(guardTimer);
 			window.removeEventListener('pointerdown', onPointerDown);
 			window.removeEventListener('pointerdown', onTapStart, true);
 			window.removeEventListener('pointerup', onTapEnd, true);
@@ -337,6 +430,7 @@
 	{#if buttonVisible || open}
 		<!-- The invisible edge around it keeps it easy to tap -->
 		<button
+			class:fading
 			class="fixed top-3 right-3 z-200 grid size-[2.1rem] cursor-pointer place-items-center rounded-lg bg-frame-secondary/50 text-frame-primary before:absolute before:-inset-[0.45rem] hover:bg-frame-secondary/80"
 			aria-label={open ? 'Close quick settings' : 'Quick settings'}
 			aria-expanded={open}
@@ -349,11 +443,17 @@
 	{#if open}
 		<div
 			id="quick-settings"
+			bind:this={panel}
+			class:fading
+			class:guarded={fading || guarded}
 			role="dialog"
 			aria-label="Quick settings"
 			tabindex="-1"
 			onpointerdowncapture={onTouch}
 			onpointercancel={onScrollInstead}
+			onpointerdown={onListPress}
+			onkeydown={onListPress}
+			onchange={onListChange}
 			class="fixed top-[calc(3.6rem/var(--scale))] right-[calc(0.75rem/var(--scale))] z-200 flex w-88 max-w-[calc(100vw-1.5rem)] flex-col gap-3 overflow-y-auto overscroll-contain rounded-xl bg-frame-panel/95 p-4 text-base text-frame-panel-text shadow-2xl"
 		>
 			<div>
@@ -559,6 +659,13 @@
 </div>
 
 <style>
+	.fading {
+		opacity: 0;
+		transition: opacity 3s linear;
+	}
+	.guarded > :global(*) {
+		pointer-events: none;
+	}
 	.row {
 		display: flex;
 		align-items: center;
