@@ -9,6 +9,7 @@
   <Overview>Photo frame slideshow from a folder tree, based on ImmichFrame.</Overview>
   <Category>MediaApp:Photos</Category>
   <WebUI>http://[IP]:[PORT:8080]/</WebUI>
+  <Icon>https://raw.githubusercontent.com/alps2rockies/folder-to-display/32e01727987ef7c87ef3d8d00ea1f20298caefc8/web/static/icon-512.png</Icon>
   <Config Name="Web port" Target="8080" Default="8090" Mode="tcp" Type="Port" Display="always" Required="true" Mask="false">8090</Config>
   <Config Name="Photos" Target="/photos" Default="/mnt/user/photos" Mode="ro" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/photos</Config>
   <Config Name="Appdata" Target="/config" Default="/mnt/user/appdata/folder-to-display" Mode="rw" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/folder-to-display</Config>

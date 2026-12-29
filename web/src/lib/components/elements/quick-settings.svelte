@@ -11,9 +11,11 @@
 		mdiWhiteBalanceSunny
 	} from '@mdi/js';
 	import Icon from './icon.svelte';
+	import StepSlider from './step-slider.svelte';
 	import { configStore } from '$lib/stores/config.store';
-	import { FRAME_SHAPES, frameShape } from '$lib/constants/grid';
-	import { gridTiming, photoTime, slideFade } from '$lib/constants/timing';
+	import { FRAME_SHAPES, frameShape, GRID_SIZES } from '$lib/constants/grid';
+	import { transitions } from '$lib/constants/transitions';
+	import { gridSpeeds, gridTiming, photoTime, slideFade } from '$lib/constants/timing';
 	import { gridPhotoCount } from '$lib/stores/grid.store';
 	import { backgrounds } from '$lib/hooks/useTheme';
 
@@ -38,12 +40,6 @@
 		{ theme: 'night', text: 'Night mode', icon: mdiWeatherNight, next: 'auto' },
 		{ theme: 'auto', text: 'Automatic mode (follows this device)', icon: mdiThemeLightDark, next: 'day' }
 	];
-	const checkboxes = [
-		['imageZoom', 'Zoom'],
-		['imagePan', 'Pan'],
-		['imageFill', 'Crop Images / Fill Frame']
-	] as const;
-
 	let root: HTMLElement;
 	let open = $state(false);
 	let buttonVisible = $state(false);
@@ -60,9 +56,13 @@
 		return distances.indexOf(Math.min(...distances));
 	});
 
-	const timing = $derived(isGrid && $gridPhotoCount ? gridTiming(values, $gridPhotoCount) : undefined);
-	const shownTime = $derived(timing?.time ?? photoTime(values));
-	const fade = $derived(timing?.fade ?? slideFade(values));
+	const speedText = $derived.by(() => {
+		const { speed, fade } = gridTiming(values, $gridPhotoCount || 1000);
+		const chosen = values.gridSpeed ?? 4;
+		return `${speed < chosen ? `at most ${speed}` : chosen}, ${formatSeconds(fade)} transition`;
+	});
+
+	const photosText = $derived(`${$gridPhotoCount} ${$gridPhotoCount === 1 ? 'photo' : 'photos'}`);
 
 	// Safari on iPhone has no full screen for web pages, so the button is left out there
 	const canFullscreen = document.fullscreenEnabled;
@@ -85,7 +85,6 @@
 	}
 
 	function formatSeconds(seconds: number) {
-		if (seconds < 0.1) return `${Math.round(seconds * 100) / 100}\u00a0s`;
 		return seconds < 60 ? `${Math.round(seconds * 10) / 10}\u00a0s` : `${Math.round((seconds / 60) * 10) / 10}\u00a0min`;
 	}
 
@@ -121,6 +120,16 @@
 		unsaved = { ...unsaved, ...changes };
 		window.clearTimeout(saveTimer);
 		saveTimer = window.setTimeout(save, SAVE_DELAY_MS);
+	}
+
+	// A swipe that scrolls the menu can start on a slider, which moves the slider first. Undo that.
+	let beforeTouch: api.ClientSettingsDto = {};
+	const onTouch = () => (beforeTouch = { ...values });
+	function onScrollInstead() {
+		const moved = Object.entries(beforeTouch).filter(
+			([key, value]) => value !== values[key as keyof api.ClientSettingsDto]
+		);
+		if (moved.length) change(Object.fromEntries(moved));
 	}
 
 	// One request at a time, so that an older reply can't undo a newer change
@@ -176,6 +185,18 @@
 	});
 </script>
 
+{#snippet checkbox(key: 'imageZoom' | 'imagePan' | 'imageFill', text: string)}
+	<label class="flex items-center gap-3">
+		<input
+			class="size-5"
+			type="checkbox"
+			checked={values[key]}
+			onchange={(event) => change({ [key]: event.currentTarget.checked })}
+		/>
+		{text}
+	</label>
+{/snippet}
+
 <div bind:this={root} data-quick-settings>
 	{#if buttonVisible || open}
 		<button
@@ -193,7 +214,10 @@
 			id="quick-settings"
 			role="dialog"
 			aria-label="Quick settings"
-			class="fixed top-18 right-3 z-200 flex max-h-[calc(100vh-5.5rem)] w-88 max-w-[calc(100vw-1.5rem)] flex-col gap-3 overflow-y-auto rounded-xl bg-frame-panel/95 p-4 text-base text-frame-panel-text shadow-2xl"
+			tabindex="-1"
+			onpointerdowncapture={onTouch}
+			onpointercancel={onScrollInstead}
+			class="fixed top-20 right-[calc(0.75rem/0.9)] z-200 flex w-88 max-w-[calc(100vw-1.5rem)] flex-col gap-3 overflow-y-auto overscroll-contain rounded-xl bg-frame-panel/95 p-4 text-base text-frame-panel-text shadow-2xl"
 		>
 			<div class="flex items-start justify-between gap-3">
 				<div class="min-w-0">
@@ -212,16 +236,6 @@
 				</button>
 			</div>
 
-			{#if canFullscreen}
-				<button
-					type="button"
-					class="action flex items-center justify-center gap-2"
-					onclick={toggleFullscreen}
-				>
-					<Icon path={isFullscreen ? mdiFullscreenExit : mdiFullscreen} size="1.3rem" ariaHidden />
-					{isFullscreen ? 'Exit full screen' : 'Full screen'}
-				</button>
-			{/if}
 			<div role="group" aria-label="Background">
 				<span class="flex justify-between">
 					Background<output>{backgrounds.find(([value]) => value === values.background)?.[1]}</output>
@@ -252,62 +266,58 @@
 				</select>
 			</label>
 
-			<label class="block">
-				Time each photo stays: {shownTime > photoTime(values) ? 'at least ' : ''}{formatSeconds(shownTime)}
-				<input
-					id="photo-time"
-					class="w-full"
-					type="range"
-					min="0"
-					max={times.length - 1}
-					value={timeStep}
-					aria-valuetext={formatSeconds(shownTime)}
-					oninput={(event) => change({ photoTime: times[event.currentTarget.valueAsNumber] })}
-				/>
-			</label>
 			{#if isGrid}
+				<StepSlider
+					id="grid-size"
+					name="Grid size"
+					steps={GRID_SIZES}
+					value={values.gridSize ?? 5}
+					valueText={photosText}
+					onchange={(gridSize) => change({ gridSize })}
+				>
+					<span class="flex justify-between">Grid size<output>{photosText}</output></span>
+				</StepSlider>
+				<StepSlider
+					id="grid-speed"
+					name="Photos every 10 s"
+					steps={gridSpeeds}
+					value={values.gridSpeed ?? 4}
+					valueText={speedText}
+					onchange={(gridSpeed) => change({ gridSpeed })}
+				>
+					Photos every 10 s: {speedText}
+				</StepSlider>
+			{:else}
 				<label class="block">
-					Photos changed at once: {values.photosAtOnce}{timing ? `, every ~${formatSeconds(timing.gap)}` : ''}
+					Time each photo stays: {formatSeconds(photoTime(values))}
 					<input
-						id="photos-at-once"
+						id="photo-time"
 						class="w-full"
 						type="range"
-						min="1"
-						max="40"
-						value={values.photosAtOnce}
-						oninput={(event) => change({ photosAtOnce: event.currentTarget.valueAsNumber })}
+						min="0"
+						max={times.length - 1}
+						value={timeStep}
+						aria-valuetext={formatSeconds(photoTime(values))}
+						oninput={(event) => change({ photoTime: times[event.currentTarget.valueAsNumber] })}
+					/>
+				</label>
+				<label class="block">
+					Animation length: {formatSeconds(values.fadeTime ?? 1)}{slideFade(values) < (values.fadeTime ?? 1)
+						? `, limited to ${formatSeconds(slideFade(values))}`
+						: ''}
+					<input
+						id="fade-time"
+						class="w-full"
+						type="range"
+						min="0"
+						max="5"
+						step="0.1"
+						value={values.fadeTime}
+						oninput={(event) => change({ fadeTime: event.currentTarget.valueAsNumber })}
 					/>
 				</label>
 			{/if}
-			<label class="block">
-				Animation length: {formatSeconds(values.fadeTime ?? 1)}{fade < (values.fadeTime ?? 1)
-					? `, limited to ${formatSeconds(fade)}`
-					: ''}
-				<input
-					id="fade-time"
-					class="w-full"
-					type="range"
-					min="0"
-					max="5"
-					step="0.1"
-					value={values.fadeTime}
-					oninput={(event) => change({ fadeTime: event.currentTarget.valueAsNumber })}
-				/>
-			</label>
 			{#if isGrid}
-				<label class="block">
-					<span class="flex justify-between">
-						Grid size<output>{$gridPhotoCount} {$gridPhotoCount === 1 ? 'photo' : 'photos'}</output>
-					</span>
-					<input
-						class="w-full"
-						type="range"
-						min="1"
-						max="20"
-						value={values.gridSize}
-						oninput={(event) => change({ gridSize: event.currentTarget.valueAsNumber })}
-					/>
-				</label>
 				<label class="block">
 					<span class="flex justify-between">Frame shape<output>{frameShape(values).text}</output></span>
 					<input
@@ -320,16 +330,19 @@
 						oninput={(event) => change({ gridShape: FRAME_SHAPES[event.currentTarget.valueAsNumber].value })}
 					/>
 				</label>
-				<label class="flex items-center gap-3">
-					<input
-						class="size-5"
-						type="checkbox"
-						checked={values.gridWideCells !== false}
-						onchange={(event) => change({ gridWideCells: event.currentTarget.checked })}
-					/>
-					Photos can take two frames
-				</label>
 			{/if}
+			<label class="row">
+				Transition
+				<select
+					id="transition"
+					value={isGrid && values.transition === 'crossfade' ? 'fade' : values.transition}
+					onchange={(event) => change({ transition: event.currentTarget.value })}
+				>
+					{#each transitions as [value, text] (value)}
+						{#if !(isGrid && value === 'crossfade')}<option {value}>{text}</option>{/if}
+					{/each}
+				</select>
+			</label>
 			{#if values.layout !== 'single'}
 				<label class="block">
 					<span class="flex justify-between">Border size<output>{values.borderSize}</output></span>
@@ -343,26 +356,41 @@
 					/>
 				</label>
 			{/if}
-			{#each checkboxes as [key, text] (key)}
-				{@const unused = isGrid && key !== 'imageFill'}
-				<label class="flex items-center gap-3" class:unused>
+			{#if !isGrid}
+				<div class="grid grid-cols-2 gap-3">
+					{@render checkbox('imageZoom', 'Zoom')}
+					{@render checkbox('imagePan', 'Pan')}
+				</div>
+			{:else}
+				<label class="flex items-center gap-3">
 					<input
 						class="size-5"
 						type="checkbox"
-						disabled={unused}
-						checked={values[key]}
-						onchange={(event) => change({ [key]: event.currentTarget.checked })}
+						checked={values.gridWideCells !== false}
+						onchange={(event) => change({ gridWideCells: event.currentTarget.checked })}
 					/>
-					{text}
+					Photos can take two frames
 				</label>
-			{/each}
+			{/if}
+			{@render checkbox('imageFill', 'Crop Images / Fill Frame')}
 
 			<p role="status" class="text-sm font-semibold empty:hidden">{message}</p>
-			<a
-				class="action"
-				href="/admin#this-screen"
-				onclick={openAdmin}>All settings</a
-			>
+			<div class="flex gap-3">
+				{#if canFullscreen}
+					<button
+						type="button"
+						class="action flex flex-auto items-center justify-center gap-2"
+						onclick={toggleFullscreen}
+					>
+						<!-- Very narrow phones have no room for the icon beside "Exit full screen" -->
+						<span class="max-[22rem]:hidden">
+							<Icon path={isFullscreen ? mdiFullscreenExit : mdiFullscreen} size="1.3rem" ariaHidden />
+						</span>
+						{isFullscreen ? 'Exit full screen' : 'Full screen'}
+					</button>
+				{/if}
+				<a class="action flex-auto" href="/admin#this-screen" onclick={openAdmin}>All settings</a>
+			</div>
 		</div>
 	{/if}
 </div>
@@ -427,13 +455,43 @@
 		background: color-mix(in srgb, currentColor 24%, transparent);
 	}
 	#quick-settings {
+		/* Everything in it at 90%, but still as high as the window allows */
+		zoom: 0.9;
+		max-height: calc((100vh - 5.5rem) / 0.9);
 		accent-color: var(--panel-accent-color);
 		color-scheme: dark;
 	}
 	:global([data-theme='day']) #quick-settings {
 		color-scheme: light;
 	}
-	.unused {
-		opacity: 0.45;
+	/* Sideways moves a slider, up and down scrolls the menu */
+	#quick-settings :global(input[type='range']) {
+		touch-action: pan-y;
+	}
+	/* Large enough for a finger. The same is in admin.html. */
+	@media (pointer: coarse) {
+		#quick-settings :global(input[type='range']) {
+			appearance: none;
+			height: 2.75rem;
+			background: linear-gradient(
+					color-mix(in srgb, currentColor 35%, transparent),
+					color-mix(in srgb, currentColor 35%, transparent)
+				)
+				center / 100% 0.35rem no-repeat;
+		}
+		#quick-settings :global(input[type='range']::-webkit-slider-thumb) {
+			appearance: none;
+			width: 1.75rem;
+			height: 1.75rem;
+			border-radius: 50%;
+			background: var(--panel-accent-color);
+		}
+		#quick-settings :global(input[type='range']::-moz-range-thumb) {
+			width: 1.75rem;
+			height: 1.75rem;
+			border: 0;
+			border-radius: 50%;
+			background: var(--panel-accent-color);
+		}
 	}
 </style>

@@ -24,7 +24,7 @@ const backgroundColors: Record<string, string> = {
 
 // The looks are defined in app.css. A chosen background color wins over the day or night one, and
 // the tone picks captions and buttons that stand out on it.
-export function applyTheme({ theme, background, accentColor = 0 }: ClientSettingsDto, deviceIsDark: boolean) {
+export function applyTheme({ theme, background, accent = 'contrast' }: ClientSettingsDto, deviceIsDark: boolean) {
 	const data = document.documentElement.dataset;
 	data.theme = theme === 'day' || (theme === 'auto' && !deviceIsDark) ? 'day' : 'night';
 	data.background = background ?? 'blur';
@@ -36,11 +36,9 @@ export function applyTheme({ theme, background, accentColor = 0 }: ClientSetting
 
 	const day = data.theme === 'day';
 	const style = document.documentElement.style;
-	style.setProperty('--panel-accent-color', accentOn(accentColor, day ? '#ffffff' : '#171717'));
+	style.setProperty('--panel-accent-color', accentOn(accent, day ? '#ffffff' : '#171717'));
 	const behind = backgroundColors[data.background] ?? (day ? '#f7f5f0' : '#000000');
-	// Without a chosen accent color, app.css sets tan, or near black on light backgrounds
-	if (accentColor) style.setProperty('--primary-color', accentOn(accentColor, behind));
-	else style.removeProperty('--primary-color');
+	style.setProperty('--primary-color', accentOn(accent, behind));
 }
 
 // The base font size scales every rem-based size.

@@ -28,8 +28,11 @@ Set `ADMIN_PASSWORD` (on Unraid: "Admin password"), then open `http://<server-ip
 You can change display settings, rescan the photo folder and manage the image cache.
 "Image cache" shows how much space the resized copies use and sets a maximum size in GB. It starts at
 0, which means no limit. When the cache is full, the copies shown longest ago are deleted first.
-"Maximum image size" is the longest edge of a resized copy in pixels (256 to 7680, default 2560).
-Changing it clears the cache. "Seconds between folder checks" (10 to 86400, default 300) is how often
+While photos on a screen wait for new copies, "Creating image cache - performance may be affected" flashes there.
+"Max image size" is the longest edge of a resized copy in pixels (256 to 7680, default 2560).
+Changing it clears the cache. Grids use copies of 400 or 800 pixels, and that size only for larger frames.
+"Photos processed at once" (4 to 10, default 4) can fill the cache faster, but uses more memory and processor.
+"Check for new photos every" (10 seconds to 24 hours, default 5 minutes) is how often
 new photos are looked for. These two replace the `MAX_SIZE` and `RESCAN` container variables: values
 set there are copied once, the first time this version starts, and the variables are ignored after that.
 Open frames check for new settings every minute. The page is off when no password is set. Use a
@@ -37,7 +40,7 @@ password different from the access token.
 
 A browser stays signed in for a year unless you untick "Stay signed in on this browser". It stores a
 sign-in that the server can end, not the password. Anyone using that browser can open the admin
-page, so sign out on shared screens. "Sign out all browsers" or a new `ADMIN_PASSWORD` ends every
+page, so sign out on shared screens. "Sign out all" or a new `ADMIN_PASSWORD` ends every
 sign-in. Sign-ins are kept as hashes in `sessions.json`, beside `config.json`.
 
 ## Quick settings and screens
@@ -59,19 +62,23 @@ yourself, add `client` to the start page: `/?authsecret=YOUR_TOKEN&client=kitche
 Screens are stored in `devices.json`, beside `config.json`.
 
 ## Settings (config.json; restart after editing by hand)
-- `photoTime`: how long each photo stays on screen, 1 to 3600 seconds, in every layout. In the grid it is an
-  average, and changes are spread evenly over it. The grid shows at most 50 new photos a second, so with 240
-  photos on screen each stays for at least 4.8 seconds. A slow server or network shows fewer
-- `photosAtOnce`: 1 to 40 grid photos that change together. The time between changes follows from it and the
-  photo time
-- `fadeTime`: length of the fade, 0 to 5 seconds, but at most 70% of the photo time. Fades of different grid
-  photos may overlap
+- `gridSpeed`: how many photos the grid changes every 10 seconds, 1 to 400. They change one at a time, evenly
+  spaced. The transition follows from it: 3 seconds at 1, getting gradually shorter to 0.5 seconds at 400.
+  Transitions in different frames overlap at faster settings. No frame changes more than 3 times a second,
+  because flashing can be harmful, so a grid of 13 photos or fewer has a lower limit. A slow server, network or screen shows fewer
+- `photoTime`: how long photos stay in the other layouts, 1 to 3600 seconds
+- `fadeTime`: length of the transition in the other layouts, 0 to 5 seconds, but at most 70% of `photoTime`
+- `transition`: how photos change. `fade` fades the old photos out before the new ones fade in, and in the grid
+  the new photo fades in over the old one. `crossfade` blends them outside the grid, and is the same as `fade`
+  in it. `slide` (from a random side each time), `flip` (in a random direction each time) and `scale` (grows a
+  little while fading in) work in every layout, and `random` picks one of them for each change. The settings
+  above set how long they take
 - `layout`: `splitview` shows two photos side by side, whatever their shape. `tripleview` shows three
   portrait photos and `quadview` four, of which a landscape photo takes the place of two;
   `grid` shows many photos at once, changing a few at a time; `single` shows one at a time
-- `gridSize`: 1 to 20, the number of square frames along the longer side of the screen. A larger number
+- `gridSize`: 1 to 22, the number of square frames along the longer side of the screen. A larger number
   gives more and smaller photos. The numbers across and down follow the window, also when a device is
-  rotated, up to about 240 frames. Photos repeat if there are too few to fill the grid. Captions, zoom and
+  rotated, up to about 288 frames. Photos repeat if there are too few to fill the grid. Captions, zoom and
   pan are off in the grid; `imageFill` crops photos to fill each frame
 - `gridShape`: the shape of the frames, from tall to wide: `9:16`, `2:3`, `3:4`, `4:5`, `1:1`, `5:4`, `4:3`,
   `3:2` or `16:9`. It doesn't affect which photos are shown
@@ -85,14 +92,17 @@ Screens are stored in `devices.json`, beside `config.json`.
   used in every layout, whatever the `theme`
 - `borderSize`: space between photos shown together, 0 to 40 pixels. It has the color of the background;
   with `blur` that is black, or off-white in `day`
-- `accentColor`: 0 to 35, the color of captions, the menu button and the controls. 0 is tan, and each step
-  is 10 degrees further around the color wheel. It gets lighter or darker to stay readable
+- `accent`: the color of captions, the menu button and the controls: `blue`, `purple`, `lightgrey`, `darkgrey`
+  or `contrast` (the default), which is black in `day` and white in `night`. A chosen `background`
+  counts instead of the mode where the color is on it. Colors get lighter or darker as far as needed to stay
+  readable. `accentColor` from older versions is converted once to the closest of these; tan becomes `contrast`.
+  `red` and `green` from older versions become `blue`
 - `fullscreenOnTap`, `keepAwake`: for phones and tablets; computers and TVs ignore them. The first tap opens
   full screen (not on iPhones, which don't offer it to web pages), and the screen doesn't go to sleep.
   Browsers offer the second one over HTTPS only, so it needs a reverse proxy with a certificate that the
   device trusts. Without that, set the device itself to stay on
-- `interval`, `transitionDuration`, `gridChangeCount` and `gridInterval` from older versions are converted once
-  to the closest match, and no longer used after that
+- `photosAtOnce`, `interval`, `transitionDuration`, `gridChangeCount` and `gridInterval` from older versions
+  are converted once to the closest match, and no longer used after that
 - `imageZoom`, `imagePan`, `imageFill`, `showProgressBar`: true or false
 - `showPhotoDate`, `photoDateFormat`: date from EXIF, else file modified time
 - `showAlbumName`: shows the parent folder name

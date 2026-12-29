@@ -166,7 +166,8 @@ export type IAppointment = {
 export type ClientSettingsDto = {
     photoTime?: number;
     fadeTime?: number;
-    photosAtOnce?: number;
+    gridSpeed?: number;
+    transition?: string;
     downloadImages?: boolean;
     renewImagesDuration?: number;
     showClock?: boolean;
@@ -196,7 +197,7 @@ export type ClientSettingsDto = {
     theme?: string;
     background?: string;
     borderSize?: number;
-    accentColor?: number;
+    accent?: string;
     fullscreenOnTap?: boolean;
     keepAwake?: boolean;
     gridWideCells?: boolean;

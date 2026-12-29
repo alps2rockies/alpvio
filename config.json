@@ -1,7 +1,8 @@
 {
   "photoTime": 20,
   "fadeTime": 1,
-  "photosAtOnce": 1,
+  "transition": "fade",
+  "gridSpeed": 4,
   "layout": "splitview",
   "gridSize": 5,
   "gridShape": "4:3",
@@ -18,7 +19,7 @@
   "theme": "night",
   "background": "blur",
   "borderSize": 2,
-  "accentColor": 0,
+  "accent": "contrast",
   "fullscreenOnTap": true,
   "keepAwake": true,
   "gridWideCells": true,

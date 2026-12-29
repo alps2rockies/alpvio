@@ -1,11 +1,12 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import type { AssetResponseDto } from '$lib/immichFrameApi';
 	import * as api from '$lib/index';
 	import ErrorElement from './error-element.svelte';
 	import Asset from './asset.svelte';
 	import type AssetComponent from './asset.svelte';
 	import LoadingElement from './LoadingElement.svelte';
-	import { fade } from 'svelte/transition';
+	import { enter, leave, pickKind, type Kind } from '$lib/constants/transitions';
 	import { configStore } from '$lib/stores/config.store';
 	import { slideFade } from '$lib/constants/timing';
 	import { isWideAsset } from '$lib/constants/asset-type';
@@ -61,7 +62,13 @@
 	let transitionDuration = $derived(
 		$instantTransition ? 0 : slideFade($configStore) * 1000
 	);
-	let transitionDelay = $derived($instantTransition ? 0 : transitionDuration / 2 + 25);
+
+	// Picked once per change, for the photos that leave and those that come
+	const change: { kind: Kind } = { kind: 'fade' };
+	$effect.pre(() => {
+		void assets;
+		change.kind = untrack(() => pickKind($configStore.transition, false));
+	});
 
 	// Triple and quad view give wide photos two places; split view has equal halves
 	const cells = (asset: AssetResponseDto) =>
@@ -101,9 +108,9 @@
 {:else if loaded}
 	{#key assets}
 		<div
-			class="grid absolute h-dvh-safe w-screen"
-			out:fade={{ duration: transitionDuration / 2 }}
-			in:fade={{ duration: transitionDuration / 2, delay: transitionDelay }}
+			class="isolate grid absolute h-dvh-safe w-screen bg-frame-secondary"
+			out:leave={{ kind: change.kind, duration: transitionDuration }}
+			in:enter={{ kind: change.kind, duration: transitionDuration }}
 		>
 			{#if split}
 				<div

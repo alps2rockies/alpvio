@@ -3,6 +3,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Folder to Display admin</title>
+<link rel="icon" href="/favicon.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <style>
   :root { color-scheme: light dark; accent-color: var(--accent); }
   :root[data-theme=day] { color-scheme: light; }
@@ -24,13 +26,26 @@
   /* Checkboxes side by side, each in front of its text */
   .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 0 1rem; }
   .pair .field { flex-direction: row-reverse; justify-content: flex-end; gap: .75rem; }
-  /* The timing sliders: "Text: value" with the full width below for the slider */
+  /* Zoom and Pan */
+  .halves { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+  .halves .field { flex-direction: row-reverse; justify-content: flex-end; gap: .75rem; margin: 0; }
+  /* The main sliders: "Text: value" with the full width below for the slider */
   .stacked { flex-wrap: wrap; justify-content: flex-start; gap: .3rem; }
-  .stacked > span::after { content: ":"; }
+  .stacked > span:first-child::after { content: ":"; }
   .stacked.own > span:first-child::after { content: "own"; }
   .stacked output { margin: 0; }
   .stacked input:not([type=checkbox]) { width: 100%; flex: none; margin: 0; }
-  .unused { opacity: .45; }
+  .steps { display: flex; align-items: center; gap: .75rem; width: 100%; }
+  .stacked .steps input { flex: 1; min-width: 0; }
+  .steps button { flex: none; width: 2.25rem; height: 2.25rem; padding: 0; touch-action: manipulation; }
+  input[type=range] { touch-action: pan-y; }
+  /* Large enough for a finger. The same is in web/src/lib/components/elements/quick-settings.svelte */
+  @media (pointer: coarse) {
+    .steps button { width: 2.75rem; height: 2.75rem; }
+    input[type=range] { appearance: none; height: 2.75rem; padding: 0; background: linear-gradient(#8889, #8889) center / 100% .35rem no-repeat; }
+    input[type=range]::-webkit-slider-thumb { appearance: none; width: 1.75rem; height: 1.75rem; border-radius: 50%; background: var(--accent); }
+    input[type=range]::-moz-range-thumb { width: 1.75rem; height: 1.75rem; border: 0; border-radius: 50%; background: var(--accent); }
+  }
   .hint { font-size: .85rem; opacity: .75; }
   /* Wide displays: screens on the left, their settings in one list on the right */
   @media (min-width: 60rem) {
@@ -39,17 +54,19 @@
     #fields { grid-area: 1 / 2 / span 2; }
     #settings .actions { grid-column: 1 / -1; }
   }
+  .actions { display: flex; flex-wrap: wrap; gap: .5rem 2rem; margin: 1rem 0; }
+  .actions > :last-child { margin-left: auto; }
+  .with-text { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .75rem; margin: .6rem 0; }
+  .with-text span { flex: 1 1 9rem; }
   #cache-bar { width: 100%; height: 1rem; }
   #message { min-height: 1.4em; }
 </style>
-<h1>Folder to Display admin</h1>
 <form id="login">
   <label>Admin password <input type="password" id="password" required autocomplete="current-password"></label>
   <label>Stay signed in on this browser <input type="checkbox" id="remember" checked></label>
   <button>Sign in</button>
 </form>
 <div id="panel" hidden>
-  <p id="info"></p>
   <form id="settings">
     <fieldset>
       <legend>Screens</legend>
@@ -69,30 +86,34 @@
     <div id="fields"></div>
     <fieldset>
       <legend>Photos and cache</legend>
-      <label class="field"><span>Seconds between folder checks</span>
+      <label class="field"><span>Check for new photos every</span>
         <input type="range" id="rescan-seconds"></label>
-      <p class="hint">How often the photo folder is checked for new and deleted photos.</p>
-      <button type="button" data-action="rescan">Rescan photos now</button>
-      <label class="field"><span>Maximum image size in pixels (longest edge, 256-7680)</span>
+      <div class="with-text">
+        <button type="button" data-action="rescan">Rescan photos now</button>
+        <span id="info"></span>
+      </div>
+      <label class="field"><span>Max image size (pixels)</span>
         <input type="number" id="image-size" min="256" max="7680" step="1" required></label>
-      <p class="hint">Larger looks sharper on 4K screens but uses more space. Changing it clears the cache.</p>
-      <p id="cache-used"></p>
-      <meter id="cache-bar" min="0" aria-labelledby="cache-used"></meter>
-      <label class="field"><span>Maximum cache size in GB (0 = no limit)</span>
+      <p class="hint">Larger is sharper but uses more space. Changing it clears the cache.</p>
+      <label class="field"><span>Photos processed at once</span>
+        <input type="range" id="photos-processed"></label>
+      <label class="field"><span>Max cache size (GB, 0 = no limit)</span>
         <input type="number" id="cache-limit" min="0" max="1000" step="0.1" required></label>
-      <p class="hint">Resized copies of your photos, shared by all screens. When the cache is full, the copies
-        shown longest ago are deleted and made again when needed. Your photos are never changed.</p>
-      <button type="button" data-action="clear-cache">Clear image cache</button>
+      <p class="hint">Oldest copies are removed when full. Your photos are never changed.</p>
+      <meter id="cache-bar" min="0" aria-labelledby="cache-used"></meter>
+      <div class="with-text">
+        <button type="button" data-action="clear-cache">Clean cache</button>
+        <span id="cache-used"></span>
+      </div>
     </fieldset>
-    <p class="actions">
-      <button>Save</button>
-      <button type="button" id="open">Open Slideshow</button>
-    </p>
+    <div class="actions">
+      <span><button>Save</button> <button type="button" id="open">Slideshow</button></span>
+      <span>
+        <button type="button" id="logout">Sign out</button>
+        <button type="button" id="logout-all">Sign out all</button>
+      </span>
+    </div>
   </form>
-  <p>
-    <button type="button" id="logout">Sign out</button>
-    <button type="button" id="logout-all">Sign out all browsers</button>
-  </p>
 </div>
 <p id="message" role="status"></p>
 <script>
@@ -100,38 +121,31 @@ const SHAPES = { "9:16": 9 / 16, "2:3": 2 / 3, "3:4": 3 / 4, "4:5": 4 / 5, "1:1"
   "3:2": 3 / 2, "16:9": 16 / 9 };
 
 function duration(seconds) {
-  if (seconds < 0.1) return `${Math.round(seconds * 100) / 100}\u00a0s`;
   if (seconds < 60) return `${Math.round(seconds * 10) / 10}\u00a0s`;
   const [size, unit] = seconds <= 3600 ? [60, "min"] : [3600, "h"];
   return `${Math.round((seconds / size) * 10) / 10}\u00a0${unit}`;
 }
 
-const hueOf = (position) => (39 + position * 10) % 360;
-
-function colorName(position) {
-  if (!position) return "Tan";
-  const names = [[15, "Red"], [45, "Orange"], [70, "Yellow"], [90, "Lime"], [150, "Green"], [175, "Teal"],
-    [200, "Cyan"], [250, "Blue"], [290, "Purple"], [330, "Pink"], [345, "Rose"], [360, "Red"]];
-  return names.find(([end]) => hueOf(position) < end)[1];
-}
-
-// The same function as web/src/lib/hooks/accent.ts: a shade that is readable on the background
-function accentOn(position, background) {
+// The same as web/src/lib/hooks/accent.ts: a shade that is readable on the background
+function accentOn(name, background) {
   const luminance = (color) => {
     const [r, g, b] = color.map((x) => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4));
     return 0.2126 * r + 0.7152 * g + 0.0722 * b;
   };
-  const rgb = (hue, light) => [0, 8, 4].map((n) => {
+  const rgb = (hue, saturation, light) => [0, 8, 4].map((n) => {
     const k = (n + hue / 30) % 12;
-    return light - 0.8 * Math.min(light, 1 - light) * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+    return light - saturation * Math.min(light, 1 - light) * Math.max(-1, Math.min(k - 3, 9 - k, 1));
   });
+  const accents = { blue: [215, 0.8, 0.5], purple: [275, 0.65, 0.5], lightgrey: [0, 0, 0.83],
+    darkgrey: [0, 0, 0.33] };
   const behind = luminance([1, 3, 5].map((i) => parseInt(background.slice(i, i + 2), 16) / 255)) + 0.05;
   const onDark = behind < 0.23;
-  if (!position && onDark) return "#f5deb3";
-  const hue = hueOf(position);
-  for (let light = onDark ? 80 : 45; light > 0 && light < 100; light += onDark ? 1 : -1) {
-    const color = luminance(rgb(hue, light / 100)) + 0.05;
-    if (Math.max(color, behind) / Math.min(color, behind) >= 4.5) return `hsl(${hue} 80% ${light}%)`;
+  if (name in accents) {
+    const [hue, saturation, start] = accents[name];
+    for (let light = Math.round(start * 100); light > 0 && light < 100; light += onDark ? 1 : -1) {
+      const color = luminance(rgb(hue, saturation, light / 100)) + 0.05;
+      if (Math.max(color, behind) / Math.min(color, behind) >= 4.5) return `hsl(${hue} ${saturation * 100}% ${light}%)`;
+    }
   }
   return onDark ? "#ffffff" : "#000000";
 }
@@ -147,7 +161,7 @@ function photoCount(gridSize = read(inputs.gridSize)) {
   // The same numbers as in web/src/lib/constants/grid.ts
   const frames = ({ gridSize, gridShape, gridWideCells }) => {
     const ratio = SHAPES[gridShape];
-    const side = Math.max(Math.max(width, height) / gridSize, Math.sqrt((width * height) / 240));
+    const side = Math.max(Math.max(width, height) / gridSize, Math.sqrt((width * height) / 288));
     const columns = Math.max(1, Math.round(width / (side * Math.sqrt(ratio))));
     const rows = Math.max(1, Math.round(height / (side / Math.sqrt(ratio))));
     return [columns * rows, gridWideCells && ((ratio < 1 && columns > 1) || (ratio > 1 && rows > 1))];
@@ -165,59 +179,66 @@ function photoCountText(gridSize) {
 
 // What the timing settings lead to: the same numbers as in web/src/lib/constants/timing.ts
 function timing() {
-  const isGrid = inputs.layout.value === "grid";
-  const photos = isGrid ? photoCount().photos : 1;
-  const time = Math.max(read(inputs.photoTime), isGrid ? photos / 50 : 0);
-  const count = Math.min(photos, read(inputs.photosAtOnce));
-  return { isGrid, photos, time, gap: (time * count) / photos, fade: Math.min(read(inputs.fadeTime), time * 0.7) };
+  const { photos } = photoCount();
+  const speed = Math.min(read(inputs.gridSpeed), photos * 30);
+  return { speed, fade: Math.min(3 * speed ** -0.3, (photos * 10 / speed) * 0.7) };
 }
 
-function photoTimeText(chosen) {
+function speedText(chosen) {
   if (!data) return "";
-  const { time } = timing();
-  return (time > chosen ? "at least " : "") + duration(time);
-}
-
-function atOnceText(chosen) {
-  if (!data) return "";
-  const { isGrid, gap } = timing();
-  return chosen + (isGrid ? `, every ~${duration(gap)}` : "");
+  const { speed, fade } = timing();
+  return `${speed < chosen ? "at most " : ""}${speed}, ${duration(fade)} transition`;
 }
 
 function fadeText(chosen) {
-  if (!data) return "";
-  const { fade } = timing();
-  return duration(chosen) + (chosen > fade ? `, limited to ${duration(fade)}` : "");
+  const limit = read(inputs.photoTime) * 0.7;
+  return duration(chosen) + (chosen > limit ? `, limited to ${duration(limit)}` : "");
 }
 
+const BACKGROUNDS = {
+  blur: ["Blur", "radial-gradient(circle at 30% 30%, #f9a8d4, transparent 60%), radial-gradient(circle at 75% 70%, #60a5fa, #6d28d9)"],
+  black: ["Black", "#000000"], offblack: ["Off black", "#141414"], darkgrey: ["Dark grey", "#333333"],
+  grey: ["Grey", "#808080"], lightgrey: ["Light grey", "#d3d3d3"], white: ["White", "#ffffff"],
+};
+const ACCENTS = {
+  blue: ["Blue", "hsl(215 80% 50%)"], purple: ["Purple", "hsl(275 65% 50%)"],
+  lightgrey: ["Light grey", "#d3d3d3"], darkgrey: ["Dark grey", "#545454"],
+  contrast: ["White", "#ffffff"], // black in day mode, see showAccent
+};
+// Every number up to 20, then larger steps: the same as in web/src/lib/constants/timing.ts
+const SPEEDS = [];
+for (let x = 1; x <= 400; x += x < 20 ? 1 : x < 40 ? 2 : x < 100 ? 5 : x < 200 ? 10 : 20) SPEEDS.push(x);
 const GROUPS = {
-  Slideshow: [
+  Layout: [
     ["layout", "Layout", [["single", "Single"], ["splitview", "Split view"],
       ["tripleview", "Triple view"], ["quadview", "Quad view"], ["grid", "Grid"]]],
-    ["photoTime", "Time each photo stays", "range", { choices: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20,
-      25, 30, 40, 50, 60, 90, 120, 180, 300, 600, 900, 1800, 3600], show: photoTimeText }],
-    ["photosAtOnce", "Photos changed at once", "range", { min: 1, max: 40, show: atOnceText }],
-    ["fadeTime", "Animation length", "range", { max: 5, step: 0.1, show: fadeText }],
-    ["background", "Background", "swatches"],
-    ["accentColor", "Accent color", "range", { max: 35, show: colorName }],
-    ["borderSize", "Border size (between photos)", "range", { max: 40 }],
-    ["gridSize", "Grid size", "range", { min: 1, max: 20, show: photoCountText }],
-    ["gridShape", "Grid: frame shape", "range", { choices: Object.keys(SHAPES),
+  ],
+  Grid: [
+    ["gridSize", "Grid size", "range", { min: 1, max: 22, show: photoCountText, buttons: true }],
+    ["gridSpeed", "Photos every 10 s", "range", { choices: SPEEDS, show: speedText, buttons: true }],
+    ["gridShape", "Frame shape", "range", { choices: Object.keys(SHAPES),
       show: (shape) => (SHAPES[shape] === 1 ? "Square" : `${SHAPES[shape] < 1 ? "Tall" : "Wide"} ${shape}`) }],
-    ["gridWideCells", "Grid: photos can take two frames", "checkbox"],
+    ["gridWideCells", "Photos can take two frames", "checkbox"],
+  ],
+  "Other layouts": [
+    ["photoTime", "Time each photo stays", "range", { choices: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20,
+      25, 30, 40, 50, 60, 90, 120, 180, 300, 600, 900, 1800, 3600], show: duration }],
+    ["fadeTime", "Animation length", "range", { max: 5, step: 0.1, show: fadeText }],
     ["imageZoom", "Zoom", "checkbox"],
     ["imagePan", "Pan", "checkbox"],
+  ],
+  "All layouts": [
+    ["transition", "Transition", [["fade", "Fade"], ["crossfade", "Crossfade"], ["slide", "Slide"],
+      ["flip", "Flip"], ["scale", "Scale in"], ["random", "Random"]]],
+    ["background", "Background", "swatches", BACKGROUNDS],
+    ["accent", "Accent color", "swatches", ACCENTS],
+    ["borderSize", "Border size", "range", { max: 40 }],
     ["imageFill", "Crop Images / Fill Frame", "checkbox"],
   ],
   "Phones and tablets": [
     ["fullscreenOnTap", "Fullscreen on first tap", "checkbox"],
     ["keepAwake", "Keep screen on (HTTPS)", "checkbox"],
   ],
-};
-const BACKGROUNDS = {
-  blur: ["Blur", "radial-gradient(circle at 30% 30%, #f9a8d4, transparent 60%), radial-gradient(circle at 75% 70%, #60a5fa, #6d28d9)"],
-  black: ["Black", "#000000"], offblack: ["Off black", "#141414"], darkgrey: ["Dark grey", "#333333"],
-  grey: ["Grey", "#808080"], lightgrey: ["Light grey", "#d3d3d3"], white: ["White", "#ffffff"],
 };
 // Each press of the mode button goes to the next one
 const MODES = {
@@ -227,6 +248,7 @@ const MODES = {
 };
 const $ = (id) => document.getElementById(id);
 const inputs = {};
+const sections = {};
 const labels = {};
 
 // Sets up a slider, over numbers or over a list of choices, and returns the text beside it
@@ -239,7 +261,47 @@ function slider(input, { min = 0, max, step = 1, choices, show = String }) {
     input.setAttribute("aria-valuetext", output.value);
   };
   input.addEventListener("input", () => (input.exact = undefined), { capture: true });
+  // A swipe that scrolls the page can start on a slider, which moves the slider first. Undo that.
+  let before;
+  input.addEventListener("pointerdown", () => (before = [input.value, input.exact]));
+  input.addEventListener("pointercancel", () => {
+    input.value = before[0];
+    input.dispatchEvent(new Event("input"));
+    input.exact = before[1];
+    input.oninput();
+  });
   return output;
+}
+
+// A slider with − and + beside it, for one step at a time
+function withButtons(input, text) {
+  const button = (sign, label, find) => {
+    const button = Object.assign(document.createElement("button"), { type: "button", textContent: sign });
+    button.setAttribute("aria-label", `${text}: ${label}`);
+    // The next position from the exact value, which can be between two of them
+    const next = () => {
+      const now = read(input);
+      return Array.from({ length: input.max - input.min + 1 }, (_, i) => i + Number(input.min))
+        [find]((x) => (sign === "+" ? valueAt(input, x) > now : valueAt(input, x) < now));
+    };
+    button.onclick = () => {
+      input.value = next();
+      input.dispatchEvent(new Event("input"));
+    };
+    button.update = () => (button.disabled = next() === undefined);
+    return button;
+  };
+  const less = button("−", "less", "findLast");
+  const more = button("+", "more", "find");
+  const show = input.oninput;
+  input.oninput = () => {
+    show();
+    less.update();
+    more.update();
+  };
+  const row = Object.assign(document.createElement("span"), { className: "steps" });
+  row.append(less, input, more);
+  return row;
 }
 
 for (const [title, fields] of Object.entries(GROUPS)) {
@@ -249,8 +311,8 @@ for (const [title, fields] of Object.entries(GROUPS)) {
   set.append(box);
   for (const [key, text, type, range] of fields) {
     // A label would pass clicks beside the buttons on to the first one
-    const label = document.createElement(type === "swatches" ? "div" : "label");
-    label.className = ["photoTime", "photosAtOnce", "fadeTime"].includes(key) ? "field stacked" : "field";
+    const label = document.createElement(type === "swatches" || range?.buttons ? "div" : "label");
+    label.className = ["gridSpeed", "photoTime", "fadeTime", "gridSize"].includes(key) ? "field stacked" : "field";
     let input;
     if (Array.isArray(type)) {
       input = document.createElement("select");
@@ -267,42 +329,49 @@ for (const [title, fields] of Object.entries(GROUPS)) {
     if (type === "swatches") {
       const output = document.createElement("output");
       const row = Object.assign(document.createElement("span"), { className: "swatches" });
-      for (const [value, [name, look]] of Object.entries(BACKGROUNDS)) {
+      for (const [value, [name, look]] of Object.entries(range)) {
         const button = Object.assign(document.createElement("button"), { type: "button", title: name });
         button.setAttribute("aria-label", `${text}: ${name}`);
         button.style.background = look;
         button.onclick = () => {
           input.value = value;
-          input.oninput();
+          input.dispatchEvent(new Event("input"));
         };
         button.dataset.value = value;
         row.append(button);
       }
       input.oninput = () => {
-        output.value = BACKGROUNDS[input.value]?.[0] || "";
+        output.value = range[input.value]?.[0] || "";
         for (const button of row.children) {
           button.setAttribute("aria-pressed", button.dataset.value === input.value);
         }
       };
       label.append(output, row);
     }
-    label.append(input);
+    if (range?.buttons) input.setAttribute("aria-label", text);
+    label.append(range?.buttons ? withButtons(input, text) : input);
     box.append(label);
   }
   $("fields").append(set);
+  sections[title] = set;
   if (title === "Phones and tablets") {
     box.classList.add("pair");
     set.append(Object.assign(document.createElement("p"), { className: "hint", textContent:
-      "Computers and TVs ignore these. iPhones have no full screen for web pages. " + (isSecureContext
-        ? "Keeping the screen on works on screens that open the slideshow with an https:// address."
-        : "This page is open without HTTPS. At this address, phones and tablets can't keep the screen on.") }));
+      "Phones and tablets only. No full screen on iPhones. Screen on needs HTTPS." }));
   }
 }
+
+const zoomAndPan = Object.assign(document.createElement("div"), { className: "halves" });
+labels.imageZoom.before(zoomAndPan);
+zoomAndPan.append(labels.imageZoom, labels.imagePan);
 
 inputs.cacheLimit = $("cache-limit");
 labels.cacheLimit = $("cache-limit").parentElement;
 inputs.maxImageSize = $("image-size");
 labels.maxImageSize = $("image-size").parentElement;
+inputs.photosProcessed = $("photos-processed");
+labels.photosProcessed = $("photos-processed").parentElement;
+inputs.photosProcessed.before(slider(inputs.photosProcessed, { min: 4, max: 10 }));
 inputs.rescanSeconds = $("rescan-seconds");
 labels.rescanSeconds = $("rescan-seconds").parentElement;
 inputs.rescanSeconds.before(slider(inputs.rescanSeconds, { show: duration, choices: [10, 15, 20, 30, 45, 60, 90, 120,
@@ -312,29 +381,42 @@ inputs.rescanSeconds.before(slider(inputs.rescanSeconds, { show: duration, choic
 for (const key of ["gridShape", "gridWideCells"]) {
   inputs[key].addEventListener("input", () => inputs.gridSize.oninput());
 }
-for (const key of ["layout", "photoTime", "fadeTime", "photosAtOnce", "gridSize", "gridShape", "gridWideCells"]) {
+for (const key of ["photoTime", "gridSize", "gridShape", "gridWideCells"]) {
   inputs[key].addEventListener("input", showTiming);
 }
-inputs.accentColor.addEventListener("input", showAccent);
+inputs.accent.addEventListener("input", showAccent);
 inputs.layout.addEventListener("input", showLayout);
+inputs.transition.addEventListener("input", () => (inputs.transition.exact = undefined));
 
 function showAccent() {
   const day = document.documentElement.dataset.theme === "day";
-  document.documentElement.style.setProperty("--accent", accentOn(read(inputs.accentColor), day ? "#ffffff" : "#171717"));
+  ACCENTS.contrast = day ? ["Black", "#000000"] : ["White", "#ffffff"];
+  const [name, look] = ACCENTS.contrast;
+  const button = labels.accent.querySelector("[data-value=contrast]");
+  button.title = name;
+  button.setAttribute("aria-label", `Accent color: ${name}`);
+  button.style.background = look;
+  inputs.accent.oninput();
+  document.documentElement.style.setProperty("--accent", accentOn(read(inputs.accent), day ? "#ffffff" : "#171717"));
 }
 
 function showTiming() {
-  for (const key of ["photoTime", "fadeTime", "photosAtOnce"]) inputs[key].oninput();
+  for (const key of ["gridSpeed", "fadeTime"]) inputs[key].oninput();
 }
 
 function showLayout() {
   const isGrid = inputs.layout.value === "grid";
-  for (const key of ["photosAtOnce", "gridSize", "gridShape", "gridWideCells"]) {
-    inputs[key].disabled = !isGrid;
-    labels[key].classList.toggle("unused", inputs[key].disabled);
-  }
+  sections.Grid.hidden = !isGrid;
+  sections["Other layouts"].hidden = isGrid;
+  // In the grid, Crossfade is the same as Fade. It shows as Fade there, and the setting is kept.
+  const { transition } = inputs;
+  const crossfade = transition.querySelector("[value=crossfade]");
+  const chosen = read(transition);
+  crossfade.hidden = crossfade.disabled = isGrid;
+  transition.exact = isGrid && chosen === "crossfade" ? chosen : undefined;
+  transition.value = transition.exact ? "fade" : chosen;
 }
-const SERVER_ONLY = ["cacheLimit", "maxImageSize", "rescanSeconds"]; // shared by all screens
+const SERVER_ONLY = ["cacheLimit", "maxImageSize", "rescanSeconds", "photosProcessed"]; // shared by all screens
 
 let data = null; // the server's last answer
 let target = ""; // id of the screen being edited, or "" for the shared settings
@@ -375,16 +457,18 @@ async function call(path, body) {
   if (!response.ok) throw new Error(await response.text());
   data = await response.json();
   render();
-  $("info").textContent = `${data.photos} photos, last scanned ${new Date(data.scanned * 1000).toLocaleString()}`;
+  $("info").textContent = `${data.photos.toLocaleString()} photos, last scanned ${new Date(data.scanned * 1000).toLocaleString()}`;
   show(true);
 }
 
 function read(input) {
   if (input.type === "checkbox") return input.checked;
   if (input.exact !== undefined) return input.exact; // not moved yet, and maybe between two steps
-  if (input.choices) return input.choices[input.value];
-  return ["number", "range"].includes(input.type) ? Number(input.value) : input.value.trim();
+  if (input.type === "range") return valueAt(input, input.value);
+  return input.type === "number" ? Number(input.value) : input.value.trim();
 }
+
+const valueAt = (input, position) => (input.choices ? input.choices[position] : Number(position));
 
 function render() {
   const device = data.devices.find((item) => item.id === target);
@@ -396,15 +480,18 @@ function render() {
   $("name").required = !!device;
   $("name").value = device ? device.name : "";
   $("target-hint").textContent = device
-    ? `Last seen ${new Date(device.seen * 1000).toLocaleString()}. Settings marked "own" are set for this screen; the rest follow the shared ones.`
-    : "Used by every screen, except where a screen has its own setting.";
+    ? `Last seen ${new Date(device.seen * 1000).toLocaleString()}. "Own" settings apply only to this screen.`
+    : "Applies to screens without their own setting.";
   const values = { ...data.settings, ...(device && device.settings) };
   for (const [key, input] of Object.entries(inputs)) {
     if (input.type === "checkbox") input.checked = values[key];
     else if (input.type === "range") {
       input.exact = values[key];
       input.value = input.choices ? nearest(input.choices, values[key]) : values[key];
-    } else input.value = values[key] ?? "";
+    } else {
+      input.exact = undefined;
+      input.value = values[key] ?? "";
+    }
     input.shown = read(input);
     labels[key].classList.toggle("own", !!device && key in device.settings);
   }
@@ -475,7 +562,7 @@ async function run(path, body, done) {
 // For buttons that act at once: keeps other edits that have not been saved yet
 async function runKeepingEdits(path, body, done) {
   const edits = Object.values(inputs).filter((input) => read(input) !== input.shown)
-    .map((input) => [input, input.type === "checkbox" ? input.checked : input.value]);
+    .map((input) => [input, input.type === "checkbox" ? input.checked : input === inputs.transition ? read(input) : input.value]);
   const name = $("name").value;
   await run(path, body, done);
   for (const [input, value] of edits) {

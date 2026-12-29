@@ -1,4 +1,10 @@
-const TAN_HUE = 39;
+// Hue, saturation and lightness of each accent color. "contrast" is black or white instead.
+const ACCENTS: Record<string, [number, number, number]> = {
+	blue: [215, 0.8, 0.5],
+	purple: [275, 0.65, 0.5],
+	lightgrey: [0, 0, 0.83],
+	darkgrey: [0, 0, 0.33]
+};
 
 function rgb(hue: number, saturation: number, lightness: number) {
 	const spread = saturation * Math.min(lightness, 1 - lightness);
@@ -14,20 +20,21 @@ function luminance(color: number[]) {
 }
 
 /**
- * The accent color for a slider position (0 is tan, each step is 10 degrees further around the
- * color wheel), light or dark enough to be readable on a background such as `#333333`.
+ * An accent color, made lighter or darker as far as needed to be readable on a background such as
+ * `#333333`. "contrast" is white on dark backgrounds, as in night mode, and black on light ones.
  * The admin page has the same function.
  */
-export function accentOn(position: number, background: string) {
+export function accentOn(name: string, background: string) {
 	const channels = [1, 3, 5].map((i) => parseInt(background.slice(i, i + 2), 16) / 255);
 	const behind = luminance(channels) + 0.05;
 	const onDark = behind < 0.23;
-	if (!position && onDark) return '#f5deb3';
-	const hue = (TAN_HUE + position * 10) % 360;
-	for (let light = onDark ? 80 : 45; light > 0 && light < 100; light += onDark ? 1 : -1) {
-		const color = luminance(rgb(hue, 0.8, light / 100)) + 0.05;
-		if (Math.max(color, behind) / Math.min(color, behind) >= 4.5) {
-			return `hsl(${hue} 80% ${light}%)`;
+	if (name in ACCENTS) {
+		const [hue, saturation, start] = ACCENTS[name];
+		for (let light = Math.round(start * 100); light > 0 && light < 100; light += onDark ? 1 : -1) {
+			const color = luminance(rgb(hue, saturation, light / 100)) + 0.05;
+			if (Math.max(color, behind) / Math.min(color, behind) >= 4.5) {
+				return `hsl(${hue} ${saturation * 100}% ${light}%)`;
+			}
 		}
 	}
 	return onDark ? '#ffffff' : '#000000';

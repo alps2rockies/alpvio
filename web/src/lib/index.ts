@@ -74,6 +74,28 @@ export const saveDeviceSettings = (changes: ClientSettingsDto): Promise<ClientSe
 export const reportScreen = (view: Record<string, unknown>): Promise<unknown> =>
 	deviceRequest(JSON.stringify(view), '/api/Screen');
 
+// Browsers open 6 connections to a server at most. Photos leave one free, because everything else
+// would wait for them, such as the question whether the server is still resizing.
+const MAX_DOWNLOADS = 5;
+let downloads = 0;
+const queued: (() => void)[] = [];
+
+export async function downloadPhoto<T>(download: () => Promise<T>): Promise<T> {
+	if (downloads < MAX_DOWNLOADS) downloads++;
+	else await new Promise<void>((resolve) => queued.push(resolve)); // takes over the place of a finished one
+	try {
+		return await download();
+	} finally {
+		const next = queued.shift();
+		if (next) next();
+		else downloads--;
+	}
+}
+
+// Whether the server is making resized copies at the moment, for any screen
+export const getCacheStatus = (): Promise<{ resizing: number }> =>
+	deviceRequest(undefined, '/api/Cache');
+
 export const getAssetStreamUrl = (
 	id: string,
 	clientIdentifier?: string,
