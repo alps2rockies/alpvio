@@ -33,7 +33,7 @@
 	const DOUBLE_TAP_DISTANCE = 40;
 	const BUTTON_HIDE_MS = 2000;
 	const FADE_AFTER_MS = 3000; // without any activity, the menu starts to fade out
-	const FADE_MS = 3000; // the same as in the style below
+	const FADE_MS = 2250; // the same as in the style below
 	const RECHECK_MS = 500; // while a list or an error keeps it open
 	const LIST_OPEN_MS = 60000; // for browsers that don't say whether a list is open
 	const TAP_END_MS = 400; // a tap can still click this long after the finger is up
@@ -693,7 +693,7 @@
 <style>
 	.fading {
 		opacity: 0;
-		transition: opacity 3s linear;
+		transition: opacity 2.25s linear;
 	}
 	.guarded > :global(*) {
 		pointer-events: none;

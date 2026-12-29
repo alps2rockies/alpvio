@@ -238,7 +238,7 @@ wider pinch moves more steps. The label in the middle shows what you get when yo
 On a computer, the **scroll wheel** does the same: up for fewer and larger photos, down for more and smaller
 ones. The layout changes half a second after you stop. Over the open menu, the wheel scrolls the menu.
 
-The menu closes by itself: after 3 seconds without activity it fades out over 3 seconds. Any movement, tap or
+The menu closes by itself: after 3 seconds without activity it fades out over 2.25 seconds. Any movement, tap or
 key brings it back. It stays while a list is open or an error is showing.
 
 The menu needs the access token but not the admin password, so anyone at a signed-in screen can use it.

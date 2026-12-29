@@ -16,7 +16,7 @@
 	const ERROR_MS = 6000;
 	const COUNT_MS = 5000; // the number is asked for at most this often
 	const FADE_AFTER_MS = 3000; // like the quick menu
-	const FADE_MS = 3000; // the same as in the style below
+	const FADE_MS = 2250; // the same as in the style below
 
 	// The line at the top
 	let last: { item: string; photo: string } | undefined; // the photo that was just deleted
@@ -322,7 +322,7 @@
 <style>
 	.fading {
 		opacity: 0;
-		transition: opacity 3s linear;
+		transition: opacity 2.25s linear;
 	}
 	#deleted-list {
 		touch-action: pan-y;
