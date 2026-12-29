@@ -1,7 +1,7 @@
 {
   "photoTime": 20,
-  "fadeTime": null,
-  "photosAtOnce": null,
+  "fadeTime": 1,
+  "photosAtOnce": 1,
   "layout": "splitview",
   "gridSize": 5,
   "gridShape": "4:3",

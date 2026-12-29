@@ -24,6 +24,12 @@
   /* Checkboxes side by side, each in front of its text */
   .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 0 1rem; }
   .pair .field { flex-direction: row-reverse; justify-content: flex-end; gap: .75rem; }
+  /* The timing sliders: "Text: value" with the full width below for the slider */
+  .stacked { flex-wrap: wrap; justify-content: flex-start; gap: .3rem; }
+  .stacked > span::after { content: ":"; }
+  .stacked.own > span:first-child::after { content: "own"; }
+  .stacked output { margin: 0; }
+  .stacked input:not([type=checkbox]) { width: 100%; flex: none; margin: 0; }
   .unused { opacity: .45; }
   .hint { font-size: .85rem; opacity: .75; }
   /* Wide displays: screens on the left, their settings in one list on the right */
@@ -94,6 +100,7 @@ const SHAPES = { "9:16": 9 / 16, "2:3": 2 / 3, "3:4": 3 / 4, "4:5": 4 / 5, "1:1"
   "3:2": 3 / 2, "16:9": 16 / 9 };
 
 function duration(seconds) {
+  if (seconds < 0.1) return `${Math.round(seconds * 100) / 100}\u00a0s`;
   if (seconds < 60) return `${Math.round(seconds * 10) / 10}\u00a0s`;
   const [size, unit] = seconds <= 3600 ? [60, "min"] : [3600, "h"];
   return `${Math.round((seconds / size) * 10) / 10}\u00a0${unit}`;
@@ -160,42 +167,37 @@ function photoCountText(gridSize) {
 function timing() {
   const isGrid = inputs.layout.value === "grid";
   const photos = isGrid ? photoCount().photos : 1;
-  const time = Math.max(read(inputs.photoTime), isGrid ? photos / 20 : 0);
-  const count = Math.min(photos, Math.max(1, read(inputs.photosAtOnce) ?? Math.ceil((photos * 2) / time - 1e-9)));
-  const gap = (time * count) / photos;
-  const automatic = Math.min(2, Math.max(gap / 20, Math.min(1, gap / 2)));
-  return { isGrid, photos, time, count, gap, fade: Math.min(read(inputs.fadeTime) ?? automatic, gap * 0.8) };
+  const time = Math.max(read(inputs.photoTime), isGrid ? photos / 50 : 0);
+  const count = Math.min(photos, read(inputs.photosAtOnce));
+  return { isGrid, photos, time, gap: (time * count) / photos, fade: Math.min(read(inputs.fadeTime), time * 0.7) };
 }
 
 function photoTimeText(chosen) {
   if (!data) return "";
-  const { photos, time } = timing();
-  return duration(time) + (time > chosen ? `, the shortest for ${photos} photos` : "");
+  const { time } = timing();
+  return (time > chosen ? "at least " : "") + duration(time);
+}
+
+function atOnceText(chosen) {
+  if (!data) return "";
+  const { isGrid, gap } = timing();
+  return chosen + (isGrid ? `, every ~${duration(gap)}` : "");
 }
 
 function fadeText(chosen) {
   if (!data) return "";
   const { fade } = timing();
-  if (chosen === null) return `Automatic (${duration(fade)})`;
-  return duration(chosen) + (chosen > fade ? `, shortened to ${duration(fade)}` : "");
-}
-
-function atOnceText(chosen) {
-  if (!data) return "";
-  const { isGrid, count, gap } = timing();
-  if (!isGrid) return chosen === null ? "Automatic" : String(chosen);
-  return `${chosen === null ? `Automatic (${count})` : count}, every ${duration(gap)}`;
+  return duration(chosen) + (chosen > fade ? `, limited to ${duration(fade)}` : "");
 }
 
 const GROUPS = {
   Slideshow: [
     ["layout", "Layout", [["single", "Single"], ["splitview", "Split view"],
       ["tripleview", "Triple view"], ["quadview", "Quad view"], ["grid", "Grid"]]],
-    ["photoTime", "Photo time", "range", { choices: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20,
+    ["photoTime", "Time each photo stays", "range", { choices: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20,
       25, 30, 40, 50, 60, 90, 120, 180, 300, 600, 900, 1800, 3600], show: photoTimeText }],
-    ["fadeTime", "Fade time", "range", { choices: [null, ...Array.from({ length: 51 }, (_, i) => i / 10)], show: fadeText }],
-    ["photosAtOnce", "Grid: photos changed at once", "range", { choices: [null, ...Array.from({ length: 40 }, (_, i) => i + 1)],
-      show: atOnceText }],
+    ["photosAtOnce", "Photos changed at once", "range", { min: 1, max: 40, show: atOnceText }],
+    ["fadeTime", "Animation length", "range", { max: 5, step: 0.1, show: fadeText }],
     ["background", "Background", "swatches"],
     ["accentColor", "Accent color", "range", { max: 35, show: colorName }],
     ["borderSize", "Border size (between photos)", "range", { max: 40 }],
@@ -248,7 +250,7 @@ for (const [title, fields] of Object.entries(GROUPS)) {
   for (const [key, text, type, range] of fields) {
     // A label would pass clicks beside the buttons on to the first one
     const label = document.createElement(type === "swatches" ? "div" : "label");
-    label.className = "field";
+    label.className = ["photoTime", "photosAtOnce", "fadeTime"].includes(key) ? "field stacked" : "field";
     let input;
     if (Array.isArray(type)) {
       input = document.createElement("select");

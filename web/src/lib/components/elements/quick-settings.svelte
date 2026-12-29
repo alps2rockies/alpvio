@@ -13,7 +13,7 @@
 	import Icon from './icon.svelte';
 	import { configStore } from '$lib/stores/config.store';
 	import { FRAME_SHAPES, frameShape } from '$lib/constants/grid';
-	import { gridTiming, photoTime } from '$lib/constants/timing';
+	import { gridTiming, photoTime, slideFade } from '$lib/constants/timing';
 	import { gridPhotoCount } from '$lib/stores/grid.store';
 	import { backgrounds } from '$lib/hooks/useTheme';
 
@@ -62,6 +62,7 @@
 
 	const timing = $derived(isGrid && $gridPhotoCount ? gridTiming(values, $gridPhotoCount) : undefined);
 	const shownTime = $derived(timing?.time ?? photoTime(values));
+	const fade = $derived(timing?.fade ?? slideFade(values));
 
 	// Safari on iPhone has no full screen for web pages, so the button is left out there
 	const canFullscreen = document.fullscreenEnabled;
@@ -84,7 +85,8 @@
 	}
 
 	function formatSeconds(seconds: number) {
-		return seconds < 60 ? `${Math.round(seconds * 10) / 10} s` : `${Math.round((seconds / 60) * 10) / 10} min`;
+		if (seconds < 0.1) return `${Math.round(seconds * 100) / 100}\u00a0s`;
+		return seconds < 60 ? `${Math.round(seconds * 10) / 10}\u00a0s` : `${Math.round((seconds / 60) * 10) / 10}\u00a0min`;
 	}
 
 	async function toggleFullscreen() {
@@ -191,7 +193,7 @@
 			id="quick-settings"
 			role="dialog"
 			aria-label="Quick settings"
-			class="fixed top-18 right-3 z-200 flex max-h-[calc(100vh-5.5rem)] w-80 max-w-[calc(100vw-1.5rem)] flex-col gap-3 overflow-y-auto rounded-xl bg-frame-panel/95 p-4 text-base text-frame-panel-text shadow-2xl"
+			class="fixed top-18 right-3 z-200 flex max-h-[calc(100vh-5.5rem)] w-88 max-w-[calc(100vw-1.5rem)] flex-col gap-3 overflow-y-auto rounded-xl bg-frame-panel/95 p-4 text-base text-frame-panel-text shadow-2xl"
 		>
 			<div class="flex items-start justify-between gap-3">
 				<div class="min-w-0">
@@ -250,32 +252,48 @@
 				</select>
 			</label>
 
-			<div>
+			<label class="block">
+				Time each photo stays: {shownTime > photoTime(values) ? 'at least ' : ''}{formatSeconds(shownTime)}
+				<input
+					id="photo-time"
+					class="w-full"
+					type="range"
+					min="0"
+					max={times.length - 1}
+					value={timeStep}
+					aria-valuetext={formatSeconds(shownTime)}
+					oninput={(event) => change({ photoTime: times[event.currentTarget.valueAsNumber] })}
+				/>
+			</label>
+			{#if isGrid}
 				<label class="block">
-					<span class="flex justify-between">
-						Photo time<output>{formatSeconds(shownTime)}</output>
-					</span>
+					Photos changed at once: {values.photosAtOnce}{timing ? `, every ~${formatSeconds(timing.gap)}` : ''}
 					<input
-						id="photo-time"
+						id="photos-at-once"
 						class="w-full"
 						type="range"
-						min="0"
-						max={times.length - 1}
-						value={timeStep}
-						aria-valuetext={formatSeconds(shownTime)}
-						oninput={(event) => change({ photoTime: times[event.currentTarget.valueAsNumber] })}
+						min="1"
+						max="40"
+						value={values.photosAtOnce}
+						oninput={(event) => change({ photosAtOnce: event.currentTarget.valueAsNumber })}
 					/>
 				</label>
-				{#if timing}
-					<p id="timing" class="text-sm opacity-75">
-						{timing.count}
-						{timing.count === 1 ? 'photo changes' : 'photos change'} every {formatSeconds(timing.gap)}{shownTime >
-						photoTime(values)
-							? `. This is the shortest time for ${$gridPhotoCount} photos.`
-							: ''}
-					</p>
-				{/if}
-			</div>
+			{/if}
+			<label class="block">
+				Animation length: {formatSeconds(values.fadeTime ?? 1)}{fade < (values.fadeTime ?? 1)
+					? `, limited to ${formatSeconds(fade)}`
+					: ''}
+				<input
+					id="fade-time"
+					class="w-full"
+					type="range"
+					min="0"
+					max="5"
+					step="0.1"
+					value={values.fadeTime}
+					oninput={(event) => change({ fadeTime: event.currentTarget.valueAsNumber })}
+				/>
+			</label>
 			{#if isGrid}
 				<label class="block">
 					<span class="flex justify-between">

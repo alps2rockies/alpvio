@@ -122,13 +122,15 @@
 			authError = res.status == 401;
 			throw new Error(`Asset list: status ${res.status}`);
 		}
-		queue = res.data;
+		const used = inUse();
+		queue = [...queue.filter((asset) => !used.has(asset.id)), ...res.data];
 	}
 
 	// Photos to download: enough for every empty cell, or else for the next changes
 	function needed() {
 		const empty = owners().filter((tile) => !tile).length;
-		return empty || Math.min(changeCount * 3, changeCount + 20) - ready.length;
+		const soon = Math.ceil((tiles.length / timing.time) * 3); // for 3 seconds
+		return empty || Math.max(soon, Math.min(changeCount * 3, changeCount + 20)) - ready.length;
 	}
 
 	// Downloads what is needed. Calling it again meanwhile makes it check once more before it ends.
@@ -172,6 +174,8 @@
 						continue;
 					}
 					const [asset] = queue.splice(index, 1);
+					// Asks for the next batch in time, so that a fast grid doesn't wait for it
+					if (queue.length < tiles.length / timing.time) fetchMore().catch(() => {});
 					const downloading = download(asset);
 					pending.set(asset.id, downloading);
 					try {
@@ -188,7 +192,7 @@
 					}
 				}
 			};
-			await Promise.all(Array.from({ length: 4 }, worker));
+			await Promise.all(Array.from({ length: 6 }, worker));
 		} catch (err) {
 			console.warn(err);
 			if (loading) failed = true;
@@ -317,13 +321,15 @@
 		timer = undefined;
 	}
 
-	function schedule() {
+	// Changes are timed from the one before, so that their own work doesn't slow down the grid
+	function schedule(from = performance.now()) {
 		stopTimer();
 		if (stopped || status === ProgressBarStatus.Paused) return;
+		const due = Math.max(from + timing.gap * 1000, performance.now());
 		timer = window.setTimeout(() => {
 			change();
-			schedule();
-		}, timing.gap * 1000);
+			schedule(due);
+		}, due - performance.now());
 	}
 
 	function togglePause() {

@@ -15,7 +15,7 @@ HERE = Path(__file__).resolve().parent
 WEB = HERE / "web" / "build"
 
 DEFAULTS = {
-    "photoTime": 20, "fadeTime": None, "photosAtOnce": None, "layout": "splitview",
+    "photoTime": 20, "fadeTime": 1, "photosAtOnce": 1, "layout": "splitview",
     "gridSize": 5, "gridShape": "4:3",
     "imageZoom": True, "imagePan": False, "imageFill": False,
     "showProgressBar": True, "showPhotoDate": True, "photoDateFormat": "MM/dd/yyyy",
@@ -215,7 +215,7 @@ NUMBERS = {"photoTime": (1, 3600), "fadeTime": (0, 5), "photosAtOnce": (1, 40),
 INTEGERS = ("photosAtOnce", "gridColumns", "gridRows", "gridSize", "gridChangeCount", "borderSize", "accentColor", "maxImageSize",
             "rescanSeconds")
 TENTHS = ("photoTime", "fadeTime", "transitionDuration", "gridInterval", "cacheLimit")
-AUTOMATIC = ("fadeTime", "photosAtOnce")  # None means that they follow the photo time
+AUTOMATIC = ("fadeTime", "photosAtOnce")  # one beta stored None, which now means the default
 SERVER_ONLY = ("cacheLimit", "maxImageSize", "rescanSeconds")  # about the server, so not part of what a screen gets or stores
 FRAME_SHAPES = {"9:16": 9 / 16, "2:3": 2 / 3, "3:4": 3 / 4, "4:5": 4 / 5, "1:1": 1,
                 "5:4": 5 / 4, "4:3": 4 / 3, "3:2": 3 / 2, "16:9": 16 / 9}
@@ -240,7 +240,7 @@ def validate(changes):
         if key in BOOLEANS:
             valid = isinstance(value, bool)
         elif key in AUTOMATIC and value is None:
-            valid = True
+            value, valid = DEFAULTS[key], True
         elif key in NUMBERS:
             low, high = NUMBERS[key]
             valid = type(value) in ((int,) if key in INTEGERS else (int, float)) and low <= value <= high
@@ -279,7 +279,7 @@ OLD_TIMING = {"interval": 20, "transitionDuration": 1, "gridChangeCount": 1, "gr
 
 
 def convert_timing(old):
-    """The photo time and manual values that come closest to the four older timing settings."""
+    """The photo time, fade and number changed at once that come closest to the four older timing settings."""
     old = {**DEFAULTS, **OLD_TIMING, **old}
     seconds = old["interval"]
     if old["layout"] == "grid":
@@ -291,14 +291,13 @@ def convert_timing(old):
         doubles = old["gridWideCells"] and ((ratio < 1 and columns > 1) or (ratio > 1 and rows > 1))
         photos = columns * rows / (1.5 if doubles else 1)
         seconds = round(photos * old["gridInterval"] / min(photos, old["gridChangeCount"]))
-    # The older defaults become automatic
     return {"photoTime": min(3600, max(1, seconds)),
-            "fadeTime": None if old["transitionDuration"] == 1 else old["transitionDuration"],
-            "photosAtOnce": None if old["gridChangeCount"] == 1 else old["gridChangeCount"]}
+            "fadeTime": old["transitionDuration"],
+            "photosAtOnce": old["gridChangeCount"]}
 
 
 # What a screen's own menu may change. It needs only the access token, not the admin password.
-QUICK_SETTINGS = ("photoTime", "layout", "gridSize", "gridShape",
+QUICK_SETTINGS = ("photoTime", "fadeTime", "photosAtOnce", "layout", "gridSize", "gridShape",
                   "imageZoom", "imagePan", "imageFill", "theme", "background",
                   "borderSize", "gridWideCells")
 
@@ -708,6 +707,7 @@ def main():
         temp = args.config.with_suffix(".tmp")
         temp.write_text(json.dumps(user, indent=2))
         temp.replace(args.config)
+    user.update({k: DEFAULTS[k] for k in AUTOMATIC if k in user and user[k] is None})
     settings = {**DEFAULTS, **user, **FIXED}
     cache = Cache(args.cache, settings["cacheLimit"])
     library = Library(args.photos.resolve(), settings["rescanSeconds"])
