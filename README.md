@@ -161,8 +161,8 @@ Move the mouse or tap the slideshow, then open the menu at the top right.
 ![The quick settings menu over a grid of photos](docs/quick-settings.jpg)
 
 It changes the layout, timing or grid, transition, background, border size, zoom, pan, cropping and
-Day / Night mode, for that screen only. It also has a full screen button in browsers that allow it.
-"All settings" opens the admin page.
+Day / Night mode, for that screen only. The buttons beside the screen's name are Full screen (in
+browsers that allow it), Settings, which opens the admin page, and Day / Night mode.
 
 The menu needs the access token but not the admin password, so anyone at a signed-in screen can use it.
 

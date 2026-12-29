@@ -3,6 +3,7 @@
 	import { onMount } from 'svelte';
 	import {
 		mdiClose,
+		mdiCog,
 		mdiFullscreen,
 		mdiFullscreenExit,
 		mdiMenu,
@@ -199,13 +200,14 @@
 
 <div bind:this={root} data-quick-settings>
 	{#if buttonVisible || open}
+		<!-- The invisible edge around it keeps it easy to tap -->
 		<button
-			class="fixed top-3 right-3 z-200 grid size-12 cursor-pointer place-items-center rounded-lg bg-frame-secondary/50 text-frame-primary hover:bg-frame-secondary/80"
+			class="fixed top-3 right-3 z-200 grid size-[2.1rem] cursor-pointer place-items-center rounded-lg bg-frame-secondary/50 text-frame-primary before:absolute before:-inset-[0.45rem] hover:bg-frame-secondary/80"
 			aria-label={open ? 'Close quick settings' : 'Quick settings'}
 			aria-expanded={open}
 			onclick={toggle}
 		>
-			<Icon path={open ? mdiClose : mdiMenu} size="2rem" ariaHidden />
+			<Icon path={open ? mdiClose : mdiMenu} size="1.4rem" ariaHidden />
 		</button>
 	{/if}
 
@@ -217,23 +219,48 @@
 			tabindex="-1"
 			onpointerdowncapture={onTouch}
 			onpointercancel={onScrollInstead}
-			class="fixed top-20 right-[calc(0.75rem/0.9)] z-200 flex w-88 max-w-[calc(100vw-1.5rem)] flex-col gap-3 overflow-y-auto overscroll-contain rounded-xl bg-frame-panel/95 p-4 text-base text-frame-panel-text shadow-2xl"
+			class="fixed top-16 right-[calc(0.75rem/0.9)] z-200 flex w-88 max-w-[calc(100vw-1.5rem)] flex-col gap-3 overflow-y-auto overscroll-contain rounded-xl bg-frame-panel/95 p-4 text-base text-frame-panel-text shadow-2xl"
 		>
-			<div class="flex items-start justify-between gap-3">
-				<div class="min-w-0">
-					<h2 class="text-lg font-semibold wrap-break-word">{screenName || 'This screen'}</h2>
-					<p class="text-sm opacity-75">Changes apply to this screen only.</p>
+			<div>
+				<div class="flex items-start gap-2">
+					<h2 class="min-w-0 flex-auto self-center text-lg font-semibold wrap-break-word">
+						{screenName || 'This screen'}
+					</h2>
+					{#if canFullscreen}
+						<button
+							type="button"
+							id="full-screen"
+							class="action flex-none"
+							title="Full screen"
+							aria-label="Full screen"
+							aria-pressed={isFullscreen}
+							onclick={toggleFullscreen}
+						>
+							<Icon path={isFullscreen ? mdiFullscreenExit : mdiFullscreen} size="1.5rem" ariaHidden />
+						</button>
+					{/if}
+					<a
+						id="settings"
+						class="action flex-none"
+						href="/admin#this-screen"
+						title="Settings"
+						aria-label="Settings"
+						onclick={openAdmin}
+					>
+						<Icon path={mdiCog} size="1.5rem" ariaHidden />
+					</a>
+					<button
+						type="button"
+						id="mode"
+						class="action flex-none"
+						title={mode.text}
+						aria-label={mode.text}
+						onclick={() => change({ theme: mode.next })}
+					>
+						<Icon path={mode.icon} size="1.5rem" ariaHidden />
+					</button>
 				</div>
-				<button
-					type="button"
-					id="mode"
-					class="action flex-none"
-					title={mode.text}
-					aria-label={mode.text}
-					onclick={() => change({ theme: mode.next })}
-				>
-					<Icon path={mode.icon} size="1.5rem" ariaHidden />
-				</button>
+				<p class="mt-1 text-sm opacity-75">Changes apply to this screen only.</p>
 			</div>
 
 			<div role="group" aria-label="Background">
@@ -375,22 +402,6 @@
 			{@render checkbox('imageFill', 'Crop Images / Fill Frame')}
 
 			<p role="status" class="text-sm font-semibold empty:hidden">{message}</p>
-			<div class="flex gap-3">
-				{#if canFullscreen}
-					<button
-						type="button"
-						class="action flex flex-auto items-center justify-center gap-2"
-						onclick={toggleFullscreen}
-					>
-						<!-- Very narrow phones have no room for the icon beside "Exit full screen" -->
-						<span class="max-[22rem]:hidden">
-							<Icon path={isFullscreen ? mdiFullscreenExit : mdiFullscreen} size="1.3rem" ariaHidden />
-						</span>
-						{isFullscreen ? 'Exit full screen' : 'Full screen'}
-					</button>
-				{/if}
-				<a class="action flex-auto" href="/admin#this-screen" onclick={openAdmin}>All settings</a>
-			</div>
 		</div>
 	{/if}
 </div>
@@ -457,7 +468,7 @@
 	#quick-settings {
 		/* Everything in it at 90%, but still as high as the window allows */
 		zoom: 0.9;
-		max-height: calc((100vh - 5.5rem) / 0.9);
+		max-height: calc((100vh - 4.6rem) / 0.9);
 		accent-color: var(--panel-accent-color);
 		color-scheme: dark;
 	}
