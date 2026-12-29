@@ -30,7 +30,9 @@ You can change display settings, rescan the photo folder and manage the image ca
 0, which means no limit. When the cache is full, the copies shown longest ago are deleted first.
 While photos on a screen wait for new copies, "Creating image cache - performance may be affected" flashes there.
 "Max image size" is the longest edge of a resized copy in pixels (256 to 7680, default 2560).
-Changing it clears the cache. "Check for new photos every" (10 seconds to 24 hours, default 5 minutes) is how often
+Changing it clears the cache. Grids use copies of 400 or 800 pixels, and that size only for larger frames.
+"Photos processed at once" (4 to 10, default 4) can fill the cache faster, but uses more memory and processor.
+"Check for new photos every" (10 seconds to 24 hours, default 5 minutes) is how often
 new photos are looked for. These two replace the `MAX_SIZE` and `RESCAN` container variables: values
 set there are copied once, the first time this version starts, and the variables are ignored after that.
 Open frames check for new settings every minute. The page is off when no password is set. Use a

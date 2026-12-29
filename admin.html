@@ -93,6 +93,8 @@
       <label class="field"><span>Max image size (pixels)</span>
         <input type="number" id="image-size" min="256" max="7680" step="1" required></label>
       <p class="hint">Larger is sharper but uses more space. Changing it clears the cache.</p>
+      <label class="field"><span>Photos processed at once</span>
+        <input type="range" id="photos-processed"></label>
       <label class="field"><span>Max cache size (GB, 0 = no limit)</span>
         <input type="number" id="cache-limit" min="0" max="1000" step="0.1" required></label>
       <p class="hint">Oldest copies are removed when full. Your photos are never changed.</p>
@@ -365,6 +367,9 @@ inputs.cacheLimit = $("cache-limit");
 labels.cacheLimit = $("cache-limit").parentElement;
 inputs.maxImageSize = $("image-size");
 labels.maxImageSize = $("image-size").parentElement;
+inputs.photosProcessed = $("photos-processed");
+labels.photosProcessed = $("photos-processed").parentElement;
+inputs.photosProcessed.before(slider(inputs.photosProcessed, { min: 4, max: 10 }));
 inputs.rescanSeconds = $("rescan-seconds");
 labels.rescanSeconds = $("rescan-seconds").parentElement;
 inputs.rescanSeconds.before(slider(inputs.rescanSeconds, { show: duration, choices: [10, 15, 20, 30, 45, 60, 90, 120,
@@ -409,7 +414,7 @@ function showLayout() {
   transition.exact = isGrid && chosen === "crossfade" ? chosen : undefined;
   transition.value = transition.exact ? "fade" : chosen;
 }
-const SERVER_ONLY = ["cacheLimit", "maxImageSize", "rescanSeconds"]; // shared by all screens
+const SERVER_ONLY = ["cacheLimit", "maxImageSize", "rescanSeconds", "photosProcessed"]; // shared by all screens
 
 let data = null; // the server's last answer
 let target = ""; // id of the screen being edited, or "" for the shared settings

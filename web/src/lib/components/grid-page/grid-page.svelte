@@ -20,7 +20,7 @@
 	interface Photo {
 		asset: api.AssetResponseDto;
 		url: string;
-		size: number; // longest edge that was asked for, in pixels
+		size: number; // of the copy, from COPY_SIZES
 	}
 
 	// A photo on screen. With a span of 2 it also covers the cell to the right of `cell`, or below it
@@ -37,6 +37,8 @@
 	if (authsecret && authsecret != $authSecretStore) authSecretStore.set(authsecret);
 	api.init();
 
+	// Longest edge of the copies the server makes for grids. The last one is its Max image size.
+	const COPY_SIZES = [400, 800, Infinity];
 	const RESIZE_WAIT_MS = 250;
 	const REPORT_MS = 60000;
 	const wantedLayout = () => gridLayout($configStore, window.innerWidth, window.innerHeight);
@@ -91,14 +93,15 @@
 		const double = wantedSpan(asset) === 2;
 		const width = (window.innerWidth / columns) * (double && layout.doubles === 'wide' ? 2 : 1);
 		const height = (window.innerHeight / rows) * (double && layout.doubles === 'tall' ? 2 : 1);
-		return Math.ceil(Math.max(width, height) * window.devicePixelRatio * 1.5); // sharp even when cropped
+		const pixels = Math.max(width, height) * window.devicePixelRatio * 1.5; // sharp even when cropped
+		return COPY_SIZES.find((size) => pixels <= size)!;
 	}
 
 	async function download(asset: api.AssetResponseDto): Promise<Photo> {
 		const size = wantedSize(asset);
 		const address = api.getAssetStreamUrl(asset.id, $clientIdentifierStore);
 		const blob = await api.downloadPhoto(async () => {
-			const res = await fetch(`${address}&size=${size}`, {
+			const res = await fetch(size === Infinity ? address : `${address}&size=${size}`, {
 				headers: { Authorization: 'Bearer ' + $authSecretStore }
 			});
 			if (!res.ok) throw new Error(`Photo ${asset.id}: status ${res.status}`);
@@ -462,7 +465,7 @@
 	async function sharpen() {
 		const before = version;
 		for (const tile of tiles) {
-			if (tile.photo.size * 1.2 >= wantedSize(tile.photo.asset)) continue;
+			if (tile.photo.size >= wantedSize(tile.photo.asset)) continue;
 			try {
 				const photo = await download(tile.photo.asset);
 				const old = tile.photo.url;

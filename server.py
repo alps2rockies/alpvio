@@ -24,7 +24,7 @@ DEFAULTS = {
     "baseFontSize": None, "theme": "night", "background": "blur", "borderSize": 2,
     "gridWideCells": True, "accent": "contrast",
     "fullscreenOnTap": True, "keepAwake": True,
-    "cacheLimit": 0, "maxImageSize": 2560, "rescanSeconds": 300,
+    "cacheLimit": 0, "maxImageSize": 2560, "rescanSeconds": 300, "photosProcessed": 4,
 }
 # Features the folder version does not have
 FIXED = {"showClock": False, "showImageDesc": False, "showPeopleDesc": False,
@@ -85,8 +85,29 @@ def describe(key, path):
                          "fileSizeInByte": path.stat().st_size}}
 
 
-# Limits memory use when a grid asks for many photos at once
-RENDER_SLOTS = threading.BoundedSemaphore(4)
+class Slots:
+    """Limits memory use when screens ask for many photos at once. The limit can change at any time."""
+
+    def __init__(self, limit):
+        self.limit, self.used, self.changed = max(1, limit), 0, threading.Condition()
+
+    def __enter__(self):
+        with self.changed:
+            self.changed.wait_for(lambda: self.used < self.limit)
+            self.used += 1
+
+    def __exit__(self, *error):
+        with self.changed:
+            self.used -= 1
+            self.changed.notify()
+
+    def set_limit(self, limit):
+        with self.changed:
+            self.limit = limit
+            self.changed.notify_all()
+
+
+GRID_SIZES = (400, 800)  # longest edge of the copies for grids; the largest frames use the Max image size
 
 
 class Cache:
@@ -224,12 +245,12 @@ NUMBERS = {"gridSpeed": (1, 400), "photoTime": (1, 3600), "fadeTime": (0, 5), "p
            "interval": (1, 3600), "transitionDuration": (0, 5), "gridInterval": (0.1, 5), "gridChangeCount": (1, 30),
            "gridColumns": (1, 20), "gridRows": (1, 20), "gridSize": (1, 22),
            "borderSize": (0, 40), "accentColor": (0, 35), "cacheLimit": (0, 1000),
-           "maxImageSize": (256, 7680), "rescanSeconds": (10, 86400)}
+           "maxImageSize": (256, 7680), "rescanSeconds": (10, 86400), "photosProcessed": (4, 10)}
 INTEGERS = ("gridSpeed", "photosAtOnce", "gridColumns", "gridRows", "gridSize", "gridChangeCount", "borderSize", "accentColor", "maxImageSize",
-            "rescanSeconds")
+            "rescanSeconds", "photosProcessed")
 TENTHS = ("photoTime", "fadeTime", "transitionDuration", "gridInterval", "cacheLimit")
 AUTOMATIC = {"fadeTime": 1, "photosAtOnce": 1}  # one beta stored None, which now means these
-SERVER_ONLY = ("cacheLimit", "maxImageSize", "rescanSeconds")  # about the server, so not part of what a screen gets or stores
+SERVER_ONLY = ("cacheLimit", "maxImageSize", "rescanSeconds", "photosProcessed")  # about the server, so not part of what a screen gets or stores
 FRAME_SHAPES = {"9:16": 9 / 16, "2:3": 2 / 3, "3:4": 3 / 4, "4:5": 4 / 5, "1:1": 1,
                 "5:4": 5 / 4, "4:3": 4 / 3, "3:2": 3 / 2, "16:9": 16 / 9}
 CHOICES = {"gridShape": tuple(FRAME_SHAPES), "layout": ("single", "splitview", "tripleview", "quadview", "grid"), "style": ("none", "solid", "transition", "blur"),
@@ -522,6 +543,7 @@ class Sessions:
 
 def make_handler(library, settings, cache, token, admin_password, config_path, devices, sessions):
     save_lock = threading.Lock()
+    slots = Slots(settings["photosProcessed"])
 
     class Handler(BaseHTTPRequestHandler):
         def send(self, data, mime, status=200):
@@ -619,6 +641,7 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                         if "cacheLimit" in changes:
                             cache.set_limit(changes["cacheLimit"])
                         library.rescan = settings["rescanSeconds"]
+                        slots.set_limit(settings["photosProcessed"])
                         if resized:
                             cache.clear()  # copies of the old size would never be used again
                 elif path in ("/api/admin/device", "/api/admin/device/remove"):
@@ -678,9 +701,9 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                         size = max_size = settings["maxImageSize"]
                         wanted = parse_qs(url.query).get("size", [""])[0]
                         if wanted.isdigit():
-                            # Steps of 128 keep the number of cached variants small
-                            size = min(max_size, max(1, -(-int(wanted) // 128)) * 128)
-                        with RENDER_SLOTS:
+                            # Few sizes, so that a copy can be used again in another grid
+                            size = min(max_size, next((x for x in GRID_SIZES if int(wanted) <= x), max_size))
+                        with slots:
                             data, mime = render(path, size, cache)
                         return self.send(data, mime)
                     if path and parts[3] == "AlbumInfo":
