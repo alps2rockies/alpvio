@@ -1,18 +1,24 @@
 <script lang="ts">
 	import * as api from '$lib/index';
 	import { onMount, untrack } from 'svelte';
+	import { mdiTrashCanOutline } from '@mdi/js';
+	import Icon from './icon.svelte';
 	import { cubicOut } from 'svelte/easing';
 	import { fade } from 'svelte/transition';
 	import { configStore } from '$lib/stores/config.store';
 	import { authSecretStore, clientIdentifierStore } from '$lib/stores/persist.store';
 	import { shieldPending } from '$lib/stores/shield.store';
-	import { viewedPhoto, type ViewedPhoto } from '$lib/stores/viewer.store';
+	import { removedPhotos, viewedPhoto, type ViewedPhoto } from '$lib/stores/viewer.store';
 
 	const LONG_PRESS_MS = 500;
 	const LONG_PRESS_MOVE = 10; // in pixels. More is not a press but a swipe.
 	const GROW_MS = 300;
+	const SWIPE_MIN = 50; // in pixels
+	const SETTLE_MS = 300; // a photo that has just appeared can't be deleted yet
+	const MESSAGE_MS = 6000;
 	const MAX_BORDER = 40; // between photos, in pixels
 
+	const isTouchDevice = window.matchMedia('(hover: none) and (pointer: coarse)').matches;
 	let width = $state(window.innerWidth);
 	let height = $state(window.innerHeight);
 
@@ -49,27 +55,55 @@
 		return {
 			id: place.dataset.photo!,
 			src: image.src,
-			small: place.dataset.small !== undefined,
 			ratio,
 			from: { left, top, width: from.width, height: from.height }
 		};
 	}
 
-	let large = $state(''); // address of the large copy, once it is loaded
+	// A copy of a photo. Its version was asked for before the copy, so it can't be newer than what is seen.
+	interface Copy {
+		url: string;
+		version: string;
+	}
+
 	let closable = false; // the press that opened the photo must not close it
+	let shown: Copy | undefined = $state.raw(); // on screen now, or nothing while it is the one from the slideshow
+	let shownAt = 0;
+	let failed = false; // the photo from the slideshow can't be loaded again
+	let busy = $state(false); // going to another photo, or deleting this one
+	let deleting = $state(false);
+	let around: Promise<api.PhotoAround> | undefined; // the photos beside the one on screen
+	const loaded = new Map<string, Promise<Copy>>(); // the photos beside it, so that they show at once
+
+	let canDelete = $state(false);
+	let asking = $state(false);
+	let confirmed = false; // until the photo is closed
+	let message = $state('');
+	let messageTimer: number | undefined;
 
 	function open(photo: ViewedPhoto) {
 		closable = false;
 		hidden = false;
+		shown = undefined;
+		failed = false;
+		busy = asking = canDelete = confirmed = false;
+		message = '';
 		$viewedPhoto = photo;
-		if (photo.small) loadLarge(photo);
+		around = api.getPhotoAround(photo.id);
+		around.catch(() => {});
+		loadLarge(photo);
+		api.canDeletePhotos().then((can) => {
+			if ($viewedPhoto) canDelete = can;
+		});
 	}
 
 	function close() {
 		$viewedPhoto = undefined;
-		const old = large;
-		large = '';
-		if (old) window.setTimeout(() => URL.revokeObjectURL(old), 1000); // it still fades out
+		asking = false;
+		const urls = [Promise.resolve(shown), ...loaded.values()];
+		loaded.clear();
+		// The photo still fades out
+		for (const copy of urls) copy.then((x) => x && window.setTimeout(() => URL.revokeObjectURL(x.url), 1000), () => {});
 	}
 
 	const request = (id: string, size = '') =>
@@ -77,20 +111,181 @@
 			headers: { Authorization: 'Bearer ' + $authSecretStore }
 		});
 
-	async function loadLarge(photo: ViewedPhoto) {
+	async function loadCopy(id: string, size = ''): Promise<Copy> {
+		const { version } = await api.getPhotoAround(id);
+		const res = await request(id, size);
+		if (!res.ok) throw new Error(`Photo ${id}: status ${res.status}`);
+		const url = URL.createObjectURL(await res.blob());
 		try {
-			const res = await request(photo.id);
-			if (!res.ok) throw new Error(`status ${res.status}`);
-			const url = URL.createObjectURL(await res.blob());
 			const image = new Image();
 			image.src = url;
-			await image.decode().catch(() => {});
-			if ($viewedPhoto === photo && image.naturalWidth) large = url;
-			else URL.revokeObjectURL(url);
+			await image.decode();
+			return { url, version };
 		} catch (err) {
-			console.warn('Showing the small copy:', err);
+			URL.revokeObjectURL(url);
+			throw err;
 		}
 	}
+
+	// Without a size, it is the largest copy
+	async function loadLarge(photo: ViewedPhoto) {
+		try {
+			const copy = await loadCopy(photo.id);
+			if ($viewedPhoto !== photo) return URL.revokeObjectURL(copy.url);
+			show(copy);
+		} catch (err) {
+			console.warn('Showing the small copy:', err);
+			if ($viewedPhoto === photo) failed = true;
+		}
+	}
+
+	function show(copy: Copy) {
+		const old = shown?.url;
+		shown = copy;
+		if (old) window.setTimeout(() => URL.revokeObjectURL(old), 1000);
+	}
+
+	function loadBeside(id: string) {
+		if (!loaded.has(id)) {
+			const copy = loadCopy(id, '&size=800');
+			copy.catch(() => {});
+			loaded.set(id, copy);
+		}
+		return loaded.get(id)!;
+	}
+
+	function keepOnly(ids: string[]) {
+		for (const [id, copy] of loaded) {
+			if (ids.includes(id)) continue;
+			loaded.delete(id);
+			copy.then(({ url }) => URL.revokeObjectURL(url), () => {});
+		}
+	}
+
+	/** Goes to a photo of the same folder, and past those that can't be shown. Returns whether there was one. */
+	async function goTo(id: string, way: 'next' | 'previous') {
+		const from = $viewedPhoto;
+		const still = () => $viewedPhoto === from && !invisible;
+		for (let tries = 0; id && id !== from?.id && tries < 20; tries++) {
+			try {
+				const copy = await loadBeside(id);
+				if (!still()) return true;
+				const image = new Image();
+				image.src = copy.url;
+				await image.decode();
+				if (!still()) return true;
+				loaded.delete(id);
+				const photo = { ...from!, id, src: copy.url, ratio: image.naturalWidth / image.naturalHeight };
+				$viewedPhoto = photo;
+				show(copy);
+				shownAt = performance.now();
+				loadLarge(photo);
+				around = api.getPhotoAround(id);
+				around.then(
+					({ next, previous }) => {
+						if ($viewedPhoto !== photo) return;
+						keepOnly([next, previous]);
+						if (next) loadBeside(next);
+						if (previous) loadBeside(previous);
+					},
+					() => {}
+				);
+				return true;
+			} catch (err) {
+				console.warn(err);
+				loaded.delete(id);
+				const after = await api.getPhotoAround(id).catch(() => undefined);
+				if (!still()) return true;
+				id = after?.[way] ?? '';
+			}
+		}
+		return false;
+	}
+
+	async function go(way: 'next' | 'previous') {
+		if (busy || asking || invisible || !around) return;
+		busy = true;
+		const photo = $viewedPhoto;
+		try {
+			const id = (await around)[way];
+			if ($viewedPhoto === photo && id && !(await goTo(id, way))) say('No other photo in this folder can be shown.');
+		} catch (err) {
+			if ($viewedPhoto) say((err as Error).message);
+		} finally {
+			busy = false;
+		}
+	}
+
+	// Only the photo that is on screen, and never one that has just appeared
+	const isDeletable = () => canDelete && !busy && !invisible && performance.now() - shownAt > SETTLE_MS;
+
+	function askToDelete() {
+		if (!canDelete && !asking) {
+			around?.then(({ destructive }) => {
+				if (destructive && $viewedPhoto) say('To delete photos, sign in at the admin page in this browser.');
+			}, () => {});
+			return;
+		}
+		if (!isDeletable() || asking) return;
+		if (!shown) return say(failed ? "This photo can't be loaded, so it can't be deleted." : 'One moment, the photo is still loading.');
+		if (confirmed) remove();
+		else asking = true;
+	}
+
+	async function remove() {
+		asking = false;
+		const photo = $viewedPhoto;
+		if (!photo || !shown || !isDeletable()) return;
+		confirmed = true;
+		busy = deleting = true;
+		message = '';
+		try {
+			const next = (await around!.catch(() => undefined))?.next ?? '';
+			if ($viewedPhoto !== photo || invisible) return;
+			await api.deletePhoto(photo.id, shown.version);
+			$removedPhotos = new Set([...$removedPhotos, photo.id]);
+			if ($viewedPhoto !== photo) return;
+			deleting = false;
+			// It is gone, so it must not stay on screen without another one
+			if (!(await goTo(next, 'next'))) close();
+			else if ($viewedPhoto === photo) close();
+		} catch (err) {
+			if ($viewedPhoto) say((err as Error).message);
+		} finally {
+			busy = deleting = false;
+		}
+	}
+
+	function say(text: string) {
+		message = text;
+		window.clearTimeout(messageTimer);
+		messageTimer = window.setTimeout(() => (message = ''), MESSAGE_MS);
+	}
+
+	// Sideways, on touch screens
+	let swipe: { x: number; y: number } | undefined;
+
+	function onSwipeStart(event: PointerEvent) {
+		closable = true;
+		swipe = event.pointerType === 'touch' && event.isPrimary ? { x: event.clientX, y: event.clientY } : undefined;
+	}
+
+	function onSwipeEnd(event: PointerEvent) {
+		event.stopPropagation();
+		if (!swipe) return;
+		const x = event.clientX - swipe.x;
+		const y = event.clientY - swipe.y;
+		swipe = undefined;
+		if (Math.hypot(x, y) > LONG_PRESS_MOVE) closable = false; // that wasn't a tap
+		if (Math.abs(x) > SWIPE_MIN && Math.abs(x) > 2 * Math.abs(y)) go(x < 0 ? 'next' : 'previous');
+	}
+
+	function onClick() {
+		if (asking) asking = false;
+		else if (closable) close();
+	}
+
+	const focusOn = (node: HTMLElement) => node.focus();
 
 	// When the shield is turned on, the photo is hidden at once. It comes back only if the server still
 	// gives it to this screen, because it is from the default source.
@@ -105,7 +300,10 @@
 			shieldBefore = shield;
 			const photo = $viewedPhoto;
 			if (!photo) return;
-			if (pending) hidden = true;
+			if (pending) {
+				hidden = true;
+				asking = false;
+			}
 			else if (shield && (changed || hidden)) check(photo);
 			else hidden = false;
 		});
@@ -167,8 +365,20 @@
 
 	function onKey(event: KeyboardEvent) {
 		if (!$viewedPhoto) return;
-		if (event.key === 'Escape') close();
-		else if (!event.key.startsWith('Arrow')) return;
+		if (event.key === ' ') {
+			// Is for the shield, and must never press a button here
+			if (asking) event.preventDefault();
+			asking = false;
+			return;
+		}
+		if (event.key === 'Escape') {
+			if (asking) asking = false;
+			else close();
+		} else if (event.key === 'ArrowRight') go('next');
+		else if (event.key === 'ArrowLeft') go('previous');
+		else if (event.key === 'Delete') {
+			if (!event.repeat) askToDelete();
+		} else if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
 		// The slideshow behind it waits
 		event.preventDefault();
 		event.stopPropagation();
@@ -187,6 +397,7 @@
 		return () => {
 			for (const [name, listener] of listeners) window.removeEventListener(name, listener, true);
 			stopPress();
+			window.clearTimeout(messageTimer);
 			close();
 		};
 	});
@@ -201,29 +412,81 @@
 		id="photo-viewer"
 		class="fixed inset-0 z-1100"
 		class:invisible
-		onpointerdown={() => (closable = true)}
-		onpointerup={(event) => event.stopPropagation()}
-		onclick={() => closable && close()}
+		onpointerdown={onSwipeStart}
+		onpointerup={onSwipeEnd}
+		onclick={onClick}
 		out:fade={{ duration: 200 }}
 	>
 		<div class="backdrop absolute inset-0" in:fade={{ duration: GROW_MS }}></div>
 		<img
-			class="absolute max-w-none object-cover select-none"
+			class="absolute max-w-none object-cover transition-opacity select-none {deleting ? 'opacity-40' : ''}"
 			style="left: {box.left}px; top: {box.top}px; width: {box.width}px; height: {box.height}px;"
-			src={large || $viewedPhoto.src}
+			src={shown?.url ?? $viewedPhoto.src}
 			alt=""
 			draggable="false"
 			in:grow={$viewedPhoto.from}
 		/>
+		{#if canDelete && isTouchDevice}
+			<button
+				type="button"
+				id="delete-photo"
+				tabindex="-1"
+				class="absolute bottom-6 left-1/2 grid size-14 -translate-x-1/2 place-items-center rounded-full bg-frame-panel/80 text-frame-panel-text"
+				aria-label="Delete this photo"
+				onclick={(event) => {
+					event.stopPropagation();
+					askToDelete();
+				}}
+			>
+				<Icon path={mdiTrashCanOutline} size="1.8rem" ariaHidden />
+			</button>
+		{/if}
+		{#if asking}
+			<div
+				id="ask-delete"
+				role="alertdialog"
+				aria-label="Are you sure?"
+				tabindex="-1"
+				class="absolute top-1/2 left-1/2 w-88 max-w-[90vw] -translate-1/2 rounded-xl bg-frame-panel p-5 text-frame-panel-text shadow-2xl"
+				onclick={(event) => event.stopPropagation()}
+			>
+				<p class="text-xl font-semibold">Are you sure?</p>
+				<p class="mt-2">
+					This photo moves to your folder for deleted photos. You won't be asked again until you close the large view.
+				</p>
+				<div class="mt-4 flex justify-end gap-3">
+					<button type="button" data-control="cancel" data-shown class="choice" onclick={() => (asking = false)}>Cancel</button>
+					<button type="button" data-control="delete" data-shown class="choice" use:focusOn onclick={remove}>Delete</button>
+				</div>
+			</div>
+		{:else if message}
+			<p
+				id="photo-message"
+				role="status"
+				class="pointer-events-none absolute bottom-24 left-1/2 w-max max-w-[90vw] -translate-x-1/2 rounded-lg bg-frame-panel px-4 py-2 text-center text-frame-panel-text"
+			>
+				{message}
+			</p>
+		{/if}
 	</div>
 {/if}
 
 <style>
 	#photo-viewer {
+		touch-action: none;
 		-webkit-touch-callout: none;
 	}
 	.backdrop {
 		background: rgb(0 0 0 / 0.88);
+	}
+	.choice {
+		padding: 0.5rem 1rem;
+		border-radius: 0.5rem;
+		cursor: pointer;
+		background: color-mix(in srgb, currentColor 14%, transparent);
+	}
+	.choice:hover {
+		background: color-mix(in srgb, currentColor 24%, transparent);
 	}
 	:global([data-theme='day']) .backdrop {
 		background: rgb(247 245 240 / 0.9);

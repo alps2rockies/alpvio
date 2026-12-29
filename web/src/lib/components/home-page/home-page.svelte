@@ -14,7 +14,7 @@
 	import { playSplash } from '$lib/splash';
 	import CacheMessage from '../elements/cache-message.svelte';
 	import ClickControls from '../elements/click-controls.svelte';
-	import { viewedPhoto } from '$lib/stores/viewer.store';
+	import { removedPhotos, viewedPhoto } from '$lib/stores/viewer.store';
 	import { page } from '$app/state';
 	import { ProgressBarLocation, ProgressBarStatus } from '../elements/progress-bar.types';
 	import { photoTime } from '$lib/constants/timing';
@@ -222,6 +222,16 @@
 		await progressBar?.pause();
 	}
 
+	// Photos that were deleted don't come up again
+	$effect(() => {
+		const removed = $removedPhotos;
+		if (!removed.size) return;
+		untrack(() => {
+			assetBacklog = assetBacklog.filter(({ id }) => !removed.has(id));
+			assetHistory = assetHistory.map((x) => x.filter(({ id }) => !removed.has(id))).filter((x) => x.length);
+		});
+	});
+
 	// Waits while a photo is open over it
 	let held = false;
 	$effect(() => {
@@ -230,6 +240,13 @@
 			if (viewing === held) return;
 			held = viewing;
 			if (held) return hold();
+			if (displayingAssets.some(({ id }) => $removedPhotos.has(id))) {
+				const paused = userPaused;
+				await handleDone(false, true);
+				if (!paused) return;
+				userPaused = true;
+				return hold();
+			}
 			if (userPaused || isHandlingAssetTransition) return; // the transition goes on by itself
 			await assetComponent?.play?.();
 			await progressBar?.play();
@@ -269,8 +286,9 @@
 
 		const next = takeNextGroup();
 
-		if (displayingAssets.length) {
-			assetHistory.push(displayingAssets);
+		const seen = displayingAssets.filter(({ id }) => !$removedPhotos.has(id));
+		if (seen.length) {
+			assetHistory.push(seen);
 		}
 
 		if (assetHistory.length > 250) {
@@ -280,7 +298,12 @@
 		displayingAssets = next;
 		await updateAssetPromises();
 		const epoch = transitionEpoch;
-		const picked = await pickAssets(next);
+		let picked = await pickAssets(next);
+		for (let tries = 0; picked.error && assetBacklog.length && tries < 5 && epoch === transitionEpoch; tries++) {
+			displayingAssets = takeNextGroup();
+			await updateAssetPromises();
+			picked = await pickAssets(displayingAssets);
+		}
 		splashEnding = true;
 		await playSplash();
 		splashEnding = false;
@@ -399,14 +422,18 @@
 		try {
 			updateCurrentDuration(assets);
 			for (let asset of assets) {
-				let img = await assetPromisesDict[asset.id];
-				newAssets.push(img);
+				try {
+					newAssets.push(await assetPromisesDict[asset.id]);
+				} catch (err) {
+					console.warn('Skipping photo:', err); // it may have been deleted
+				}
 			}
+			if (!newAssets.length) throw new Error('No photo to show');
 			return {
 				assets: newAssets,
 				error: false,
 				loaded: true,
-				split: assets.length > 1 && assets.every(isImageAsset),
+				split: newAssets.length > 1 && assets.every(isImageAsset),
 				hasBday: hasBirthday(assets)
 			};
 		} catch {

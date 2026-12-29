@@ -7,7 +7,7 @@
 	import { enter, leave, pickKind, type Kind } from '$lib/constants/transitions';
 	import { gridTiming } from '$lib/constants/timing';
 	import { gridPhotoCount } from '$lib/stores/grid.store';
-	import { viewedPhoto } from '$lib/stores/viewer.store';
+	import { removedPhotos, viewedPhoto } from '$lib/stores/viewer.store';
 	import { authSecretStore, clientIdentifierStore } from '$lib/stores/persist.store';
 	import { applyBaseFontSize } from '$lib/hooks/useTheme';
 	import { page } from '$app/state';
@@ -624,6 +624,26 @@
 		});
 	});
 
+	// Photos that were deleted leave the grid at once, and going back skips them
+	$effect(() => {
+		const removed = $removedPhotos;
+		if (removed.size) untrack(() => forget(removed));
+	});
+
+	function forget(removed: ReadonlySet<string>) {
+		const stays = (asset: api.AssetResponseDto) => !removed.has(asset.id);
+		const allStay = (places: Place[][]) => places.map((x) => x.filter(({ asset }) => stays(asset))).filter((x) => x.length);
+		queue = queue.filter(stays);
+		history = allStay(history);
+		pages = pages.map((x) => ({ places: x.places.filter(({ asset }) => stays(asset)), history: allStay(x.history) }));
+		const gone = [...ready, ...tiles.map((tile) => tile.photo)].filter(({ asset }) => !stays(asset));
+		if (!gone.length) return;
+		ready = ready.filter(({ asset }) => stays(asset));
+		tiles = tiles.filter(({ photo }) => stays(photo.asset));
+		window.setTimeout(() => gone.forEach(({ url }) => URL.revokeObjectURL(url)), fadeMs + 500);
+		if (filled) fill().then(() => !stopped && fillEmptyCells(0));
+	}
+
 	// Waits while a photo is open over it
 	$effect(() => {
 		const viewing = !!$viewedPhoto;
@@ -701,7 +721,6 @@
 						: span}; z-index: {id};"
 					data-span={span}
 					data-photo={photo.asset.id}
-					data-small={photo.size === Infinity ? undefined : ''}
 				>
 					<div
 						class="h-full w-full bg-frame-secondary"

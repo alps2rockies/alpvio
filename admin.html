@@ -100,6 +100,9 @@
         <div id="sources"></div>
         <p class="hint">A screen shows only the Default source while the shield in its quick settings is on.</p>
       </div>
+      <label>Destructive mode <input type="checkbox" id="destructive"></label>
+      <p class="hint">In the large view of a photo, the Delete key moves the photo to your folder for deleted photos. Works only in browsers signed in here.</p>
+      <p class="hint" id="delete-problem" role="status" hidden></p>
       <label class="field"><span>Check for new photos every</span>
         <input type="range" id="rescan-seconds"></label>
       <div class="with-text">
@@ -113,7 +116,7 @@
         <input type="range" id="photos-processed"></label>
       <label class="field"><span>Max cache size (GB, 0 = no limit)</span>
         <input type="number" id="cache-limit" min="0" max="1000" step="0.1" required></label>
-      <p class="hint">Oldest copies are removed when full. Your photos are never changed.</p>
+      <p class="hint">Oldest copies are removed when full. This never touches your photos.</p>
       <meter id="cache-bar" min="0" aria-labelledby="cache-used"></meter>
       <div class="with-text">
         <button type="button" data-action="clear-cache">Clean cache</button>
@@ -383,6 +386,8 @@ inputs.cacheLimit = $("cache-limit");
 labels.cacheLimit = $("cache-limit").parentElement;
 inputs.maxImageSize = $("image-size");
 labels.maxImageSize = $("image-size").parentElement;
+inputs.destructive = $("destructive");
+labels.destructive = $("destructive").parentElement;
 inputs.photosProcessed = $("photos-processed");
 labels.photosProcessed = $("photos-processed").parentElement;
 inputs.photosProcessed.before(slider(inputs.photosProcessed, { min: 4, max: 10 }));
@@ -430,7 +435,7 @@ function showLayout() {
   transition.exact = isGrid && chosen === "crossfade" ? chosen : undefined;
   transition.value = transition.exact ? "fade" : chosen;
 }
-const SERVER_ONLY = ["cacheLimit", "maxImageSize", "rescanSeconds", "photosProcessed"]; // shared by all screens
+const SERVER_ONLY = ["cacheLimit", "maxImageSize", "rescanSeconds", "photosProcessed", "destructive"]; // shared by all screens
 
 let data = null; // the server's last answer
 let sourceEdits = {}; // name: on or off, not saved yet
@@ -518,6 +523,10 @@ function render() {
   showLayout();
   showCache();
   showSources();
+  // It can always be turned off
+  $("destructive").disabled = !!data.deleteProblem && !data.settings.destructive;
+  $("delete-problem").textContent = data.deleteProblem;
+  $("delete-problem").hidden = !data.deleteProblem;
 }
 
 function nearest(choices, value) {

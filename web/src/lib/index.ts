@@ -112,3 +112,45 @@ export const getAssetStreamUrl = (
 	const query = params.toString();
 	return `/api/Asset/${encodeURIComponent(id)}/Asset${query ? '?' + query : ''}`;
 };
+
+export interface PhotoAround {
+	previous: string; // ids of the photos beside it in its folder, or empty if it is the only one
+	next: string;
+	version: string; // changes when the file does
+	destructive: boolean; // photos can be deleted, by those who are signed in
+}
+
+export const getPhotoAround = async (id: string): Promise<PhotoAround> => {
+	const client = encodeURIComponent(get(clientIdentifierStore));
+	const res = await fetch(`/api/Asset/${encodeURIComponent(id)}/Beside?clientIdentifier=${client}`, {
+		headers: { Authorization: 'Bearer ' + get(authSecretStore) }
+	});
+	if (!res.ok) throw new Error(await res.text());
+	return res.json();
+};
+
+// Only a browser that is signed in to the admin page can delete photos. The page keeps this.
+const adminRequest = (path: string, body?: string) => {
+	const session = localStorage.getItem('adminSession') ?? sessionStorage.getItem('adminSession');
+	if (!session) return undefined;
+	return fetch('/api/admin/' + path, {
+		method: body ? 'POST' : 'GET',
+		headers: { Authorization: 'Bearer ' + session },
+		body
+	});
+};
+
+export const canDeletePhotos = async () => {
+	try {
+		const res = await adminRequest('destructive');
+		return !!res?.ok && (await res.json()).on;
+	} catch {
+		return false;
+	}
+};
+
+export const deletePhoto = async (id: string, version: string) => {
+	const res = await adminRequest('delete', JSON.stringify({ id, version, client: get(clientIdentifierStore) }));
+	if (!res || res.status === 401) throw new Error('To delete photos, sign in at the admin page in this browser.');
+	if (!res.ok) throw new Error(await res.text());
+};

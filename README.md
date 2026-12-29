@@ -43,6 +43,7 @@ Choose one of these: [docker run](#docker-run), [Docker Compose](#docker-compose
 | --- | --- |
 | Port `8080` | The web page inside the container. The examples make it available on port `8090` |
 | `/sources/<name>` | A photo folder, mounted read-only (`:ro`). Add as many as you like, see [Photo sources](#photo-sources) |
+| `/deleted` | Optional, for [deleting photos](#delete-photos). Leave it out to keep your photos safe from the app |
 | `/config` | Where settings and the image cache are kept. Use a folder that stays when the container is replaced |
 | `AUTH_TOKEN` | The [access token](#access-token) for the screens. Without it, anyone who can reach the server can see the photos |
 | `ADMIN_PASSWORD` | The password for the [admin page](#admin-page). Without it, that page is off |
@@ -135,6 +136,30 @@ Photos that are directly in `/sources`, and not in a folder there, are not shown
 **From an older version:** `/photos` is no longer read. Change that container path to `/sources/Photos`.
 Resized copies are then made again once.
 
+### Delete photos
+
+The app can't change your photos unless you set this up. It then moves photos you delete to a folder of your
+choice, and never empties that folder.
+
+1. Make a folder for deleted photos that isn't inside a photo source, and add it to the container as
+   `/deleted` with Read/Write access. With Docker, that is `-v /path/to/deleted-photos:/deleted`.
+2. Give Read/Write access only to the sources you want to clean up. With Docker, leave out `:ro`. Keep all
+   others read-only. `PUID` needs permission to change both folders.
+3. On the admin page, turn on **Destructive mode**. It is off at first.
+
+Then [open a photo](#open-one-photo) in a browser that is signed in to the admin page, and press the Delete
+key, or the trash button on a touch screen. The first time, it asks if you are sure. It doesn't ask again
+until you close the large view. The next photo of the folder follows.
+
+- A deleted photo keeps its source and folders, such as `/deleted/Family/2019/photo.jpg`. If that name is
+  taken, it gets a number. To restore it, move it back.
+- The photo is copied and the copy is compared before the original is removed. If anything fails, the
+  original stays.
+- A folder that is empty after a delete is removed, and so are empty folders above it, but never the source
+  itself. Only files that computers make by themselves are deleted with it: `Thumbs.db`, `desktop.ini`,
+  `.DS_Store`, files starting with `._`, and `@eaDir` folders. Anything else keeps the folder.
+- Photos that are links, or behind a link, can't be deleted.
+
 ## First setup
 
 ### Access token
@@ -207,6 +232,8 @@ The menu needs the access token but not the admin password, so anyone at a signe
 
 In the grid and in split, triple and quad view, right-click a photo, or press and hold it on a touch screen.
 It opens in full over the slideshow, which waits. A click, a tap or Escape closes it.
+
+The left and right arrow keys, or swiping sideways, go through the photos in the same folder by file name.
 
 ### Back, pause and forward
 
@@ -355,6 +382,7 @@ The admin page is the easiest way to change settings. They are stored in `/confi
 | `photosProcessed` | `4` | Photos processed at once, 4 to 10 |
 | `sourcesOff` | `[]` | Names of the photo sources that are turned off, for example `["Travel Photos"]` |
 | `defaultSource` | empty | Name of the source that screens show while their shield is on |
+| `destructive` | `false` | Whether photos can be [deleted](#delete-photos) in the large view |
 | `cacheLimit` | `0` | Maximum cache size in GB, 0 to 1000. `0` means no limit |
 
 If you change `maxImageSize` here instead of on the admin page, the copies in the old size stay in the
