@@ -1,11 +1,10 @@
 {
-  "interval": 20,
-  "transitionDuration": 1,
+  "photoTime": 20,
+  "fadeTime": 1,
+  "photosAtOnce": 1,
   "layout": "splitview",
-  "gridColumns": 4,
-  "gridRows": 3,
-  "gridChangeCount": 1,
-  "gridInterval": 2.0,
+  "gridSize": 5,
+  "gridShape": "4:3",
   "imageZoom": true,
   "imagePan": false,
   "imageFill": false,
@@ -15,7 +14,13 @@
   "showAlbumName": false,
   "style": "none",
   "language": "en",
-  "primaryColor": null,
-  "secondaryColor": null,
-  "baseFontSize": null
+  "baseFontSize": null,
+  "theme": "night",
+  "background": "blur",
+  "borderSize": 2,
+  "accentColor": 0,
+  "fullscreenOnTap": true,
+  "keepAwake": true,
+  "gridWideCells": true,
+  "cacheLimit": 0
 }

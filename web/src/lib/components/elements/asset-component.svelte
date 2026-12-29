@@ -7,6 +7,8 @@
 	import LoadingElement from './LoadingElement.svelte';
 	import { fade } from 'svelte/transition';
 	import { configStore } from '$lib/stores/config.store';
+	import { slideFade } from '$lib/constants/timing';
+	import { isWideAsset } from '$lib/constants/asset-type';
 	import { Confetti } from 'svelte-confetti';
 	import { slideshowStore } from '$lib/stores/slideshow.store';
 
@@ -57,11 +59,16 @@
 	}: Props = $props();
 	let instantTransition = slideshowStore.instantTransition;
 	let transitionDuration = $derived(
-		$instantTransition ? 0 : ($configStore.transitionDuration ?? 1) * 1000
+		$instantTransition ? 0 : slideFade($configStore) * 1000
 	);
 	let transitionDelay = $derived($instantTransition ? 0 : transitionDuration / 2 + 25);
 
-	// One entry per column on screen
+	// Triple and quad view give wide photos two places; split view has equal halves
+	const cells = (asset: AssetResponseDto) =>
+		$configStore.layout !== 'splitview' && isWideAsset(asset) ? 2 : 1;
+	const cellCount = $derived(assets.reduce((sum, item) => sum + cells(item[1]), 0));
+
+	// One entry per photo on screen
 	let assetComponents = $state<(AssetComponent | undefined)[]>([]);
 
 	export const pause = async () => {
@@ -99,12 +106,16 @@
 			in:fade={{ duration: transitionDuration / 2, delay: transitionDelay }}
 		>
 			{#if split}
-				<div class="grid {assets.length === 3 ? 'grid-cols-3' : 'grid-cols-2'}">
+				<div
+					class="grid"
+					style="column-gap: {$configStore.borderSize ?? 2}px;
+						grid-template-columns: repeat({cellCount}, minmax(0, 1fr));"
+				>
 					{#each assets as item, i (item[1].id)}
 						<div
 							id="image_portrait_{i + 1}"
-							class="relative grid h-dvh-safe overflow-hidden border-frame-primary
-								{i > 0 ? 'border-l-2' : ''} {i < assets.length - 1 ? 'border-r-2' : ''}"
+							class="relative grid h-dvh-safe overflow-hidden"
+							style="grid-column: span {cells(item[1])};"
 						>
 						<Asset
 							asset={item}

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Folder to Display: serves the ImmichFrame slideshow UI from a folder tree (GPL-3.0)."""
-import argparse, hashlib, hmac, io, json, mimetypes, os, random, re, threading, time, uuid
+import argparse, hashlib, hmac, io, json, math, mimetypes, os, random, re, secrets, threading, time, uuid
+from collections import OrderedDict
 from datetime import datetime
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
@@ -14,12 +15,15 @@ HERE = Path(__file__).resolve().parent
 WEB = HERE / "web" / "build"
 
 DEFAULTS = {
-    "interval": 20, "transitionDuration": 1, "layout": "splitview",
-    "gridColumns": 4, "gridRows": 3, "gridChangeCount": 1, "gridInterval": 2.0,
+    "photoTime": 20, "fadeTime": 1, "photosAtOnce": 1, "layout": "splitview",
+    "gridSize": 5, "gridShape": "4:3",
     "imageZoom": True, "imagePan": False, "imageFill": False,
     "showProgressBar": True, "showPhotoDate": True, "photoDateFormat": "MM/dd/yyyy",
     "showAlbumName": False, "style": "none", "language": "en",
-    "primaryColor": None, "secondaryColor": None, "baseFontSize": None,
+    "baseFontSize": None, "theme": "night", "background": "blur", "borderSize": 2,
+    "gridWideCells": True, "accentColor": 0,
+    "fullscreenOnTap": True, "keepAwake": True,
+    "cacheLimit": 0, "maxImageSize": 2560, "rescanSeconds": 300,
 }
 # Features the folder version does not have
 FIXED = {"showClock": False, "showImageDesc": False, "showPeopleDesc": False,
@@ -84,6 +88,100 @@ def describe(key, path):
 RENDER_SLOTS = threading.BoundedSemaphore(4)
 
 
+class Cache:
+    """Resized photos on disk. Over the limit, those shown longest ago are deleted first."""
+    NAME = re.compile(r"[0-9a-f]{64}\.jpg")  # never touches files the app didn't make
+    TOUCH = 86400  # the time of last use is written once a day at most, to spare the disk
+
+    def __init__(self, folder, limit):
+        self.folder, self.limit = folder, limit
+        self.items, self.size = OrderedDict(), 0  # name: (bytes, time of last use on disk)
+        self.lock = threading.Lock()
+        folder.mkdir(parents=True, exist_ok=True)
+        for file in folder.glob("*.tmp"):  # left by an interrupted write
+            if self.NAME.fullmatch(file.name.split(".")[0] + ".jpg"):
+                file.unlink(missing_ok=True)
+        with self.lock:
+            self.sync()
+            self.trim()
+
+    def sync(self):
+        """Matches the list to the folder, which may also be emptied by hand."""
+        found = {}
+        if self.folder.is_dir():
+            with os.scandir(self.folder) as entries:
+                for entry in entries:
+                    if self.NAME.fullmatch(entry.name):
+                        try:
+                            stat = entry.stat()
+                        except FileNotFoundError:
+                            continue
+                        found[entry.name] = (stat.st_size, stat.st_mtime)
+        added = sorted((k for k in found if k not in self.items), key=lambda k: found[k][1])
+        self.items = OrderedDict((k, found[k]) for k in [*(k for k in self.items if k in found), *added])
+        self.size = sum(size for size, _ in self.items.values())
+
+    def forget(self, name):
+        self.size -= self.items.pop(name, (0, 0))[0]
+
+    def trim(self):
+        while self.limit and self.size > self.limit * 1e9 and self.items:
+            name = next(iter(self.items))
+            try:
+                (self.folder / name).unlink(missing_ok=True)
+            except OSError as error:
+                return print(f"Could not make room in the image cache: {error}")
+            self.forget(name)
+
+    def read(self, name):
+        with self.lock:
+            if name not in self.items:
+                return None
+            self.items.move_to_end(name)
+            size, used = self.items[name]
+            stale = time.time() - used > self.TOUCH
+            if stale:
+                self.items[name] = (size, time.time())
+        file = self.folder / name
+        try:
+            data = file.read_bytes()
+            if stale:
+                os.utime(file)
+            return data
+        except FileNotFoundError:  # deleted by hand, or just now to make room
+            with self.lock:
+                self.forget(name)
+            return None
+
+    def write(self, name, data):
+        self.folder.mkdir(parents=True, exist_ok=True)
+        temp = self.folder / f"{name[:-4]}.{threading.get_ident()}.tmp"
+        temp.write_bytes(data)
+        with self.lock:
+            temp.replace(self.folder / name)
+            self.forget(name)
+            self.items[name] = (len(data), time.time())
+            self.size += len(data)
+            self.trim()
+
+    def set_limit(self, limit):
+        with self.lock:
+            self.limit = limit
+            self.trim()
+
+    def clear(self):
+        with self.lock:
+            self.sync()
+            for name in list(self.items):
+                (self.folder / name).unlink(missing_ok=True)
+                self.forget(name)
+
+    def usage(self):
+        with self.lock:
+            self.sync()
+            return {"bytes": self.size, "files": len(self.items)}
+
+
 def render(path, max_size, cache):
     """Returns (bytes, mime type): rotated upright and downscaled, cached on disk."""
     with Image.open(path) as img:
@@ -91,9 +189,9 @@ def render(path, max_size, cache):
             return path.read_bytes(), mimetypes.guess_type(path.name)[0] or "image/gif"
         stat = path.stat()
         digest = hashlib.sha256(f"{path}|{stat.st_mtime_ns}|{stat.st_size}|{max_size}".encode()).hexdigest()
-        cached = cache / f"{digest}.jpg"
-        if cached.exists():
-            return cached.read_bytes(), "image/jpeg"
+        cached = cache.read(f"{digest}.jpg")
+        if cached is not None:
+            return cached, "image/jpeg"
         img.draft("RGB", (max_size, max_size))
         out = ImageOps.exif_transpose(img)
         out.thumbnail((max_size, max_size))
@@ -104,26 +202,33 @@ def render(path, max_size, cache):
         buffer = io.BytesIO()
         out.save(buffer, "JPEG", quality=88)
     data = buffer.getvalue()
-    temp = cache / f"{digest}.{threading.get_ident()}.tmp"
-    temp.write_bytes(data)
-    temp.replace(cached)
+    cache.write(f"{digest}.jpg", data)
     return data, "image/jpeg"
 
 
-BOOLEANS = ("imageZoom", "imagePan", "imageFill", "showProgressBar", "showPhotoDate", "showAlbumName")
-NUMBERS = {"interval": (3, 3600), "transitionDuration": (0, 5), "gridInterval": (0.1, 5), "gridChangeCount": (1, 10),
-           "gridColumns": (1, 16), "gridRows": (1, 16)}
-INTEGERS = ("gridColumns", "gridRows", "gridChangeCount")
-TENTHS = ("transitionDuration", "gridInterval")
-CHOICES = {"layout": ("splitview", "tripleview", "grid", "single"), "style": ("none", "solid", "transition", "blur")}
+BOOLEANS = ("fullscreenOnTap", "keepAwake", "gridWideCells", "imageZoom", "imagePan", "imageFill", "showProgressBar", "showPhotoDate", "showAlbumName")
+NUMBERS = {"photoTime": (1, 3600), "fadeTime": (0, 5), "photosAtOnce": (1, 40),
+           "interval": (1, 3600), "transitionDuration": (0, 5), "gridInterval": (0.1, 5), "gridChangeCount": (1, 30),
+           "gridColumns": (1, 20), "gridRows": (1, 20), "gridSize": (1, 20),
+           "borderSize": (0, 40), "accentColor": (0, 35), "cacheLimit": (0, 1000),
+           "maxImageSize": (256, 7680), "rescanSeconds": (10, 86400)}
+INTEGERS = ("photosAtOnce", "gridColumns", "gridRows", "gridSize", "gridChangeCount", "borderSize", "accentColor", "maxImageSize",
+            "rescanSeconds")
+TENTHS = ("photoTime", "fadeTime", "transitionDuration", "gridInterval", "cacheLimit")
+AUTOMATIC = ("fadeTime", "photosAtOnce")  # one beta stored None, which now means the default
+SERVER_ONLY = ("cacheLimit", "maxImageSize", "rescanSeconds")  # about the server, so not part of what a screen gets or stores
+FRAME_SHAPES = {"9:16": 9 / 16, "2:3": 2 / 3, "3:4": 3 / 4, "4:5": 4 / 5, "1:1": 1,
+                "5:4": 5 / 4, "4:3": 4 / 3, "3:2": 3 / 2, "16:9": 16 / 9}
+CHOICES = {"gridShape": tuple(FRAME_SHAPES), "layout": ("single", "splitview", "tripleview", "quadview", "grid"), "style": ("none", "solid", "transition", "blur"),
+           "theme": ("night", "day", "auto"),
+           "background": ("blur", "black", "offblack", "darkgrey", "grey", "lightgrey", "white")}
 PATTERNS = {
     "photoDateFormat": r"(?:dd?|M{1,4}|yyyy|yy|E{1,4}|HH?|hh?|mm|a|[ ,./:-]){1,40}",
     "language": r"[a-z]{2}([A-Z]{2})?",
-    "primaryColor": r"#[0-9a-fA-F]{6}",
-    "secondaryColor": r"#[0-9a-fA-F]{6}",
     "baseFontSize": r"\d{1,3}(px|%|em|rem)",
 }
-OPTIONAL = ("primaryColor", "secondaryColor", "baseFontSize")
+OPTIONAL = ("baseFontSize",)
+RETIRED = ("primaryColor", "secondaryColor")  # replaced by the day and night looks
 
 
 def validate(changes):
@@ -134,6 +239,8 @@ def validate(changes):
     for key, value in changes.items():
         if key in BOOLEANS:
             valid = isinstance(value, bool)
+        elif key in AUTOMATIC and value is None:
+            value, valid = DEFAULTS[key], True
         elif key in NUMBERS:
             low, high = NUMBERS[key]
             valid = type(value) in ((int,) if key in INTEGERS else (int, float)) and low <= value <= high
@@ -154,9 +261,45 @@ def validate(changes):
     return clean
 
 
+OLD_GRID = ("gridColumns", "gridRows")  # kept in the files for older versions, but no longer used
+
+
+def convert_grid(own, shared):
+    """Adds the grid size and frame shape that match older column and row numbers on a 16:9 screen."""
+    if type(own.get("gridShape")) is int:  # one beta stored a slider position
+        own["gridShape"] = {-3: "9:16", -2: "2:3", -1: "3:4", 0: "1:1", 2: "3:2", 3: "16:9"}.get(own["gridShape"], "4:3")
+    if any(k in own for k in OLD_GRID) and not ("gridSize" in own or "gridShape" in own):
+        columns, rows = ({"gridColumns": 4, "gridRows": 3, **shared, **own}[k] for k in OLD_GRID)
+        ratio = (16 / columns) / (9 / rows)
+        own["gridSize"] = min(20, max(1, round(math.sqrt(columns * rows * 16 / 9))))
+        own["gridShape"] = min(FRAME_SHAPES, key=lambda k: abs(math.log(FRAME_SHAPES[k] / ratio)))
+
+
+OLD_TIMING = {"interval": 20, "transitionDuration": 1, "gridChangeCount": 1, "gridInterval": 2}  # also only kept
+
+
+def convert_timing(old):
+    """The photo time, fade and number changed at once that come closest to the four older timing settings."""
+    old = {**DEFAULTS, **OLD_TIMING, **old}
+    seconds = old["interval"]
+    if old["layout"] == "grid":
+        # The same numbers as in web/src/lib/constants/grid.ts, for a 16:9 screen
+        ratio = FRAME_SHAPES[old["gridShape"]]
+        side = max(1920 / old["gridSize"], math.sqrt(1920 * 1080 / 240))
+        columns = max(1, round(1920 / (side * math.sqrt(ratio))))
+        rows = max(1, round(1080 / (side / math.sqrt(ratio))))
+        doubles = old["gridWideCells"] and ((ratio < 1 and columns > 1) or (ratio > 1 and rows > 1))
+        photos = columns * rows / (1.5 if doubles else 1)
+        seconds = round(photos * old["gridInterval"] / min(photos, old["gridChangeCount"]))
+    return {"photoTime": min(3600, max(1, seconds)),
+            "fadeTime": old["transitionDuration"],
+            "photosAtOnce": old["gridChangeCount"]}
+
+
 # What a screen's own menu may change. It needs only the access token, not the admin password.
-QUICK_SETTINGS = ("interval", "transitionDuration", "layout", "gridColumns", "gridRows",
-                  "imageZoom", "imagePan", "imageFill")
+QUICK_SETTINGS = ("photoTime", "fadeTime", "photosAtOnce", "layout", "gridSize", "gridShape",
+                  "imageZoom", "imagePan", "imageFill", "theme", "background",
+                  "borderSize", "gridWideCells")
 
 
 class Devices:
@@ -169,22 +312,51 @@ class Devices:
 
     def __init__(self, path):
         self.path, self.items, self.saved = path, {}, time.time()
+        self.views = {}  # what each screen last said it shows; not saved
         self.lock = threading.Lock()
         if not path.exists():
             return
         try:
             for key, item in json.loads(path.read_text()).items():
                 self.items[key] = {"name": str(item["name"]), "seen": float(item["seen"]),
-                                   "settings": validate(item["settings"])}
+                                   "settings": self.readable({**item["settings"], **item.get("newer", {})})}
         except (ValueError, KeyError, TypeError, AttributeError) as error:
             self.items = {}
             backup = path.with_suffix(".bad")
             path.replace(backup)
             print(f"Could not read {path.name} ({error}); moved it to {backup.name}")
 
+    @staticmethod
+    def readable(settings):
+        """Drops settings this version doesn't know, instead of losing every screen over one."""
+        clean = {}
+        if type(settings.get("gridShape")) is int:
+            convert_grid(settings, {})
+        for key, value in settings.items():
+            try:
+                clean.update(validate({key: value}))
+            except ValueError:
+                print(f"Ignoring {key} in devices.json")
+        return clean
+
     def save(self):
+        stored = {}
+        for key, item in self.items.items():
+            # The first version with screens rejects the whole file over a setting it doesn't know, so
+            # later settings are kept apart. That makes it safe to go back to it.
+            known = dict(item["settings"])
+            newer = {k: known.pop(k) for k in (
+                "theme", "background", "borderSize", "gridWideCells", "gridSize", "gridShape",
+                "accentColor", "fullscreenOnTap", "keepAwake", "photoTime", "fadeTime", "photosAtOnce") if k in known}
+            if known.get("layout") == "quadview":
+                newer["layout"], known["layout"] = "quadview", "tripleview"
+            for number, low, high in (("gridColumns", 1, 16), ("gridRows", 1, 16), ("gridChangeCount", 1, 10),
+                                      ("interval", 3, 3600)):
+                if number in known and not low <= known[number] <= high:
+                    newer[number], known[number] = known[number], min(high, max(low, known[number]))
+            stored[key] = {**item, "settings": known, **({"newer": newer} if newer else {})}
         temp = self.path.with_suffix(".tmp")
-        temp.write_text(json.dumps(self.items, indent=2))
+        temp.write_text(json.dumps(stored, indent=2))
         temp.replace(self.path)
         self.saved = time.time()
 
@@ -239,18 +411,77 @@ class Devices:
             device["settings"].update(changes or {})
             self.save()
 
+    def report(self, key, view):
+        sizes = {k: view.get(k) for k in ("width", "height", "photos")}
+        if not all(type(v) is int and 0 < v <= 20000 for v in sizes.values()):
+            raise ValueError("Invalid screen size")
+        grid = validate({k: view.get(k) for k in ("gridSize", "gridShape", "gridWideCells")})
+        with self.lock:
+            if key in self.items:
+                self.views[key] = {**sizes, **grid}
+
     def remove(self, key):
         with self.lock:
+            self.views.pop(key, None)
             if self.items.pop(key, None):
                 self.save()
 
     def listing(self):
         with self.lock:
-            return sorted(({"id": k, **v, "settings": dict(v["settings"])} for k, v in self.items.items()),
+            return sorted(({"id": k, **v, "settings": dict(v["settings"]), "view": self.views.get(k)} for k, v in self.items.items()),
                           key=lambda d: d["name"].lower())
 
 
-def make_handler(library, settings, max_size, cache, token, admin_password, config_path, devices):
+class Sessions:
+    """Browsers signed in to the admin page, so that they never have to store the password.
+
+    Only a hash of each sign-in is kept. It includes the password, so changing that ends them all.
+    """
+    LIMIT = 100
+
+    def __init__(self, path, password):
+        self.path, self.password, self.items = path, password, {}
+        self.lock = threading.Lock()
+        try:
+            self.items = {str(k): float(v) for k, v in json.loads(path.read_text()).items()}
+        except FileNotFoundError:
+            pass
+        except (ValueError, TypeError, AttributeError) as error:
+            print(f"Could not read {path.name} ({error}); admin browsers must sign in again")
+
+    def digest(self, session):
+        return hmac.new(self.password.encode(), session.encode(), "sha256").hexdigest()
+
+    def save(self):
+        temp = self.path.with_suffix(".tmp")
+        temp.unlink(missing_ok=True)
+        with os.fdopen(os.open(temp, os.O_WRONLY | os.O_CREAT, 0o600), "w") as file:
+            json.dump(self.items, file)
+        temp.replace(self.path)
+
+    def create(self, days):
+        session = secrets.token_urlsafe(32)
+        with self.lock:
+            active = sorted((v, k) for k, v in self.items.items() if v > time.time())
+            self.items = {k: v for v, k in active[-(self.LIMIT - 1):]}
+            self.items[self.digest(session)] = time.time() + days * 86400
+            self.save()
+        return session
+
+    def valid(self, session):
+        with self.lock:
+            return bool(self.password) and self.items.get(self.digest(session), 0) > time.time()
+
+    def revoke(self, session, everywhere):
+        with self.lock:
+            if everywhere:
+                self.items = {}
+            else:
+                self.items.pop(self.digest(session), None)
+            self.save()
+
+
+def make_handler(library, settings, cache, token, admin_password, config_path, devices, sessions):
     save_lock = threading.Lock()
 
     class Handler(BaseHTTPRequestHandler):
@@ -270,10 +501,17 @@ def make_handler(library, settings, max_size, cache, token, admin_password, conf
             sent = self.headers.get("Authorization", "")
             return hmac.compare_digest(sent.encode(), f"Bearer {token}".encode())
 
-        def is_admin(self):
-            sent = self.headers.get("Authorization", "")
-            ok = bool(admin_password) and hmac.compare_digest(
-                sent.encode(), f"Bearer {admin_password}".encode())
+        def bearer(self):
+            return self.headers.get("Authorization", "").removeprefix("Bearer ")
+
+        def has_password(self):
+            # Headers arrive as Latin-1, so the page sends the password in the body instead
+            sent = self.read_json().get("password")
+            return bool(admin_password) and isinstance(sent, str) and hmac.compare_digest(
+                sent.encode(), admin_password.encode())
+
+        def is_admin(self, signing_in=False):
+            ok = self.has_password() if signing_in else sessions.valid(self.bearer())
             if not ok:
                 time.sleep(1)  # slows down password guessing
                 self.send(b"Unauthorized", "text/plain", 401)
@@ -281,10 +519,11 @@ def make_handler(library, settings, max_size, cache, token, admin_password, conf
 
         def status(self):
             self.json({"settings": {k: settings[k] for k in DEFAULTS}, "photos": len(library.files),
-                       "scanned": library.scanned, "devices": devices.listing()})
+                       "scanned": library.scanned, "devices": devices.listing(), "cache": cache.usage()})
 
         def config_for(self, client):
-            return {**settings, **devices.settings(client)}
+            own = devices.settings(client)
+            return {k: v for k, v in {**settings, **own}.items() if k not in (*SERVER_ONLY, *OLD_GRID, *OLD_TIMING)}
 
         def read_json(self):
             length = int(self.headers.get("Content-Length", 0))
@@ -295,12 +534,15 @@ def make_handler(library, settings, max_size, cache, token, admin_password, conf
                 raise ValueError("Expected an object")
             return body
 
-        def save_quick_settings(self, client):
+        def from_screen(self, path, client):
             if not self.authorized():
                 return self.send(b"Unauthorized", "text/plain", 401)
             # Other websites can't send this type, which matters when no access token is set
             if self.headers.get_content_type() != "application/json":
                 raise ValueError("Expected JSON")
+            if path == "/api/Screen":
+                devices.report(client, self.read_json())
+                return self.json({})
             changes = validate(self.read_json())
             blocked = [key for key in changes if key not in QUICK_SETTINGS]
             if blocked:
@@ -312,10 +554,19 @@ def make_handler(library, settings, max_size, cache, token, admin_password, conf
             url = urlsplit(self.path)
             path = url.path
             try:
-                if path == "/api/Device":
-                    return self.save_quick_settings(parse_qs(url.query).get("clientIdentifier", [""])[0])
+                if path in ("/api/Device", "/api/Screen"):
+                    return self.from_screen(path, parse_qs(url.query).get("clientIdentifier", [""])[0])
+                if path == "/api/admin/login":
+                    if self.is_admin(signing_in=True):
+                        # The page keeps the longer one only if asked to stay signed in
+                        remember = parse_qs(url.query).get("remember") == ["1"]
+                        self.json({"session": sessions.create(365 if remember else 1)})
+                    return
                 if not self.is_admin():
                     return
+                if path in ("/api/admin/logout", "/api/admin/logout-all"):
+                    sessions.revoke(self.bearer(), path.endswith("-all"))
+                    return self.json({})
                 if path == "/api/admin/settings":
                     changes = validate(self.read_json())
                     with save_lock:
@@ -324,7 +575,13 @@ def make_handler(library, settings, max_size, cache, token, admin_password, conf
                         temp = config_path.with_suffix(".tmp")
                         temp.write_text(json.dumps(saved, indent=2))
                         temp.replace(config_path)
+                        resized = changes.get("maxImageSize", settings["maxImageSize"]) != settings["maxImageSize"]
                         settings.update(changes)
+                        if "cacheLimit" in changes:
+                            cache.set_limit(changes["cacheLimit"])
+                        library.rescan = settings["rescanSeconds"]
+                        if resized:
+                            cache.clear()  # copies of the old size would never be used again
                 elif path in ("/api/admin/device", "/api/admin/device/remove"):
                     body = self.read_json()
                     key = body.get("id")
@@ -333,15 +590,16 @@ def make_handler(library, settings, max_size, cache, token, admin_password, conf
                     if path.endswith("/remove"):
                         devices.remove(key)
                     else:
-                        devices.update(key, validate(body.get("settings", {})), body.get("name"),
-                                       body.get("reset") is True)
+                        changes, reset = validate(body.get("settings", {})), body.get("reset") is True
+                        if any(k in changes for k in SERVER_ONLY):
+                            raise ValueError("The photo and cache settings are shared by all screens")
+                        devices.update(key, changes, body.get("name"), reset)
                 elif path == "/api/admin/rescan":
                     with library.lock:
                         library.scan()
                         library.decks.clear()
                 elif path == "/api/admin/clear-cache":
-                    for file in cache.glob("*.jpg"):
-                        file.unlink(missing_ok=True)
+                    cache.clear()
                 else:
                     return self.send(b"Not found", "text/plain", 404)
                 self.status()
@@ -376,7 +634,7 @@ def make_handler(library, settings, max_size, cache, token, admin_password, conf
                 if len(parts) == 4 and parts[:2] == ["api", "Asset"]:
                     path = library.files.get(parts[2])
                     if path and parts[3] == "Asset":
-                        size = max_size
+                        size = max_size = settings["maxImageSize"]
                         wanted = parse_qs(url.query).get("size", [""])[0]
                         if wanted.isdigit():
                             # Steps of 128 keep the number of cached variants small
@@ -413,8 +671,10 @@ def main():
     ap.add_argument("--host", default="127.0.0.1", help="use 0.0.0.0 to allow other devices")
     ap.add_argument("--port", type=int, default=8080)
     ap.add_argument("--config", type=Path, default=HERE / "config.json")
-    ap.add_argument("--max-size", type=int, default=2560, help="longest image edge in pixels")
-    ap.add_argument("--rescan", type=int, default=300, help="seconds between folder rescans")
+    ap.add_argument("--max-size", type=int, default=os.environ.get("MAX_SIZE") or None,
+                    help="longest image edge in pixels, until it is saved in the config (the admin page changes it)")
+    ap.add_argument("--rescan", type=int, default=os.environ.get("RESCAN") or None,
+                    help="seconds between folder rescans, until it is saved in the config like --max-size")
     ap.add_argument("--cache", type=Path, default=HERE / ".cache")
     args = ap.parse_args()
     if not args.photos.is_dir():
@@ -422,8 +682,35 @@ def main():
     user = json.loads(args.config.read_text()) if args.config.exists() else {}
     if "transitionDuration" in user:  # older versions allowed up to 10
         user["transitionDuration"] = min(5, user["transitionDuration"])
-    args.cache.mkdir(parents=True, exist_ok=True)
-    library = Library(args.photos.resolve(), args.rescan)
+    for key in RETIRED:
+        user.pop(key, None)
+    # These were Docker settings before. They are saved once, and the admin page decides from then on.
+    moved = {"maxImageSize": args.max_size, "rescanSeconds": args.rescan}
+    moved = {k: v for k, v in moved.items() if v is not None and k not in user}
+    for key, value in moved.items():
+        low, high = NUMBERS[key]
+        user[key] = min(high, max(low, value))
+    devices = Devices(args.config.with_name("devices.json"))
+    for item in devices.items.values():
+        convert_grid(item["settings"], user)
+    convert_grid(user, {})
+    # Only once: afterwards the photo time counts, and the older settings may be out of date
+    if user and "photoTime" not in user:
+        shared = convert_timing(user)
+        for item in devices.items.values():
+            own = convert_timing({**user, **item["settings"]})
+            item["settings"].update({k: v for k, v in own.items() if v != shared[k]})
+        devices.save()
+        user.update(shared)
+        moved["photoTime"] = user["photoTime"]
+    if moved:
+        temp = args.config.with_suffix(".tmp")
+        temp.write_text(json.dumps(user, indent=2))
+        temp.replace(args.config)
+    user.update({k: DEFAULTS[k] for k in AUTOMATIC if k in user and user[k] is None})
+    settings = {**DEFAULTS, **user, **FIXED}
+    cache = Cache(args.cache, settings["cacheLimit"])
+    library = Library(args.photos.resolve(), settings["rescanSeconds"])
     library.scan()
     print(f"Found {len(library.files)} photos. Open http://{args.host}:{args.port}")
     token = os.environ.get("AUTH_TOKEN", "").strip()
@@ -433,8 +720,9 @@ def main():
         print("WARNING: AUTH_TOKEN is not set, so anyone who can reach this server can view the photos")
     admin_password = os.environ.get("ADMIN_PASSWORD", "")
     print("Admin page: /admin" if admin_password else "Admin page is off: set ADMIN_PASSWORD to enable it")
-    handler = make_handler(library, {**DEFAULTS, **user, **FIXED}, args.max_size, args.cache, token,
-                           admin_password, args.config, Devices(args.config.with_name("devices.json")))
+    handler = make_handler(library, settings, cache, token,
+                           admin_password, args.config, devices,
+                           Sessions(args.config.with_name("sessions.json"), admin_password))
     ThreadingHTTPServer.request_queue_size = 128
     ThreadingHTTPServer((args.host, args.port), handler).serve_forever()
 

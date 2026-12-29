@@ -4,16 +4,17 @@
 	import { slideshowStore } from '$lib/stores/slideshow.store';
 	import { clientIdentifierStore, authSecretStore } from '$lib/stores/persist.store';
 	import { onDestroy, onMount, tick } from 'svelte';
-	import OverlayControls from '../elements/overlay-controls.svelte';
+	import KeyboardShortcuts from '../elements/keyboard-shortcuts.svelte';
 	import AssetComponent from '../elements/asset-component.svelte';
 	import type AssetComponentInstance from '../elements/asset-component.svelte';
 	import { configStore } from '$lib/stores/config.store';
-	import { applyBaseFontSize, applyFrameColors } from '$lib/hooks/useTheme';
+	import { applyBaseFontSize } from '$lib/hooks/useTheme';
 	import ErrorElement from '../elements/error-element.svelte';
 	import LoadingElement from '../elements/LoadingElement.svelte';
 	import { page } from '$app/state';
 	import { ProgressBarLocation, ProgressBarStatus } from '../elements/progress-bar.types';
-	import { isImageAsset, isVideoAsset } from '$lib/constants/asset-type';
+	import { photoTime } from '$lib/constants/timing';
+	import { isImageAsset, isVideoAsset, isWideAsset } from '$lib/constants/asset-type';
 
 	interface AssetsState {
 		assets: [string, api.AssetResponseDto, api.AssetFaceResponseDto[], api.AlbumResponseDto[]][];
@@ -41,7 +42,7 @@
 	let progressBarStatus: ProgressBarStatus = $state(ProgressBarStatus.Playing);
 	let progressBar: ProgressBar = $state() as ProgressBar;
 	let assetComponent: AssetComponentInstance = $state() as AssetComponentInstance;
-	let currentDuration: number = $state($configStore.interval ?? 20);
+	let currentDuration: number = $state(photoTime($configStore));
 
 	let consecutiveErrorSkips = 0;
 	let errorSkipScheduled = false;
@@ -69,7 +70,6 @@
 	let unsubscribeRestart: () => void;
 	let unsubscribeStop: () => void;
 	let refreshInterval: number;
-	let configInterval: number;
 
 	let cursorVisible = $state(true);
 
@@ -133,9 +133,14 @@
 			}
 
 			error = false;
-			assetBacklog = assetRequest.data.filter(
-				(asset) => isImageAsset(asset) || isVideoAsset(asset)
-			);
+			// Photos still waiting come first, and aren't added twice in a small library
+			const waiting = new Set(assetBacklog.map((asset) => asset.id));
+			assetBacklog = [
+				...assetBacklog,
+				...assetRequest.data.filter(
+					(asset) => (isImageAsset(asset) || isVideoAsset(asset)) && !waiting.has(asset.id)
+				)
+			];
 		} catch {
 			error = true;
 		}
@@ -205,8 +210,9 @@
 	};
 
 	async function getNextAssets() {
-		if (!assetBacklog.length) {
+		if (assetBacklog.length < photosToChooseFrom()) {
 			await loadAssets();
+			if (assetBacklog.length) error = false; // those can still be shown
 		}
 
 		if (!error && !assetBacklog.length) {
@@ -246,40 +252,51 @@
 		assetsState = await pickAssets(next);
 	}
 
-	function isPortrait(asset: api.AssetResponseDto) {
-		if (isVideoAsset(asset)) {
-			return false;
-		}
+	const layout = () => $configStore.layout?.trim().toLowerCase();
 
-		const isFlipped = (orientation: number) => [5, 6, 7, 8].includes(orientation);
-		let assetHeight = asset.exifInfo?.exifImageHeight ?? 0;
-		let assetWidth = asset.exifInfo?.exifImageWidth ?? 0;
-		if (isFlipped(Number(asset.exifInfo?.orientation ?? 0))) {
-			[assetHeight, assetWidth] = [assetWidth, assetHeight];
-		}
-		return assetHeight > assetWidth;
+	// How many photos should be waiting, so that the last ones of a batch don't end up alone
+	function photosToChooseFrom() {
+		return { splitview: 2, tripleview: 8, quadview: 8 }[layout() ?? ''] ?? 1;
 	}
 
 	function takeNextGroup() {
-		const layout = $configStore.layout?.trim().toLowerCase();
+		if (!assetBacklog.length) return [];
+		if (layout() === 'quadview') return takePlaces(4);
+		if (layout() === 'tripleview') return takePlaces(3);
 
-		if (layout === 'tripleview' && assetBacklog.length && isPortraitImage(assetBacklog[0])) {
-			// Look ahead for more portraits, so groups don't depend on them being adjacent
-			const group = assetBacklog.filter(isPortraitImage).slice(0, 3);
-			assetBacklog = assetBacklog.filter((asset) => !group.includes(asset));
-			return group;
-		}
-
-		const pair =
-			layout === 'splitview' &&
-			assetBacklog.length > 1 &&
-			isPortraitImage(assetBacklog[0]) &&
-			isPortraitImage(assetBacklog[1]);
-		return assetBacklog.splice(0, pair ? 2 : 1);
+		// Split view shows the next two photos side by side, whatever their shape
+		const size = layout() === 'splitview' ? 2 : 1;
+		if (!isImageAsset(assetBacklog[0])) return assetBacklog.splice(0, 1);
+		const group = assetBacklog.filter(isImageAsset).slice(0, size);
+		assetBacklog = assetBacklog.filter((asset) => !group.includes(asset));
+		return group;
 	}
 
-	function isPortraitImage(asset: api.AssetResponseDto) {
-		return isImageAsset(asset) && isPortrait(asset);
+	// Three or four places side by side, of which a wide photo takes two. The first photo waiting is
+	// always used; the others are the first ones that fit beside it.
+	function takePlaces(places: number) {
+		if (!isImageAsset(assetBacklog[0])) return assetBacklog.splice(0, 1);
+		const images = assetBacklog.filter(isImageAsset);
+		const group: api.AssetResponseDto[] = [];
+		let taken = 0;
+		for (const asset of images) {
+			const size = isWideAsset(asset) ? 2 : 1;
+			if (taken + size > places) continue;
+			group.push(asset);
+			taken += size;
+		}
+		const other = images.find((asset) => isWideAsset(asset) && !group.includes(asset));
+		if (taken === places - 1 && other) {
+			if (group.length === 1) {
+				// Triple view without a narrow photo: two wide ones share the screen in halves
+				group.push(other);
+			} else if (!group.some(isWideAsset)) {
+				// Only narrow ones and one place left: a wide one replaces the last
+				group.splice(-1, 1, other);
+			}
+		}
+		assetBacklog = assetBacklog.filter((asset) => !group.includes(asset));
+		return group;
 	}
 
 	function hasBirthday(assets: api.AssetResponseDto[]) {
@@ -304,17 +321,17 @@
 		const durations = assets
 			.map((asset) => getAssetDurationSeconds(asset))
 			.filter((value) => value > 0);
-		const fallback = $configStore.interval ?? 20;
+		const fallback = photoTime($configStore);
 		currentDuration = durations.length ? Math.max(...durations) : fallback;
 	}
 
 	function getAssetDurationSeconds(asset: api.AssetResponseDto) {
 		if (isVideoAsset(asset)) {
 			const parsed = parseAssetDuration(asset.duration);
-			const fallback = $configStore.interval ?? 20;
+			const fallback = photoTime($configStore);
 			return parsed > 0 ? parsed : fallback;
 		}
-		return $configStore.interval ?? 20;
+		return photoTime($configStore);
 	}
 
 	function parseAssetDuration(duration?: number | null) {
@@ -419,9 +436,6 @@
 		}
 	}
 
-	// The configured theme applies to the slideshow only — the admin UI keeps
-	// the @immich/ui defaults.
-	$effect(() => applyFrameColors($configStore));
 	$effect(() => applyBaseFontSize($configStore.baseFontSize));
 
 	onMount(() => {
@@ -432,18 +446,6 @@
 		refreshInterval = window.setInterval(() => {
 			if (error) window.location.reload();
 		}, RELOAD_ON_ERROR_MS);
-
-		// Reload when the settings are changed on the admin page
-		configInterval = window.setInterval(async () => {
-			try {
-				const res = await api.getConfig({ clientIdentifier: $clientIdentifierStore });
-				if (res.status == 200 && JSON.stringify(res.data) !== JSON.stringify($configStore)) {
-					window.location.reload();
-				}
-			} catch {
-				// Server unreachable; try again next time
-			}
-		}, 60000);
 
 		unsubscribeRestart = restartProgress.subscribe((value) => {
 			if (value) {
@@ -466,7 +468,6 @@
 			window.removeEventListener('mousemove', showCursor);
 			window.removeEventListener('click', showCursor);
 			window.clearInterval(refreshInterval);
-			window.clearInterval(configInterval);
 			window.clearTimeout(timeoutId);
 			window.clearTimeout(videoStallTimeout);
 			window.clearTimeout(watchdogTimer);
@@ -495,7 +496,7 @@
 	});
 </script>
 
-<section class="fixed grid h-dvh-safe w-screen bg-black" class:cursor-none={!cursorVisible}>
+<section class="fixed grid h-dvh-safe w-screen bg-frame-secondary" class:cursor-none={!cursorVisible}>
 	{#if error}
 		<ErrorElement {authError} message={errorMessage} />
 	{:else if displayingAssets}
@@ -555,7 +556,7 @@
 			/>
 		</div>
 
-		<OverlayControls
+		<KeyboardShortcuts
 			next={async () => {
 				await handleDone(false, true);
 			}}
@@ -573,8 +574,6 @@
 					await progressBar.pause();
 				}
 			}}
-			bind:status={progressBarStatus}
-			overlayVisible={cursorVisible}
 		/>
 
 		<ProgressBar

@@ -1,28 +1,47 @@
 <script lang="ts">
 	import * as api from '$lib/index';
 	import { onMount } from 'svelte';
-	import { mdiClose, mdiMenu } from '@mdi/js';
+	import {
+		mdiClose,
+		mdiFullscreen,
+		mdiFullscreenExit,
+		mdiMenu,
+		mdiThemeLightDark,
+		mdiWeatherNight,
+		mdiWhiteBalanceSunny
+	} from '@mdi/js';
 	import Icon from './icon.svelte';
 	import { configStore } from '$lib/stores/config.store';
+	import { FRAME_SHAPES, frameShape } from '$lib/constants/grid';
+	import { gridTiming, photoTime, slideFade } from '$lib/constants/timing';
+	import { gridPhotoCount } from '$lib/stores/grid.store';
+	import { backgrounds } from '$lib/hooks/useTheme';
 
 	const SAVE_DELAY_MS = 300;
 	const BUTTON_HIDE_MS = 2000;
 	const MENU_HIDE_MS = 60000;
 
 	const layouts = [
+		['single', 'Single'],
 		['splitview', 'Split view'],
 		['tripleview', 'Triple view'],
-		['grid', 'Grid'],
-		['single', 'Single']
+		['quadview', 'Quad view'],
+		['grid', 'Grid']
 	];
-	const sliders = [
-		['gridColumns', 'Vertical Photos'],
-		['gridRows', 'Horizontal Photos']
-	] as const;
+	// Small steps for short times, larger ones up to an hour
+	const times = [
+		1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20, 25, 30, 40, 50, 60, 90, 120, 180, 300, 600, 900, 1800, 3600
+	];
+	// Each press of the mode button goes to the next one
+	const modes = [
+		{ theme: 'day', text: 'Day mode', icon: mdiWhiteBalanceSunny, next: 'night' },
+		{ theme: 'night', text: 'Night mode', icon: mdiWeatherNight, next: 'auto' },
+		{ theme: 'auto', text: 'Automatic mode (follows this device)', icon: mdiThemeLightDark, next: 'day' }
+	];
 	const checkboxes = [
 		['imageZoom', 'Zoom'],
 		['imagePan', 'Pan'],
-		['imageFill', 'Crop/Fill Space']
+		['imageFill', 'Crop Images / Fill Frame']
 	] as const;
 
 	let root: HTMLElement;
@@ -32,7 +51,22 @@
 	let message = $state('');
 	let unsaved: api.ClientSettingsDto = $state({});
 	let values = $derived({ ...$configStore, ...unsaved });
+	const mode = $derived(modes.find((x) => x.theme === values.theme) ?? modes[1]);
 	const isGrid = $derived(values.layout === 'grid');
+
+	// The slider position nearest to a time that was typed on the admin page
+	const timeStep = $derived.by(() => {
+		const distances = times.map((x) => Math.abs(x - photoTime(values)));
+		return distances.indexOf(Math.min(...distances));
+	});
+
+	const timing = $derived(isGrid && $gridPhotoCount ? gridTiming(values, $gridPhotoCount) : undefined);
+	const shownTime = $derived(timing?.time ?? photoTime(values));
+	const fade = $derived(timing?.fade ?? slideFade(values));
+
+	// Safari on iPhone has no full screen for web pages, so the button is left out there
+	const canFullscreen = document.fullscreenEnabled;
+	let isFullscreen = $state(!!document.fullscreenElement);
 
 	let hideTimer: number | undefined;
 	let saveTimer: number | undefined;
@@ -50,6 +84,21 @@
 		);
 	}
 
+	function formatSeconds(seconds: number) {
+		if (seconds < 0.1) return `${Math.round(seconds * 100) / 100}\u00a0s`;
+		return seconds < 60 ? `${Math.round(seconds * 10) / 10}\u00a0s` : `${Math.round((seconds / 60) * 10) / 10}\u00a0min`;
+	}
+
+	async function toggleFullscreen() {
+		try {
+			if (document.fullscreenElement) await document.exitFullscreen();
+			else await document.documentElement.requestFullscreen();
+			close();
+		} catch (err) {
+			message = `Full screen isn't available. ${(err as Error).message}`;
+		}
+	}
+
 	async function toggle() {
 		if (open) return close();
 		open = true;
@@ -63,7 +112,6 @@
 	}
 
 	function close() {
-		// Moving the focus away also commits a number that is still being typed
 		(document.activeElement as HTMLElement | null)?.blur();
 		open = false;
 		onActivity();
@@ -73,17 +121,6 @@
 		unsaved = { ...unsaved, ...changes };
 		window.clearTimeout(saveTimer);
 		saveTimer = window.setTimeout(save, SAVE_DELAY_MS);
-	}
-
-	function changeNumber(event: Event, key: 'interval' | 'transitionDuration') {
-		const input = event.currentTarget as HTMLInputElement;
-		if (input.value && input.validity.valid) {
-			message = '';
-			change({ [key]: input.valueAsNumber });
-		} else {
-			message = `Enter a number from ${input.min} to ${input.max}.`;
-			input.value = String(values[key]);
-		}
 	}
 
 	// One request at a time, so that an older reply can't undo a newer change
@@ -125,11 +162,14 @@
 		const activity = ['mousemove', 'click', 'keydown', 'input'];
 		activity.forEach((name) => window.addEventListener(name, onActivity));
 		window.addEventListener('pointerdown', onPointerDown);
+		const onFullscreen = () => (isFullscreen = !!document.fullscreenElement);
 		window.addEventListener('keydown', onKeyDown);
+		document.addEventListener('fullscreenchange', onFullscreen);
 		return () => {
 			activity.forEach((name) => window.removeEventListener(name, onActivity));
 			window.removeEventListener('pointerdown', onPointerDown);
 			window.removeEventListener('keydown', onKeyDown);
+			document.removeEventListener('fullscreenchange', onFullscreen);
 			window.clearTimeout(hideTimer);
 			window.clearTimeout(saveTimer);
 		};
@@ -139,7 +179,7 @@
 <div bind:this={root} data-quick-settings>
 	{#if buttonVisible || open}
 		<button
-			class="fixed top-3 right-3 z-200 grid size-12 cursor-pointer place-items-center rounded-lg bg-black/50 text-frame-primary hover:bg-black/80"
+			class="fixed top-3 right-3 z-200 grid size-12 cursor-pointer place-items-center rounded-lg bg-frame-secondary/50 text-frame-primary hover:bg-frame-secondary/80"
 			aria-label={open ? 'Close quick settings' : 'Quick settings'}
 			aria-expanded={open}
 			onclick={toggle}
@@ -153,36 +193,53 @@
 			id="quick-settings"
 			role="dialog"
 			aria-label="Quick settings"
-			class="fixed top-18 right-3 z-200 flex max-h-[calc(100vh-5.5rem)] w-80 max-w-[calc(100vw-1.5rem)] flex-col gap-3 overflow-y-auto rounded-xl bg-neutral-900/95 p-4 text-base text-white shadow-2xl"
+			class="fixed top-18 right-3 z-200 flex max-h-[calc(100vh-5.5rem)] w-88 max-w-[calc(100vw-1.5rem)] flex-col gap-3 overflow-y-auto rounded-xl bg-frame-panel/95 p-4 text-base text-frame-panel-text shadow-2xl"
 		>
-			<div>
-				<h2 class="text-lg font-semibold">{screenName || 'This screen'}</h2>
-				<p class="text-sm text-neutral-300">Changes apply to this screen only.</p>
+			<div class="flex items-start justify-between gap-3">
+				<div class="min-w-0">
+					<h2 class="text-lg font-semibold wrap-break-word">{screenName || 'This screen'}</h2>
+					<p class="text-sm opacity-75">Changes apply to this screen only.</p>
+				</div>
+				<button
+					type="button"
+					id="mode"
+					class="action flex-none"
+					title={mode.text}
+					aria-label={mode.text}
+					onclick={() => change({ theme: mode.next })}
+				>
+					<Icon path={mode.icon} size="1.5rem" ariaHidden />
+				</button>
 			</div>
 
-			<label class="row" class:unused={isGrid}>
-				Seconds per photo (not grid)
-				<input
-					type="number"
-					min="3"
-					max="3600"
-					step="any"
-					disabled={isGrid}
-					value={values.interval}
-					onchange={(event) => changeNumber(event, 'interval')}
-				/>
-			</label>
-			<label class="row">
-				Transition seconds (0-5)
-				<input
-					type="number"
-					min="0"
-					max="5"
-					step="0.1"
-					value={values.transitionDuration}
-					onchange={(event) => changeNumber(event, 'transitionDuration')}
-				/>
-			</label>
+			{#if canFullscreen}
+				<button
+					type="button"
+					class="action flex items-center justify-center gap-2"
+					onclick={toggleFullscreen}
+				>
+					<Icon path={isFullscreen ? mdiFullscreenExit : mdiFullscreen} size="1.3rem" ariaHidden />
+					{isFullscreen ? 'Exit full screen' : 'Full screen'}
+				</button>
+			{/if}
+			<div role="group" aria-label="Background">
+				<span class="flex justify-between">
+					Background<output>{backgrounds.find(([value]) => value === values.background)?.[1]}</output>
+				</span>
+				<div class="mt-1 flex justify-between">
+					{#each backgrounds as [value, text] (value)}
+						<button
+							type="button"
+							class="swatch {value === 'blur' ? 'blurred' : value}"
+							title={text}
+							aria-label={text}
+							aria-pressed={values.background === value}
+							onclick={() => change({ background: value })}
+						></button>
+					{/each}
+				</div>
+			</div>
+
 			<label class="row">
 				Layout
 				<select
@@ -195,24 +252,97 @@
 				</select>
 			</label>
 
-			{#each sliders as [key, text] (key)}
-				<label class="block" class:unused={!isGrid}>
-					<span class="flex justify-between">{text}<output>{values[key]}</output></span>
+			<label class="block">
+				Time each photo stays: {shownTime > photoTime(values) ? 'at least ' : ''}{formatSeconds(shownTime)}
+				<input
+					id="photo-time"
+					class="w-full"
+					type="range"
+					min="0"
+					max={times.length - 1}
+					value={timeStep}
+					aria-valuetext={formatSeconds(shownTime)}
+					oninput={(event) => change({ photoTime: times[event.currentTarget.valueAsNumber] })}
+				/>
+			</label>
+			{#if isGrid}
+				<label class="block">
+					Photos changed at once: {values.photosAtOnce}{timing ? `, every ~${formatSeconds(timing.gap)}` : ''}
+					<input
+						id="photos-at-once"
+						class="w-full"
+						type="range"
+						min="1"
+						max="40"
+						value={values.photosAtOnce}
+						oninput={(event) => change({ photosAtOnce: event.currentTarget.valueAsNumber })}
+					/>
+				</label>
+			{/if}
+			<label class="block">
+				Animation length: {formatSeconds(values.fadeTime ?? 1)}{fade < (values.fadeTime ?? 1)
+					? `, limited to ${formatSeconds(fade)}`
+					: ''}
+				<input
+					id="fade-time"
+					class="w-full"
+					type="range"
+					min="0"
+					max="5"
+					step="0.1"
+					value={values.fadeTime}
+					oninput={(event) => change({ fadeTime: event.currentTarget.valueAsNumber })}
+				/>
+			</label>
+			{#if isGrid}
+				<label class="block">
+					<span class="flex justify-between">
+						Grid size<output>{$gridPhotoCount} {$gridPhotoCount === 1 ? 'photo' : 'photos'}</output>
+					</span>
 					<input
 						class="w-full"
 						type="range"
 						min="1"
-						max="16"
-						disabled={!isGrid}
-						value={values[key]}
-						oninput={(event) => change({ [key]: event.currentTarget.valueAsNumber })}
+						max="20"
+						value={values.gridSize}
+						oninput={(event) => change({ gridSize: event.currentTarget.valueAsNumber })}
 					/>
 				</label>
-			{/each}
-			{#if !isGrid}
-				<p class="-mt-2 text-sm text-neutral-300">The two sliders work in the Grid layout.</p>
+				<label class="block">
+					<span class="flex justify-between">Frame shape<output>{frameShape(values).text}</output></span>
+					<input
+						class="w-full"
+						type="range"
+						min="0"
+						max={FRAME_SHAPES.length - 1}
+						value={FRAME_SHAPES.indexOf(frameShape(values))}
+						aria-valuetext={frameShape(values).text}
+						oninput={(event) => change({ gridShape: FRAME_SHAPES[event.currentTarget.valueAsNumber].value })}
+					/>
+				</label>
+				<label class="flex items-center gap-3">
+					<input
+						class="size-5"
+						type="checkbox"
+						checked={values.gridWideCells !== false}
+						onchange={(event) => change({ gridWideCells: event.currentTarget.checked })}
+					/>
+					Photos can take two frames
+				</label>
 			{/if}
-
+			{#if values.layout !== 'single'}
+				<label class="block">
+					<span class="flex justify-between">Border size<output>{values.borderSize}</output></span>
+					<input
+						class="w-full"
+						type="range"
+						min="0"
+						max="40"
+						value={values.borderSize}
+						oninput={(event) => change({ borderSize: event.currentTarget.valueAsNumber })}
+					/>
+				</label>
+			{/if}
 			{#each checkboxes as [key, text] (key)}
 				{@const unused = isGrid && key !== 'imageFill'}
 				<label class="flex items-center gap-3" class:unused>
@@ -227,9 +357,9 @@
 				</label>
 			{/each}
 
-			<p role="status" class="text-sm text-amber-300 empty:hidden">{message}</p>
+			<p role="status" class="text-sm font-semibold empty:hidden">{message}</p>
 			<a
-				class="rounded-lg bg-white/15 p-2 text-center hover:bg-white/25"
+				class="action"
 				href="/admin#this-screen"
 				onclick={openAdmin}>All settings</a
 			>
@@ -244,16 +374,64 @@
 		justify-content: space-between;
 		gap: 0.75rem;
 	}
-	.row input,
 	select {
 		width: 7.5rem;
 		flex: none;
 		padding: 0.35rem 0.5rem;
 		border: 1px solid #777;
 		border-radius: 0.4rem;
-		background: #262626;
-		color: white;
+		background: var(--panel-field-color);
+		color: inherit;
+	}
+	.swatch {
+		width: 2.1rem;
+		height: 2.1rem;
+		border: 1px solid #888;
+		border-radius: 0.4rem;
+		cursor: pointer;
+	}
+	.swatch[aria-pressed='true'] {
+		outline: 3px solid var(--panel-accent-color);
+		outline-offset: 2px;
+	}
+	.blurred {
+		background: radial-gradient(circle at 30% 30%, #f9a8d4, transparent 60%),
+			radial-gradient(circle at 75% 70%, #60a5fa, #6d28d9);
+	}
+	.black {
+		background: #000000;
+	}
+	.offblack {
+		background: #141414;
+	}
+	.darkgrey {
+		background: #333333;
+	}
+	.grey {
+		background: #808080;
+	}
+	.lightgrey {
+		background: #d3d3d3;
+	}
+	.white {
+		background: #ffffff;
+	}
+	.action {
+		padding: 0.5rem;
+		border-radius: 0.5rem;
+		text-align: center;
+		cursor: pointer;
+		background: color-mix(in srgb, currentColor 14%, transparent);
+	}
+	.action:hover {
+		background: color-mix(in srgb, currentColor 24%, transparent);
+	}
+	#quick-settings {
+		accent-color: var(--panel-accent-color);
 		color-scheme: dark;
+	}
+	:global([data-theme='day']) #quick-settings {
+		color-scheme: light;
 	}
 	.unused {
 		opacity: 0.45;

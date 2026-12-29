@@ -1,0 +1,45 @@
+import type { ClientSettingsDto } from "$lib/immichFrameApi";
+
+// Positions of the frame shape slider, from tall to wide: width divided by height
+export const FRAME_SHAPES = [
+	{ value: '9:16', ratio: 9 / 16, text: 'Tall 9:16' },
+	{ value: '2:3', ratio: 2 / 3, text: 'Tall 2:3' },
+	{ value: '3:4', ratio: 3 / 4, text: 'Tall 3:4' },
+	{ value: '4:5', ratio: 4 / 5, text: 'Tall 4:5' },
+	{ value: '1:1', ratio: 1, text: 'Square' },
+	{ value: '5:4', ratio: 5 / 4, text: 'Wide 5:4' },
+	{ value: '4:3', ratio: 4 / 3, text: 'Wide 4:3' },
+	{ value: '3:2', ratio: 3 / 2, text: 'Wide 3:2' },
+	{ value: '16:9', ratio: 16 / 9, text: 'Wide 16:9' }
+];
+const MAX_CELLS = 240;
+
+export const frameShape = (settings: ClientSettingsDto) =>
+	FRAME_SHAPES.find((x) => x.value === settings.gridShape) ?? FRAME_SHAPES[6];
+
+/**
+ * The grid for a window. `gridSize` is the number of square frames along its longer side. Other
+ * shapes have the same area, so the shape hardly changes how many photos there are.
+ */
+export function gridLayout(
+	settings: ClientSettingsDto,
+	width: number,
+	height: number,
+) {
+	const { ratio } = frameShape(settings);
+	const side = Math.max(
+		Math.max(width, height) / (settings.gridSize ?? 5),
+		Math.sqrt((width * height) / MAX_CELLS),
+	);
+	const columns = Math.max(1, Math.round(width / (side * Math.sqrt(ratio))));
+	const rows = Math.max(1, Math.round(height / (side / Math.sqrt(ratio))));
+	const allowed = settings.gridWideCells !== false;
+	// Which photos may take two frames: wide ones side by side, or tall ones one above the other
+	const doubles: "wide" | "tall" | "" =
+		allowed && ratio < 1 && columns > 1
+			? "wide"
+			: allowed && ratio > 1 && rows > 1
+				? "tall"
+				: "";
+	return { columns, rows, doubles };
+}
