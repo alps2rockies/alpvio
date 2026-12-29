@@ -149,8 +149,31 @@ export const canDeletePhotos = async () => {
 	}
 };
 
-export const deletePhoto = async (id: string, version: string) => {
-	const res = await adminRequest('delete', JSON.stringify({ id, version, client: get(clientIdentifierStore) }));
+const checkedAdminRequest = async (path: string, body?: object) => {
+	const res = await adminRequest(path, body && JSON.stringify({ ...body, client: get(clientIdentifierStore) }));
 	if (!res || res.status === 401) throw new Error('To delete photos, sign in at the admin page in this browser.');
 	if (!res.ok) throw new Error(await res.text());
+	return res;
 };
+
+/** Returns its id in the list of deleted photos, and how many are in there. */
+export const deletePhoto = async (id: string, version: string): Promise<{ id: string; count: number }> =>
+	(await checkedAdminRequest('delete', { id, version })).json();
+
+export interface DeletedPhoto {
+	id: string;
+	name: string;
+	folder: string;
+}
+
+const forClient = () => '?clientIdentifier=' + encodeURIComponent(get(clientIdentifierStore));
+
+export const getDeletedPhotos = async (): Promise<DeletedPhoto[]> =>
+	(await checkedAdminRequest('deleted' + forClient())).json();
+
+export const getDeletedPreview = async (id: string) =>
+	(await checkedAdminRequest(`deleted/${id}` + forClient())).blob();
+
+/** Puts it back in its folder. Returns the id that the photo itself has. */
+export const undeletePhoto = async (id: string): Promise<{ photo: string; count: number }> =>
+	(await checkedAdminRequest('undelete', { id })).json();

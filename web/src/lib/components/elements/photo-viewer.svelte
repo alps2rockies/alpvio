@@ -1,7 +1,8 @@
 <script lang="ts">
 	import * as api from '$lib/index';
 	import { onMount, untrack } from 'svelte';
-	import { mdiTrashCanOutline } from '@mdi/js';
+	import { mdiChevronLeft, mdiChevronRight, mdiTrashCanOutline } from '@mdi/js';
+	import DeletedPhotos from './deleted-photos.svelte';
 	import Icon from './icon.svelte';
 	import { cubicOut } from 'svelte/easing';
 	import { fade } from 'svelte/transition';
@@ -16,6 +17,7 @@
 	const SWIPE_MIN = 50; // in pixels
 	const SETTLE_MS = 300; // a photo that has just appeared can't be deleted yet
 	const MESSAGE_MS = 6000;
+	const CONTROLS_MS = 2000; // like the symbols of the slideshow
 	const MAX_BORDER = 40; // between photos, in pixels
 
 	const isTouchDevice = window.matchMedia('(hover: none) and (pointer: coarse)').matches;
@@ -68,7 +70,7 @@
 
 	let closable = false; // the press that opened the photo must not close it
 	let shown: Copy | undefined = $state.raw(); // on screen now, or nothing while it is the one from the slideshow
-	let shownAt = 0;
+	let shownAt = Infinity; // when the photo was really drawn
 	let failed = false; // the photo from the slideshow can't be loaded again
 	let busy = $state(false); // going to another photo, or deleting this one
 	let deleting = $state(false);
@@ -76,8 +78,6 @@
 	const loaded = new Map<string, Promise<Copy>>(); // the photos beside it, so that they show at once
 
 	let canDelete = $state(false);
-	let asking = $state(false);
-	let confirmed = false; // until the photo is closed
 	let message = $state('');
 	let messageTimer: number | undefined;
 
@@ -86,11 +86,13 @@
 		hidden = false;
 		shown = undefined;
 		failed = false;
-		busy = asking = canDelete = confirmed = false;
+		busy = canDelete = controls = others = false;
+		pressed = '';
 		message = '';
 		$viewedPhoto = photo;
+		appeared();
 		around = api.getPhotoAround(photo.id);
-		around.catch(() => {});
+		around.then(({ next }) => $viewedPhoto === photo && (others = !!next), () => {});
 		loadLarge(photo);
 		api.canDeletePhotos().then((can) => {
 			if ($viewedPhoto) canDelete = can;
@@ -99,7 +101,6 @@
 
 	function close() {
 		$viewedPhoto = undefined;
-		asking = false;
 		const urls = [Promise.resolve(shown), ...loaded.values()];
 		loaded.clear();
 		// The photo still fades out
@@ -145,6 +146,16 @@
 		if (old) window.setTimeout(() => URL.revokeObjectURL(old), 1000);
 	}
 
+	function appeared() {
+		const photo = $viewedPhoto;
+		shownAt = Infinity;
+		requestAnimationFrame(() =>
+			requestAnimationFrame(() => {
+				if ($viewedPhoto === photo) shownAt = performance.now();
+			})
+		);
+	}
+
 	function loadBeside(id: string) {
 		if (!loaded.has(id)) {
 			const copy = loadCopy(id, '&size=800');
@@ -178,12 +189,13 @@
 				const photo = { ...from!, id, src: copy.url, ratio: image.naturalWidth / image.naturalHeight };
 				$viewedPhoto = photo;
 				show(copy);
-				shownAt = performance.now();
+				appeared();
 				loadLarge(photo);
 				around = api.getPhotoAround(id);
 				around.then(
 					({ next, previous }) => {
 						if ($viewedPhoto !== photo) return;
+						others = !!next;
 						keepOnly([next, previous]);
 						if (next) loadBeside(next);
 						if (previous) loadBeside(previous);
@@ -203,7 +215,7 @@
 	}
 
 	async function go(way: 'next' | 'previous') {
-		if (busy || asking || invisible || !around) return;
+		if (busy || invisible || !around) return;
 		busy = true;
 		const photo = $viewedPhoto;
 		try {
@@ -219,31 +231,26 @@
 	// Only the photo that is on screen, and never one that has just appeared
 	const isDeletable = () => canDelete && !busy && !invisible && performance.now() - shownAt > SETTLE_MS;
 
-	function askToDelete() {
-		if (!canDelete && !asking) {
-			around?.then(({ destructive }) => {
-				if (destructive && $viewedPhoto) say('To delete photos, sign in at the admin page in this browser.');
-			}, () => {});
-			return;
-		}
-		if (!isDeletable() || asking) return;
-		if (!shown) return say(failed ? "This photo can't be loaded, so it can't be deleted." : 'One moment, the photo is still loading.');
-		if (confirmed) remove();
-		else asking = true;
+	function deleteKey() {
+		if (canDelete) return remove();
+		around?.then(({ destructive }) => {
+			if (destructive && $viewedPhoto) say('To delete photos, sign in at the admin page in this browser.');
+		}, () => {});
 	}
 
 	async function remove() {
-		asking = false;
 		const photo = $viewedPhoto;
-		if (!photo || !shown || !isDeletable()) return;
-		confirmed = true;
+		if (!photo || !isDeletable()) return;
+		if (!shown) return say(failed ? "This photo can't be loaded, so it can't be deleted." : 'One moment, the photo is still loading.');
 		busy = deleting = true;
 		message = '';
 		try {
 			const next = (await around!.catch(() => undefined))?.next ?? '';
 			if ($viewedPhoto !== photo || invisible) return;
-			await api.deletePhoto(photo.id, shown.version);
+			const { id, count } = await api.deletePhoto(photo.id, shown.version);
 			$removedPhotos = new Set([...$removedPhotos, photo.id]);
+			removed = photo;
+			deletedPhotos?.deleted(id, photo.id, count);
 			if ($viewedPhoto !== photo) return;
 			deleting = false;
 			// It is gone, so it must not stay on screen without another one
@@ -253,6 +260,30 @@
 			if ($viewedPhoto) say((err as Error).message);
 		} finally {
 			busy = deleting = false;
+		}
+	}
+
+	let deletedPhotos: DeletedPhotos | undefined = $state();
+	let removed: ViewedPhoto | undefined; // the last one
+
+	/** Shows a photo again that was put back, also if the large view was closed meanwhile */
+	async function showAgain(id: string) {
+		while (busy) await new Promise((resolve) => window.setTimeout(resolve, 50));
+		loaded.delete(id);
+		if ($viewedPhoto) {
+			busy = true;
+			try {
+				await goTo(id, 'next');
+			} finally {
+				busy = false;
+			}
+		} else if (removed?.id === id) {
+			const copy = await loadBeside(id).catch(() => undefined);
+			loaded.delete(id);
+			if (!copy) return;
+			if ($viewedPhoto) return URL.revokeObjectURL(copy.url);
+			open({ ...removed, src: copy.url });
+			show(copy);
 		}
 	}
 
@@ -267,6 +298,7 @@
 
 	function onSwipeStart(event: PointerEvent) {
 		closable = true;
+		pressed = event.pointerType;
 		swipe = event.pointerType === 'touch' && event.isPrimary ? { x: event.clientX, y: event.clientY } : undefined;
 	}
 
@@ -281,11 +313,37 @@
 	}
 
 	function onClick() {
-		if (asking) asking = false;
-		else if (closable) close();
+		if (closable) close();
 	}
 
-	const focusOn = (node: HTMLElement) => node.focus();
+	// The arrows and the trash button show while the mouse moves, or is on one of them
+	let others = $state(false); // there are more photos in this folder
+	let controls = $state(false);
+	let controlsTimer: number | undefined;
+	let pressed = ''; // what the last press in here was made with
+	let mouseAt = '';
+
+	function onPointerMove(event: PointerEvent) {
+		if (event.pointerType === 'touch') return;
+		// Chrome also reports movement when only the photo under the pointer changes
+		const at = `${event.screenX},${event.screenY}`;
+		if (at === mouseAt) return;
+		mouseAt = at;
+		controls = true;
+		window.clearTimeout(controlsTimer);
+		const { clientX: x, clientY: y } = event;
+		controlsTimer = window.setTimeout(() => {
+			controls = !!document.elementFromPoint(x, y)?.closest('#photo-viewer [data-control]');
+		}, CONTROLS_MS);
+	}
+
+	// They don't take the focus, so that the space bar stays for the shield
+	const keepFocus = (event: MouseEvent) => event.preventDefault();
+
+	function use(event: MouseEvent, action?: () => void) {
+		event.stopPropagation();
+		action?.();
+	}
 
 	// When the shield is turned on, the photo is hidden at once. It comes back only if the server still
 	// gives it to this screen, because it is from the default source.
@@ -300,10 +358,7 @@
 			shieldBefore = shield;
 			const photo = $viewedPhoto;
 			if (!photo) return;
-			if (pending) {
-				hidden = true;
-				asking = false;
-			}
+			if (pending) hidden = true;
 			else if (shield && (changed || hidden)) check(photo);
 			else hidden = false;
 		});
@@ -330,7 +385,12 @@
 	const inMenu = (event: Event) => !!(event.target as Element | null)?.closest?.('[data-quick-settings]');
 
 	function onContextMenu(event: MouseEvent) {
-		if ($viewedPhoto) return event.preventDefault();
+		if ($viewedPhoto) {
+			event.preventDefault();
+			// Not after the press that opened it, nor a long one on a touch screen
+			if (closable && pressed === 'mouse' && !inMenu(event)) close();
+			return;
+		}
 		if (inMenu(event)) return;
 		const photo = photoAt(event.clientX, event.clientY);
 		if (!photo) return;
@@ -365,19 +425,11 @@
 
 	function onKey(event: KeyboardEvent) {
 		if (!$viewedPhoto) return;
-		if (event.key === ' ') {
-			// Is for the shield, and must never press a button here
-			if (asking) event.preventDefault();
-			asking = false;
-			return;
-		}
-		if (event.key === 'Escape') {
-			if (asking) asking = false;
-			else close();
-		} else if (event.key === 'ArrowRight') go('next');
+		if (event.key === 'Escape') close();
+		else if (event.key === 'ArrowRight') go('next');
 		else if (event.key === 'ArrowLeft') go('previous');
 		else if (event.key === 'Delete') {
-			if (!event.repeat) askToDelete();
+			if (!event.repeat) deleteKey();
 		} else if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
 		// The slideshow behind it waits
 		event.preventDefault();
@@ -398,12 +450,33 @@
 			for (const [name, listener] of listeners) window.removeEventListener(name, listener, true);
 			stopPress();
 			window.clearTimeout(messageTimer);
+			window.clearTimeout(controlsTimer);
 			close();
 		};
 	});
 </script>
 
 <svelte:window bind:innerWidth={width} bind:innerHeight={height} />
+
+<DeletedPhotos bind:this={deletedPhotos} onundo={showAgain} />
+
+{#snippet arrow(way: 'previous' | 'next', label: string, path: string, position: string)}
+	<!-- Larger than the symbol, so that it is easy to hit. The same as those of the slideshow. -->
+	<button
+		type="button"
+		tabindex="-1"
+		data-control={way}
+		data-shown
+		class="group absolute top-1/2 grid size-24 -translate-y-1/2 cursor-pointer place-items-center outline-none {position}"
+		aria-label={label}
+		onmousedown={keepFocus}
+		onclick={(event) => use(event, () => go(way))}
+	>
+		<span class="grid size-14 place-items-center rounded-full bg-frame-secondary/50 text-frame-primary transition group-hover:bg-frame-secondary/80">
+			<Icon {path} size="2.2rem" ariaHidden />
+		</span>
+	</button>
+{/snippet}
 
 {#if $viewedPhoto}
 	<!-- Above everything else. Escape closes it too. -->
@@ -414,6 +487,7 @@
 		class:invisible
 		onpointerdown={onSwipeStart}
 		onpointerup={onSwipeEnd}
+		onpointermove={onPointerMove}
 		onclick={onClick}
 		out:fade={{ duration: 200 }}
 	>
@@ -426,40 +500,30 @@
 			draggable="false"
 			in:grow={$viewedPhoto.from}
 		/>
-		{#if canDelete && isTouchDevice}
-			<button
-				type="button"
-				id="delete-photo"
-				tabindex="-1"
-				class="absolute bottom-6 left-1/2 grid size-14 -translate-x-1/2 place-items-center rounded-full bg-frame-panel/80 text-frame-panel-text"
-				aria-label="Delete this photo"
-				onclick={(event) => {
-					event.stopPropagation();
-					askToDelete();
-				}}
-			>
-				<Icon path={mdiTrashCanOutline} size="1.8rem" ariaHidden />
-			</button>
+		{#if controls && others}
+			{@render arrow('previous', 'Previous photo in this folder', mdiChevronLeft, 'left-0')}
+			{@render arrow('next', 'Next photo in this folder', mdiChevronRight, 'right-0')}
 		{/if}
-		{#if asking}
-			<div
-				id="ask-delete"
-				role="alertdialog"
-				aria-label="Are you sure?"
-				tabindex="-1"
-				class="absolute top-1/2 left-1/2 w-88 max-w-[90vw] -translate-1/2 rounded-xl bg-frame-panel p-5 text-frame-panel-text shadow-2xl"
-				onclick={(event) => event.stopPropagation()}
-			>
-				<p class="text-xl font-semibold">Are you sure?</p>
-				<p class="mt-2">
-					This photo moves to your folder for deleted photos. You won't be asked again until you close the large view.
-				</p>
-				<div class="mt-4 flex justify-end gap-3">
-					<button type="button" data-control="cancel" data-shown class="choice" onclick={() => (asking = false)}>Cancel</button>
-					<button type="button" data-control="delete" data-shown class="choice" use:focusOn onclick={remove}>Delete</button>
-				</div>
+		{#if canDelete && (controls || isTouchDevice)}
+			<!-- A click just beside the button does nothing -->
+			<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+			<div data-control="trash" class="absolute bottom-2 left-1/2 -translate-x-1/2 p-4" onclick={(event) => use(event)}>
+				<button
+					type="button"
+					id="delete-photo"
+					tabindex="-1"
+					data-control="delete"
+					data-shown
+					class="grid size-14 cursor-pointer place-items-center rounded-full bg-frame-panel/80 text-frame-panel-text"
+					aria-label="Delete this photo"
+					onmousedown={keepFocus}
+					onclick={(event) => use(event, remove)}
+				>
+					<Icon path={mdiTrashCanOutline} size="1.8rem" ariaHidden />
+				</button>
 			</div>
-		{:else if message}
+		{/if}
+		{#if message}
 			<p
 				id="photo-message"
 				role="status"
@@ -478,15 +542,6 @@
 	}
 	.backdrop {
 		background: rgb(0 0 0 / 0.88);
-	}
-	.choice {
-		padding: 0.5rem 1rem;
-		border-radius: 0.5rem;
-		cursor: pointer;
-		background: color-mix(in srgb, currentColor 14%, transparent);
-	}
-	.choice:hover {
-		background: color-mix(in srgb, currentColor 24%, transparent);
 	}
 	:global([data-theme='day']) .backdrop {
 		background: rgb(247 245 240 / 0.9);

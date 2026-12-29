@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte';
 	import type { ClientSettingsDto } from '$lib/immichFrameApi';
 	import { viewedPhoto } from '$lib/stores/viewer.store';
-	import { pinchTarget } from '$lib/constants/pinch';
+	import { pinchTarget, stepTarget } from '$lib/constants/pinch';
 
 	interface Props {
 		values: ClientSettingsDto;
@@ -14,6 +14,9 @@
 	const MIN_DISTANCE = 60; // in pixels. Fingers that are very close would count for too much.
 	const LABEL_MS = 700; // the label stays this long after the fingers are up
 	const ERROR_MS = 4000;
+	const WHEEL_END_MS = 500; // the layout changes this long after the last turn of the wheel
+	const TOUCHPAD_STEP = 150; // in pixels
+	const MAC_NOTCH = 4.000244140625; // Chrome on a Mac sends a multiple of this for a mouse
 
 	let label = $state('');
 	let labelTimer: number | undefined;
@@ -21,7 +24,7 @@
 	const fingers = new Map<number, { x: number; y: number }>();
 	let startDistance = 0; // 0 while there is no pinch
 	let pinched = false; // until all fingers are up
-	let target: ReturnType<typeof pinchTarget> | undefined;
+	let target: ReturnType<typeof stepTarget> | undefined;
 
 	const inMenu = (event: Event) => !!(event.target as Element | null)?.closest?.('[data-quick-settings]');
 
@@ -58,11 +61,64 @@
 		if (!startDistance) return;
 		startDistance = 0;
 		hideLabel(LABEL_MS);
+		await apply();
+	}
+
+	async function apply() {
 		if (!target?.changes) return;
 		const error = await onchange(target.changes);
 		if (!error) return;
 		label = error;
 		hideLabel(ERROR_MS);
+	}
+
+	// The wheel does the same, one step for each notch. Up is for fewer and larger photos, as on a map.
+	let wheelSteps = 0;
+	let scrolled = 0; // in pixels, on a touchpad
+	let wheelTimer: number | undefined;
+
+	function onWheel(event: WheelEvent) {
+		if (event.ctrlKey || event.shiftKey || inMenu(event) || $viewedPhoto || !event.deltaY) return;
+		const now = wheelNotches(event);
+		window.clearTimeout(wheelTimer);
+		wheelTimer = window.setTimeout(onWheelEnd, WHEEL_END_MS);
+		if (!now) return;
+		const at = (steps: number) => stepTarget(values, steps, window.innerWidth, window.innerHeight);
+		target = at(wheelSteps);
+		for (let i = 0; i < Math.abs(now); i++) {
+			const next = at(wheelSteps + Math.sign(now));
+			if (next.text === target.text) break; // the last one, so that turning back works at once
+			wheelSteps += Math.sign(now);
+			target = next;
+		}
+		window.clearTimeout(labelTimer);
+		label = target.text;
+	}
+
+	// A mouse sends large steps, and a touchpad many small ones
+	function wheelNotches(event: WheelEvent) {
+		const units = (event as WheelEvent & { wheelDeltaY?: number }).wheelDeltaY ?? 0;
+		const isMouse =
+			event.deltaMode !== WheelEvent.DOM_DELTA_PIXEL ||
+			(units !== 0 && units % 120 === 0 && Math.abs(event.deltaY) >= 30) ||
+			event.deltaY % MAC_NOTCH === 0;
+		if (isMouse) {
+			scrolled = 0;
+			return Math.sign(event.deltaY) * Math.max(1, Math.round(Math.abs(units) / 120));
+		}
+		if (scrolled * event.deltaY < 0) scrolled = 0;
+		scrolled += event.deltaY;
+		const steps = Math.trunc(scrolled / TOUCHPAD_STEP);
+		scrolled -= steps * TOUCHPAD_STEP;
+		return steps;
+	}
+
+	function onWheelEnd() {
+		scrolled = 0;
+		if (label) hideLabel(LABEL_MS);
+		if (!wheelSteps) return;
+		wheelSteps = 0;
+		if (!$viewedPhoto) apply();
 	}
 
 	function onCancel(event: PointerEvent) {
@@ -99,13 +155,16 @@
 		for (const [name, handler] of pointers) window.addEventListener(name, handler, true);
 		for (const name of ['touchstart', 'touchmove'] as const)
 			window.addEventListener(name, onTouch, { capture: true, passive: false });
+		window.addEventListener('wheel', onWheel, { capture: true, passive: true });
 		for (const name of gestures) document.addEventListener(name, onGesture, { passive: false });
 		return () => {
 			for (const [name, handler] of pointers) window.removeEventListener(name, handler, true);
 			for (const name of ['touchstart', 'touchmove'] as const)
 				window.removeEventListener(name, onTouch, true);
 			for (const name of gestures) document.removeEventListener(name, onGesture);
+			window.removeEventListener('wheel', onWheel, true);
 			window.clearTimeout(labelTimer);
+			window.clearTimeout(wheelTimer);
 		};
 	});
 </script>

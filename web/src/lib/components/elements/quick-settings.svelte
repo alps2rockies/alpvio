@@ -31,7 +31,7 @@
 	const DOUBLE_TAP_MS = 350; // between the two taps, and the longest a tap can be
 	const DOUBLE_TAP_DISTANCE = 40;
 	const BUTTON_HIDE_MS = 2000;
-	const FADE_AFTER_MS = 5000; // without any activity, the menu starts to fade out
+	const FADE_AFTER_MS = 3000; // without any activity, the menu starts to fade out
 	const FADE_MS = 3000; // the same as in the style below
 	const RECHECK_MS = 500; // while a list or an error keeps it open
 	const LIST_OPEN_MS = 60000; // for browsers that don't say whether a list is open
@@ -317,7 +317,7 @@
 		const forOther =
 			!event.isPrimary ||
 			open ||
-			root.contains(event.target as Node) ||
+			!!(event.target as Element).closest('[data-quick-settings]') ||
 			(!second && !!(event.target as Element).closest('[data-shown], input, button:not([data-control])'));
 		if (forOther) lastTap = undefined;
 		else press = tapAt(event);

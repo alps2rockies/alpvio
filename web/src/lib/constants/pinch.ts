@@ -37,9 +37,12 @@ function pinchSteps(settings: ClientSettingsDto, width: number, height: number) 
  * Where a pinch leads. `scale` is the distance of the fingers divided by that at the start, so less
  * than 1 means together, for more and smaller photos. There are no `changes` if it stays as it is.
  */
-export function pinchTarget(settings: ClientSettingsDto, scale: number, width: number, height: number) {
+export const pinchTarget = (settings: ClientSettingsDto, scale: number, width: number, height: number) =>
+	stepTarget(settings, -Math.trunc(Math.log(scale) / STEP), width, height);
+
+/** Where a number of steps leads. More than 0 is for more and smaller photos. */
+export function stepTarget(settings: ClientSettingsDto, move: number, width: number, height: number) {
 	const steps = pinchSteps(settings, width, height);
-	const move = -Math.trunc(Math.log(scale) / STEP);
 	const isGrid = settings.layout === 'grid';
 	const size = settings.gridSize ?? 5;
 	const now = isGrid

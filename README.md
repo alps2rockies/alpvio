@@ -148,14 +148,22 @@ choice, and never empties that folder.
 3. On the admin page, turn on **Destructive mode**. It is off at first.
 
 Then [open a photo](#open-one-photo) in a browser that is signed in to the admin page, and press the Delete
-key, or the trash button on a touch screen. The first time, it asks if you are sure. It doesn't ask again
-until you close the large view. The next photo of the folder follows.
+key or the trash button. It shows when you move the mouse, and always on a touch screen. The photo is deleted
+without a question, and the next one of the folder follows.
+
+- **Undo:** for 3 seconds, a line at the top lets you put the photo back.
+- **Undelete:** for 30 seconds after a delete, a trash symbol with a number shows at the top left. It opens a
+  list of the last 50 deleted photos, each with an Undelete button. The list fades out after 3 seconds without
+  activity on it.
+- A photo goes back to its old folder, which is made again if needed. It is never put over another file.
+
+More about deleting:
 
 - A deleted photo keeps its source and folders, such as `/deleted/Family/2019/photo.jpg`. If that name is
-  taken, it gets a number. To restore it, move it back.
+  taken, it gets a number. To restore it later, move it back by hand.
 - The photo is copied and the copy is compared before the original is removed. If anything fails, the
   original stays.
-- A folder that is empty after a delete is removed, and so are empty folders above it, but never the source
+- A folder that is empty about 10 seconds after a delete is removed, and so are empty folders above it, but never the source
   itself. Only files that computers make by themselves are deleted with it: `Thumbs.db`, `desktop.ini`,
   `.DS_Store`, files starting with `._`, and `@eaDir` folders. Anything else keeps the folder.
 - Photos that are links, or behind a link, can't be deleted.
@@ -223,7 +231,10 @@ On a phone or tablet, **pinch** the slideshow to change the layout without the m
 quad view, then the grid from large to small frames. Fingers together shows more photos, and apart fewer. A
 wider pinch moves more steps. The label in the middle shows what you get when you let go.
 
-The menu closes by itself: after 5 seconds without activity it fades out over 3 seconds. Any movement, tap or
+On a computer, the **scroll wheel** does the same: up for fewer and larger photos, down for more and smaller
+ones. The layout changes half a second after you stop. Over the open menu, the wheel scrolls the menu.
+
+The menu closes by itself: after 3 seconds without activity it fades out over 3 seconds. Any movement, tap or
 key brings it back. It stays while a list is open or an error is showing.
 
 The menu needs the access token but not the admin password, so anyone at a signed-in screen can use it.
@@ -231,9 +242,10 @@ The menu needs the access token but not the admin password, so anyone at a signe
 ### Open one photo
 
 In the grid and in split, triple and quad view, right-click a photo, or press and hold it on a touch screen.
-It opens in full over the slideshow, which waits. A click, a tap or Escape closes it.
+It opens in full over the slideshow, which waits. A click, a right click, a tap or Escape closes it.
 
 The left and right arrow keys, or swiping sideways, go through the photos in the same folder by file name.
+With a mouse, you can also click the arrows that show when you move it.
 
 ### Back, pause and forward
 

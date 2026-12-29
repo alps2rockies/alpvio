@@ -1,0 +1,364 @@
+<script lang="ts">
+	import * as api from '$lib/index';
+	import { onMount } from 'svelte';
+	import { mdiClose, mdiTrashCanOutline } from '@mdi/js';
+	import Icon from './icon.svelte';
+	import { shieldPending } from '$lib/stores/shield.store';
+	import { removedPhotos } from '$lib/stores/viewer.store';
+
+	interface Props {
+		/** Shows a photo that was put back with Undo */
+		onundo: (photo: string) => void;
+	}
+	let { onundo }: Props = $props();
+
+	const UNDO_MS = 3000;
+	const ERROR_MS = 6000;
+	const SYMBOL_MS = 30000;
+	const FADE_AFTER_MS = 3000; // like the quick menu
+	const FADE_MS = 3000; // the same as in the style below
+
+	// The line at the top
+	let last: { item: string; photo: string } | undefined; // the photo that was just deleted
+	let line: 'undo' | 'error' | undefined = $state();
+	let error = $state('');
+	let working = $state(false);
+	let onLine = false;
+	let lineTimer: number | undefined;
+
+	// The symbol at the top left, and its list
+	let count = $state(0);
+	let symbolUntil = 0;
+	let symbolVisible = $state(false);
+	let symbolTimer: number | undefined;
+	let open = $state(false);
+	let items: api.DeletedPhoto[] = $state.raw([]);
+	let problem = $state('');
+	let fading = $state(false);
+	let fadeTimer: number | undefined;
+	let root: HTMLElement;
+
+	/** After each delete. `total` is how many can be put back. */
+	export function deleted(item: string, photo: string, total: number) {
+		last = { item, photo };
+		showLine('undo', UNDO_MS);
+		count = total;
+		symbolUntil = performance.now() + SYMBOL_MS;
+		showSymbol();
+		if (open) load();
+	}
+
+	function showLine(what: typeof line, duration: number) {
+		line = what;
+		window.clearTimeout(lineTimer);
+		// It can't disappear just before a click
+		if (!onLine) lineTimer = window.setTimeout(() => (line = undefined), duration);
+	}
+
+	function onLineHover(event: PointerEvent) {
+		onLine = event.type === 'pointerenter' && event.pointerType !== 'touch';
+		if (line) showLine(line, line === 'undo' ? UNDO_MS : ERROR_MS);
+	}
+
+	function hideLine() {
+		line = undefined;
+		onLine = false;
+		window.clearTimeout(lineTimer);
+	}
+
+	function showSymbol() {
+		window.clearTimeout(symbolTimer);
+		const left = symbolUntil - performance.now();
+		symbolVisible = count > 0 && left > 0;
+		if (symbolVisible) symbolTimer = window.setTimeout(showSymbol, left);
+	}
+
+	async function putBack(item: string) {
+		const { photo, count: total } = await api.undeletePhoto(item);
+		$removedPhotos = new Set([...$removedPhotos].filter((id) => id !== photo));
+		count = total;
+		items = items.filter(({ id }) => id !== item);
+		if (last?.item === item && line === 'undo') hideLine();
+		showSymbol();
+		return photo;
+	}
+
+	async function undo() {
+		if (!last || working) return;
+		const { item } = last;
+		working = true;
+		window.clearTimeout(lineTimer);
+		try {
+			const photo = await putBack(item);
+			if (last.item === item) hideLine();
+			onundo(photo);
+		} catch (err) {
+			error = (err as Error).message;
+			showLine('error', ERROR_MS);
+		} finally {
+			working = false;
+		}
+	}
+
+	async function undelete(item: string) {
+		onActivity();
+		if (working) return;
+		working = true;
+		problem = '';
+		try {
+			await putBack(item);
+			if (!items.length) close();
+		} catch (err) {
+			problem = (err as Error).message;
+		} finally {
+			working = false;
+			onActivity();
+		}
+	}
+
+	async function load() {
+		try {
+			items = await api.getDeletedPhotos();
+			count = items.length;
+			showSymbol();
+		} catch (err) {
+			problem = (err as Error).message;
+		}
+	}
+
+	async function toggle() {
+		if (open) return close();
+		problem = '';
+		await load();
+		open = true;
+		onActivity();
+	}
+
+	function close() {
+		open = fading = false;
+		window.clearTimeout(fadeTimer);
+		showSymbol();
+	}
+
+	function onActivity() {
+		fading = false;
+		window.clearTimeout(fadeTimer);
+		if (!open) return;
+		fadeTimer = window.setTimeout(() => {
+			fading = true;
+			fadeTimer = window.setTimeout(close, FADE_MS);
+		}, FADE_AFTER_MS);
+	}
+
+	// Chrome also reports movement when only the photos under the pointer change
+	let mouseAt = '';
+	function onPointerMove(event: PointerEvent) {
+		const at = `${event.screenX},${event.screenY}`;
+		if (at !== mouseAt) onActivity();
+		mouseAt = at;
+	}
+
+	// The previews need the session of the admin page, so they can't be plain addresses. Each loads
+	// when it is about to be seen.
+	function preview(image: HTMLImageElement, id: string) {
+		let url = '';
+		let gone = false;
+		const observer = new IntersectionObserver(
+			async ([entry]) => {
+				if (!entry.isIntersecting) return;
+				observer.disconnect();
+				const blob = await api.getDeletedPreview(id).catch(() => undefined);
+				if (!blob || gone) return;
+				image.src = url = URL.createObjectURL(blob);
+			},
+			{ root: image.closest('#deleted-list'), rootMargin: '200px' }
+		);
+		observer.observe(image);
+		return {
+			destroy() {
+				gone = true;
+				observer.disconnect();
+				if (url) URL.revokeObjectURL(url);
+			}
+		};
+	}
+
+	// The shield decides what is in the list
+	$effect(() => {
+		if ($shieldPending === undefined) return;
+		hideLine();
+		open = fading = symbolVisible = false;
+		items = [];
+		symbolUntil = 0;
+	});
+
+	// A press outside of the open list, or on the fading one, does nothing else
+	let ignoreClick = false;
+
+	function onPress(event: PointerEvent) {
+		ignoreClick = false;
+		if (!open || event.button) return;
+		if (!root.contains(event.target as Node)) {
+			ignoreClick = true;
+			close();
+		} else if (fading) {
+			ignoreClick = true;
+			onActivity();
+		}
+	}
+
+	function onClick(event: MouseEvent) {
+		if (ignoreClick) {
+			event.preventDefault();
+			event.stopPropagation();
+		}
+		ignoreClick = false;
+	}
+
+	function onKey(event: KeyboardEvent) {
+		if (!open || event.key !== 'Escape') return;
+		event.stopImmediatePropagation(); // the photo behind it stays open
+		close();
+	}
+
+	onMount(() => {
+		window.addEventListener('pointerdown', onPress, true);
+		window.addEventListener('click', onClick, true);
+		window.addEventListener('keydown', onKey, true);
+		return () => {
+			window.removeEventListener('pointerdown', onPress, true);
+			window.removeEventListener('click', onClick, true);
+			window.removeEventListener('keydown', onKey, true);
+			for (const timer of [lineTimer, symbolTimer, fadeTimer]) window.clearTimeout(timer);
+		};
+	});
+
+	// Buttons don't take the focus, so that the space bar stays for the shield
+	const keepFocus = (event: MouseEvent) => event.preventDefault();
+</script>
+
+<!-- Clicks and swipes in here are not for the slideshow -->
+<div bind:this={root} data-quick-settings data-deleted-photos>
+	{#if line}
+		<div
+			id="undo-line"
+			role="status"
+			class="fixed top-4 left-1/2 z-1150 flex w-max max-w-[70vw] -translate-x-1/2 items-center gap-4 rounded-lg bg-frame-panel px-4 py-1 text-frame-panel-text shadow-2xl"
+			onpointerenter={onLineHover}
+			onpointerleave={onLineHover}
+		>
+			{#if line === 'undo'}
+				Photo deleted
+				<button type="button" class="undo" disabled={working} onmousedown={keepFocus} onclick={undo}>Undo</button>
+			{:else}
+				<span class="py-2">{error}</span>
+			{/if}
+		</div>
+	{/if}
+
+	{#if symbolVisible || open}
+		<button
+			type="button"
+			id="deleted-photos"
+			class="fixed top-3 left-3 z-1150 grid size-[2.1rem] cursor-pointer place-items-center rounded-lg bg-frame-secondary/60 text-frame-primary before:absolute before:-inset-[0.45rem] hover:bg-frame-secondary/90"
+			aria-label={open ? 'Close the deleted photos' : `Deleted photos: ${count}`}
+			aria-expanded={open}
+			title="Deleted photos"
+			onmousedown={keepFocus}
+			onclick={toggle}
+		>
+			<Icon path={open ? mdiClose : mdiTrashCanOutline} size="1.4rem" ariaHidden />
+			{#if !open}<span class="count">{count}</span>{/if}
+		</button>
+	{/if}
+
+	{#if open}
+		<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+		<div
+			id="deleted-list"
+			role="dialog"
+			aria-label="Deleted photos"
+			tabindex="-1"
+			class:fading
+			class="fixed top-16 left-3 z-1150 max-h-[calc(100dvh-5rem)] w-96 max-w-[calc(100vw-1.5rem)] overflow-y-auto overscroll-contain rounded-xl bg-frame-panel/95 p-4 text-frame-panel-text shadow-2xl"
+			onpointermove={onPointerMove}
+			onscroll={onActivity}
+			onwheel={onActivity}
+		>
+			<h2 class="text-lg font-semibold">Deleted photos</h2>
+			{#if problem}<p role="alert" class="mt-2 text-sm font-semibold">{problem}</p>{/if}
+			<ul class="mt-2 flex flex-col gap-2">
+				{#each items as { id, name, folder } (id)}
+					<li class="flex items-center gap-3">
+						<img class="preview" use:preview={id} alt="" draggable="false" />
+						<span class="min-w-0 flex-auto">
+							<span class="block truncate" title={name}>{name}</span>
+							<span class="block truncate text-sm opacity-75" title={folder}>{folder}</span>
+						</span>
+						<button
+							type="button"
+							class="undelete"
+							aria-label="Undelete {name}"
+							disabled={working}
+							onmousedown={keepFocus}
+							onclick={() => undelete(id)}
+						>
+							Undelete
+						</button>
+					</li>
+				{:else}
+					<li>Nothing to put back.</li>
+				{/each}
+			</ul>
+		</div>
+	{/if}
+</div>
+
+<style>
+	.fading {
+		opacity: 0;
+		transition: opacity 3s linear;
+	}
+	#deleted-list {
+		touch-action: pan-y;
+	}
+	.undo {
+		padding: 0.5rem;
+		font-weight: 600;
+		cursor: pointer;
+		color: var(--panel-accent-color);
+		text-decoration: underline;
+		text-underline-offset: 0.2em;
+	}
+	.undelete {
+		flex: none;
+		padding: 0.5rem 0.75rem;
+		border-radius: 0.5rem;
+		cursor: pointer;
+		background: color-mix(in srgb, currentColor 14%, transparent);
+	}
+	.undelete:hover {
+		background: color-mix(in srgb, currentColor 24%, transparent);
+	}
+	.preview {
+		flex: none;
+		width: 3.5rem;
+		height: 3.5rem;
+		border-radius: 0.4rem;
+		object-fit: cover;
+		background: color-mix(in srgb, currentColor 14%, transparent);
+	}
+	.count {
+		position: absolute;
+		top: -0.4rem;
+		right: -0.4rem;
+		min-width: 1.15rem;
+		padding: 0 0.25rem;
+		border-radius: 1rem;
+		background: var(--panel-color, #222);
+		color: #fff;
+		font-size: 0.7rem;
+		line-height: 1.15rem;
+		text-align: center;
+	}
+</style>
