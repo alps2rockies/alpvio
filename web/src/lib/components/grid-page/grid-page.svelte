@@ -148,9 +148,15 @@
 	async function downloadNeeded() {
 		try {
 			let fetches = 0;
-			const pending = new Set<string>();
+			const pending = new Map<string, Promise<Photo>>();
 			const worker = async () => {
-				while (!stopped && pending.size < needed()) {
+				while (!stopped) {
+					if (pending.size >= needed()) {
+						if (!pending.size) return;
+						// Once the last cell is filled, more are needed for the next changes
+						await Promise.race(pending.values()).catch(() => {});
+						continue;
+					}
 					const used = inUse();
 					let index = queue.findIndex((x) => !used.has(x.id) && !pending.has(x.id));
 					if (index < 0 && repeats && queue.length) index = 0;
@@ -166,9 +172,10 @@
 						continue;
 					}
 					const [asset] = queue.splice(index, 1);
-					pending.add(asset.id);
+					const downloading = download(asset);
+					pending.set(asset.id, downloading);
 					try {
-						const photo = await download(asset);
+						const photo = await downloading;
 						if (stopped) return URL.revokeObjectURL(photo.url);
 						ready.push(photo);
 						sinceNarrow = wantedSpan(asset) === 1 ? 0 : sinceNarrow + 1;

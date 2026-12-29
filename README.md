@@ -61,11 +61,11 @@ Screens are stored in `devices.json`, beside `config.json`.
 ## Settings (config.json; restart after editing by hand)
 - `photoTime`: how long each photo stays on screen, 1 to 3600 seconds, in every layout. The rest of the timing
   follows from it. The grid changes one or more photos at least 2 seconds apart, or all of them together if the
-  time is shorter than that. It shows at most 10 new photos a second, so that the server and the network keep
-  up: with 240 photos on screen, each stays for at least 24 seconds
+  time is shorter than that. It shows at most 20 new photos a second, so that the server and the network keep
+  up: with 240 photos on screen, each stays for at least 12 seconds
 - `fadeTime`: `null` (automatic, up to 2 seconds) or 0 to 5 seconds. It never takes more than 80% of the time
   between changes, so a fade ends before the next one starts
-- `photosAtOnce`: `null` (automatic) or 1 to 30 grid photos that change together. The time between changes
+- `photosAtOnce`: `null` (automatic) or 1 to 40 grid photos that change together. The time between changes
   follows from it and the photo time
 - `layout`: `splitview` shows two photos side by side, whatever their shape. `tripleview` shows three
   portrait photos and `quadview` four, of which a landscape photo takes the place of two;

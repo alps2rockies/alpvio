@@ -3,7 +3,7 @@ import type { ClientSettingsDto } from '$lib/immichFrameApi';
 // All timing follows from one setting: how long a photo stays on screen. All times are in seconds.
 // The same numbers are in admin.html.
 const CHANGE_GAP = 2; // the grid changes more photos at once instead of changing more often than this
-const MAX_PER_SECOND = 10; // new grid photos that a small server and a slow network can keep up with
+const MAX_PER_SECOND = 20; // new grid photos that a small server and a slow network can keep up with
 const MAX_FADE = 2;
 
 // A fade always ends before the next change starts
