@@ -28,6 +28,7 @@ Set `ADMIN_PASSWORD` (on Unraid: "Admin password"), then open `http://<server-ip
 You can change display settings, rescan the photo folder and manage the image cache.
 "Image cache" shows how much space the resized copies use and sets a maximum size in GB. It starts at
 0, which means no limit. When the cache is full, the copies shown longest ago are deleted first.
+While photos on a screen wait for new copies, "Creating image cache - performance may be affected" flashes there.
 "Max image size" is the longest edge of a resized copy in pixels (256 to 7680, default 2560).
 Changing it clears the cache. "Check for new photos every" (10 seconds to 24 hours, default 5 minutes) is how often
 new photos are looked for. These two replace the `MAX_SIZE` and `RESCAN` container variables: values

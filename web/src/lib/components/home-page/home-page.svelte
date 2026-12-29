@@ -11,6 +11,7 @@
 	import { applyBaseFontSize } from '$lib/hooks/useTheme';
 	import ErrorElement from '../elements/error-element.svelte';
 	import LoadingElement from '../elements/LoadingElement.svelte';
+	import CacheMessage from '../elements/cache-message.svelte';
 	import { page } from '$app/state';
 	import { ProgressBarLocation, ProgressBarStatus } from '../elements/progress-bar.types';
 	import { photoTime } from '$lib/constants/timing';
@@ -384,10 +385,12 @@
 			);
 		} else {
 			// Preload images as blobs
-			const req = await api.getAsset(assetResponse.id, {
-				clientIdentifier: $clientIdentifierStore,
-				assetType: assetResponse.type
-			});
+			const req = await api.downloadPhoto(() =>
+				api.getAsset(assetResponse.id, {
+					clientIdentifier: $clientIdentifierStore,
+					assetType: assetResponse.type
+				})
+			);
 			if (req.status != 200) {
 				throw new Error(`Failed to load asset ${assetResponse.id}: status ${req.status}`);
 			}
@@ -596,4 +599,5 @@
 	{:else}
 		<LoadingElement />
 	{/if}
+	<CacheMessage waiting={isHandlingAssetTransition} />
 </section>

@@ -217,7 +217,7 @@
 			tabindex="-1"
 			onpointerdowncapture={onTouch}
 			onpointercancel={onScrollInstead}
-			class="fixed top-18 right-3 z-200 flex max-h-[calc(100vh-5.5rem)] w-88 max-w-[calc(100vw-1.5rem)] flex-col gap-3 overflow-y-auto overscroll-contain rounded-xl bg-frame-panel/95 p-4 text-base text-frame-panel-text shadow-2xl"
+			class="fixed top-20 right-[calc(0.75rem/0.9)] z-200 flex w-88 max-w-[calc(100vw-1.5rem)] flex-col gap-3 overflow-y-auto overscroll-contain rounded-xl bg-frame-panel/95 p-4 text-base text-frame-panel-text shadow-2xl"
 		>
 			<div class="flex items-start justify-between gap-3">
 				<div class="min-w-0">
@@ -236,16 +236,6 @@
 				</button>
 			</div>
 
-			{#if canFullscreen}
-				<button
-					type="button"
-					class="action flex items-center justify-center gap-2"
-					onclick={toggleFullscreen}
-				>
-					<Icon path={isFullscreen ? mdiFullscreenExit : mdiFullscreen} size="1.3rem" ariaHidden />
-					{isFullscreen ? 'Exit full screen' : 'Full screen'}
-				</button>
-			{/if}
 			<div role="group" aria-label="Background">
 				<span class="flex justify-between">
 					Background<output>{backgrounds.find(([value]) => value === values.background)?.[1]}</output>
@@ -340,15 +330,6 @@
 						oninput={(event) => change({ gridShape: FRAME_SHAPES[event.currentTarget.valueAsNumber].value })}
 					/>
 				</label>
-				<label class="flex items-center gap-3">
-					<input
-						class="size-5"
-						type="checkbox"
-						checked={values.gridWideCells !== false}
-						onchange={(event) => change({ gridWideCells: event.currentTarget.checked })}
-					/>
-					Photos can take two frames
-				</label>
 			{/if}
 			<label class="row">
 				Transition
@@ -380,15 +361,36 @@
 					{@render checkbox('imageZoom', 'Zoom')}
 					{@render checkbox('imagePan', 'Pan')}
 				</div>
+			{:else}
+				<label class="flex items-center gap-3">
+					<input
+						class="size-5"
+						type="checkbox"
+						checked={values.gridWideCells !== false}
+						onchange={(event) => change({ gridWideCells: event.currentTarget.checked })}
+					/>
+					Photos can take two frames
+				</label>
 			{/if}
 			{@render checkbox('imageFill', 'Crop Images / Fill Frame')}
 
 			<p role="status" class="text-sm font-semibold empty:hidden">{message}</p>
-			<a
-				class="action"
-				href="/admin#this-screen"
-				onclick={openAdmin}>All settings</a
-			>
+			<div class="flex gap-3">
+				{#if canFullscreen}
+					<button
+						type="button"
+						class="action flex flex-auto items-center justify-center gap-2"
+						onclick={toggleFullscreen}
+					>
+						<!-- Very narrow phones have no room for the icon beside "Exit full screen" -->
+						<span class="max-[22rem]:hidden">
+							<Icon path={isFullscreen ? mdiFullscreenExit : mdiFullscreen} size="1.3rem" ariaHidden />
+						</span>
+						{isFullscreen ? 'Exit full screen' : 'Full screen'}
+					</button>
+				{/if}
+				<a class="action flex-auto" href="/admin#this-screen" onclick={openAdmin}>All settings</a>
+			</div>
 		</div>
 	{/if}
 </div>
@@ -453,6 +455,9 @@
 		background: color-mix(in srgb, currentColor 24%, transparent);
 	}
 	#quick-settings {
+		/* Everything in it at 90%, but still as high as the window allows */
+		zoom: 0.9;
+		max-height: calc((100vh - 5.5rem) / 0.9);
 		accent-color: var(--panel-accent-color);
 		color-scheme: dark;
 	}

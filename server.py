@@ -2,6 +2,7 @@
 """Folder to Display: serves the ImmichFrame slideshow UI from a folder tree (GPL-3.0)."""
 import argparse, hashlib, hmac, io, json, math, mimetypes, os, random, re, secrets, threading, time, uuid
 from collections import OrderedDict
+from contextlib import contextmanager
 from datetime import datetime
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
@@ -96,6 +97,7 @@ class Cache:
     def __init__(self, folder, limit):
         self.folder, self.limit = folder, limit
         self.items, self.size = OrderedDict(), 0  # name: (bytes, time of last use on disk)
+        self.resizing = 0  # copies being made now, for the message on the screens
         self.lock = threading.Lock()
         folder.mkdir(parents=True, exist_ok=True)
         for file in folder.glob("*.tmp"):  # left by an interrupted write
@@ -164,6 +166,16 @@ class Cache:
             self.size += len(data)
             self.trim()
 
+    @contextmanager
+    def resizing_one(self):
+        with self.lock:
+            self.resizing += 1
+        try:
+            yield
+        finally:
+            with self.lock:
+                self.resizing -= 1
+
     def set_limit(self, limit):
         with self.lock:
             self.limit = limit
@@ -192,17 +204,18 @@ def render(path, max_size, cache):
         cached = cache.read(f"{digest}.jpg")
         if cached is not None:
             return cached, "image/jpeg"
-        img.draft("RGB", (max_size, max_size))
-        out = ImageOps.exif_transpose(img)
-        out.thumbnail((max_size, max_size))
-        if out.mode != "RGB":
-            rgba = out.convert("RGBA")
-            out = Image.new("RGB", rgba.size, "black")
-            out.paste(rgba, mask=rgba.getchannel("A"))
-        buffer = io.BytesIO()
-        out.save(buffer, "JPEG", quality=88)
-    data = buffer.getvalue()
-    cache.write(f"{digest}.jpg", data)
+        with cache.resizing_one():
+            img.draft("RGB", (max_size, max_size))
+            out = ImageOps.exif_transpose(img)
+            out.thumbnail((max_size, max_size))
+            if out.mode != "RGB":
+                rgba = out.convert("RGBA")
+                out = Image.new("RGB", rgba.size, "black")
+                out.paste(rgba, mask=rgba.getchannel("A"))
+            buffer = io.BytesIO()
+            out.save(buffer, "JPEG", quality=88)
+            data = buffer.getvalue()
+            cache.write(f"{digest}.jpg", data)
     return data, "image/jpeg"
 
 
@@ -652,6 +665,8 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                     return self.send(b"Unauthorized", "text/plain", 401)
                 if parts == ["api", "Device"]:
                     return self.json({"name": devices.name(client)})
+                if parts == ["api", "Cache"]:
+                    return self.json({"resizing": cache.resizing})
                 if parts == ["api", "Asset"]:
                     if client:
                         devices.touch(client)

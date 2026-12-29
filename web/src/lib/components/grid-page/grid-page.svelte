@@ -13,6 +13,7 @@
 	import KeyboardShortcuts from '../elements/keyboard-shortcuts.svelte';
 	import ErrorElement from '../elements/error-element.svelte';
 	import LoadingElement from '../elements/LoadingElement.svelte';
+	import CacheMessage from '../elements/cache-message.svelte';
 	import { ProgressBarStatus } from '../elements/progress-bar.types';
 
 	// A photo ready to display: its image is already downloaded and decoded
@@ -56,6 +57,8 @@
 	let authError = $state(false);
 	let failed = $state(false);
 	let loading = $state(true);
+	let waiting = $state(false); // photos are late: for empty cells, or for changes that are due
+	let behind = false; // a change was due with no photo ready, until enough are ready again
 
 	let queue: api.AssetResponseDto[] = []; // waiting to be downloaded
 	let ready: Photo[] = []; // downloaded, waiting for a cell
@@ -94,11 +97,14 @@
 	async function download(asset: api.AssetResponseDto): Promise<Photo> {
 		const size = wantedSize(asset);
 		const address = api.getAssetStreamUrl(asset.id, $clientIdentifierStore);
-		const res = await fetch(`${address}&size=${size}`, {
-			headers: { Authorization: 'Bearer ' + $authSecretStore }
+		const blob = await api.downloadPhoto(async () => {
+			const res = await fetch(`${address}&size=${size}`, {
+				headers: { Authorization: 'Bearer ' + $authSecretStore }
+			});
+			if (!res.ok) throw new Error(`Photo ${asset.id}: status ${res.status}`);
+			return res.blob();
 		});
-		if (!res.ok) throw new Error(`Photo ${asset.id}: status ${res.status}`);
-		const url = URL.createObjectURL(await res.blob());
+		const url = URL.createObjectURL(blob);
 		const image = new Image();
 		image.src = url;
 		await image.decode();
@@ -134,6 +140,11 @@
 		return empty || Math.max(soon, 3) - ready.length;
 	}
 
+	function checkWaiting() {
+		if (needed() <= 0) behind = false;
+		waiting = behind || owners().includes(undefined);
+	}
+
 	// Downloads what is needed. Calling it again meanwhile makes it check once more before it ends.
 	function fill() {
 		fillAgain = true;
@@ -143,7 +154,9 @@
 				await downloadNeeded();
 			}
 			filling = undefined;
+			behind = waiting = false; // nothing more is coming
 		})();
+		checkWaiting();
 		return filling;
 	}
 
@@ -186,6 +199,7 @@
 						sinceNarrow = wantedSpan(asset) === 1 ? 0 : sinceNarrow + 1;
 						fetches = 0;
 						fillEmptyCells(MAX_WAITING);
+						checkWaiting();
 					} catch (err) {
 						console.warn('Skipping photo:', err);
 					} finally {
@@ -295,6 +309,7 @@
 	// Changes a photo in a random place, each cell once per round; cells still fading are left alone
 	function change() {
 		const now = performance.now();
+		if (!ready.length) behind = true;
 		for (let pass = 0; pass < 2 && ready.length; pass++) {
 			if (pass || !order.length) order = newRound();
 			for (const cell of order) {
@@ -563,6 +578,7 @@
 		{#if loading}
 			<LoadingElement />
 		{/if}
+		<CacheMessage {waiting} />
 		<KeyboardShortcuts {next} {back} pause={togglePause} />
 	{/if}
 </section>
