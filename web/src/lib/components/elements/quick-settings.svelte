@@ -239,16 +239,6 @@
 							<Icon path={isFullscreen ? mdiFullscreenExit : mdiFullscreen} size="1.5rem" ariaHidden />
 						</button>
 					{/if}
-					<a
-						id="settings"
-						class="action flex-none"
-						href="/admin#this-screen"
-						title="Settings"
-						aria-label="Settings"
-						onclick={openAdmin}
-					>
-						<Icon path={mdiCog} size="1.5rem" ariaHidden />
-					</a>
 					<button
 						type="button"
 						id="mode"
@@ -259,6 +249,16 @@
 					>
 						<Icon path={mode.icon} size="1.5rem" ariaHidden />
 					</button>
+					<a
+						id="settings"
+						class="action flex-none"
+						href="/admin#this-screen"
+						title="Settings"
+						aria-label="Settings"
+						onclick={openAdmin}
+					>
+						<Icon path={mdiCog} size="1.5rem" ariaHidden />
+					</a>
 				</div>
 				<p class="mt-1 text-sm opacity-75">Changes apply to this screen only.</p>
 			</div>

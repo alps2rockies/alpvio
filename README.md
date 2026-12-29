@@ -162,7 +162,7 @@ Move the mouse or tap the slideshow, then open the menu at the top right.
 
 It changes the layout, timing or grid, transition, background, border size, zoom, pan, cropping and
 Day / Night mode, for that screen only. The buttons beside the screen's name are Full screen (in
-browsers that allow it), Settings, which opens the admin page, and Day / Night mode.
+browsers that allow it), Day / Night mode, and Settings, which opens the admin page.
 
 The menu needs the access token but not the admin password, so anyone at a signed-in screen can use it.
 
