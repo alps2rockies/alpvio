@@ -1,7 +1,6 @@
 // Hue, saturation and lightness of each accent color. "contrast" is black or white instead.
 const ACCENTS: Record<string, [number, number, number]> = {
-	red: [0, 0.8, 0.5],
-	green: [130, 0.6, 0.4],
+	blue: [215, 0.8, 0.5],
 	purple: [275, 0.65, 0.5],
 	lightgrey: [0, 0, 0.83],
 	darkgrey: [0, 0, 0.33]

@@ -28,8 +28,8 @@ Set `ADMIN_PASSWORD` (on Unraid: "Admin password"), then open `http://<server-ip
 You can change display settings, rescan the photo folder and manage the image cache.
 "Image cache" shows how much space the resized copies use and sets a maximum size in GB. It starts at
 0, which means no limit. When the cache is full, the copies shown longest ago are deleted first.
-"Maximum image size" is the longest edge of a resized copy in pixels (256 to 7680, default 2560).
-Changing it clears the cache. "Seconds between folder checks" (10 to 86400, default 300) is how often
+"Max image size" is the longest edge of a resized copy in pixels (256 to 7680, default 2560).
+Changing it clears the cache. "Check for new photos every" (10 seconds to 24 hours, default 5 minutes) is how often
 new photos are looked for. These two replace the `MAX_SIZE` and `RESCAN` container variables: values
 set there are copied once, the first time this version starts, and the variables are ignored after that.
 Open frames check for new settings every minute. The page is off when no password is set. Use a
@@ -37,7 +37,7 @@ password different from the access token.
 
 A browser stays signed in for a year unless you untick "Stay signed in on this browser". It stores a
 sign-in that the server can end, not the password. Anyone using that browser can open the admin
-page, so sign out on shared screens. "Sign out all browsers" or a new `ADMIN_PASSWORD` ends every
+page, so sign out on shared screens. "Sign out all" or a new `ADMIN_PASSWORD` ends every
 sign-in. Sign-ins are kept as hashes in `sessions.json`, beside `config.json`.
 
 ## Quick settings and screens
@@ -88,10 +88,11 @@ Screens are stored in `devices.json`, beside `config.json`.
   used in every layout, whatever the `theme`
 - `borderSize`: space between photos shown together, 0 to 40 pixels. It has the color of the background;
   with `blur` that is black, or off-white in `day`
-- `accent`: the color of captions, the menu button and the controls: `red`, `green`, `purple`, `lightgrey`,
-  `darkgrey` or `contrast` (the default), which is black in `day` and white in `night`. A chosen `background`
+- `accent`: the color of captions, the menu button and the controls: `blue`, `purple`, `lightgrey`, `darkgrey`
+  or `contrast` (the default), which is black in `day` and white in `night`. A chosen `background`
   counts instead of the mode where the color is on it. Colors get lighter or darker as far as needed to stay
-  readable. `accentColor` from older versions is converted once to the closest of these; tan becomes `contrast`
+  readable. `accentColor` from older versions is converted once to the closest of these; tan becomes `contrast`.
+  `red` and `green` from older versions become `blue`
 - `fullscreenOnTap`, `keepAwake`: for phones and tablets; computers and TVs ignore them. The first tap opens
   full screen (not on iPhones, which don't offer it to web pages), and the screen doesn't go to sleep.
   Browsers offer the second one over HTTPS only, so it needs a reverse proxy with a certificate that the

@@ -52,6 +52,8 @@
     #fields { grid-area: 1 / 2 / span 2; }
     #settings .actions { grid-column: 1 / -1; }
   }
+  .actions { display: flex; flex-wrap: wrap; gap: .5rem 2rem; margin: 1rem 0; }
+  .actions > :last-child { margin-left: auto; }
   .with-text { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .75rem; margin: .6rem 0; }
   .with-text span { flex: 1 1 9rem; }
   #cache-bar { width: 100%; height: 1rem; }
@@ -100,15 +102,14 @@
         <span id="cache-used"></span>
       </div>
     </fieldset>
-    <p class="actions">
-      <button>Save</button>
-      <button type="button" id="open">Open Slideshow</button>
-    </p>
+    <div class="actions">
+      <span><button>Save</button> <button type="button" id="open">Slideshow</button></span>
+      <span>
+        <button type="button" id="logout">Sign out</button>
+        <button type="button" id="logout-all">Sign out all</button>
+      </span>
+    </div>
   </form>
-  <p>
-    <button type="button" id="logout">Sign out</button>
-    <button type="button" id="logout-all">Sign out all browsers</button>
-  </p>
 </div>
 <p id="message" role="status"></p>
 <script>
@@ -131,7 +132,7 @@ function accentOn(name, background) {
     const k = (n + hue / 30) % 12;
     return light - saturation * Math.min(light, 1 - light) * Math.max(-1, Math.min(k - 3, 9 - k, 1));
   });
-  const accents = { red: [0, 0.8, 0.5], green: [130, 0.6, 0.4], purple: [275, 0.65, 0.5], lightgrey: [0, 0, 0.83],
+  const accents = { blue: [215, 0.8, 0.5], purple: [275, 0.65, 0.5], lightgrey: [0, 0, 0.83],
     darkgrey: [0, 0, 0.33] };
   const behind = luminance([1, 3, 5].map((i) => parseInt(background.slice(i, i + 2), 16) / 255)) + 0.05;
   const onDark = behind < 0.23;
@@ -196,9 +197,9 @@ const BACKGROUNDS = {
   grey: ["Grey", "#808080"], lightgrey: ["Light grey", "#d3d3d3"], white: ["White", "#ffffff"],
 };
 const ACCENTS = {
-  red: ["Red", "hsl(0 80% 50%)"], green: ["Green", "hsl(130 60% 40%)"], purple: ["Purple", "hsl(275 65% 50%)"],
+  blue: ["Blue", "hsl(215 80% 50%)"], purple: ["Purple", "hsl(275 65% 50%)"],
   lightgrey: ["Light grey", "#d3d3d3"], darkgrey: ["Dark grey", "#545454"],
-  contrast: ["Black by day, white by night", "linear-gradient(135deg, #000 50%, #fff 50%)"],
+  contrast: ["White", "#ffffff"], // black in day mode, see showAccent
 };
 // Every number up to 20, then larger steps: the same as in web/src/lib/constants/timing.ts
 const SPEEDS = [];
@@ -382,6 +383,13 @@ inputs.transition.addEventListener("input", () => (inputs.transition.exact = und
 
 function showAccent() {
   const day = document.documentElement.dataset.theme === "day";
+  ACCENTS.contrast = day ? ["Black", "#000000"] : ["White", "#ffffff"];
+  const [name, look] = ACCENTS.contrast;
+  const button = labels.accent.querySelector("[data-value=contrast]");
+  button.title = name;
+  button.setAttribute("aria-label", `Accent color: ${name}`);
+  button.style.background = look;
+  inputs.accent.oninput();
   document.documentElement.style.setProperty("--accent", accentOn(read(inputs.accent), day ? "#ffffff" : "#171717"));
 }
 

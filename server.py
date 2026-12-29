@@ -221,7 +221,7 @@ FRAME_SHAPES = {"9:16": 9 / 16, "2:3": 2 / 3, "3:4": 3 / 4, "4:5": 4 / 5, "1:1":
                 "5:4": 5 / 4, "4:3": 4 / 3, "3:2": 3 / 2, "16:9": 16 / 9}
 CHOICES = {"gridShape": tuple(FRAME_SHAPES), "layout": ("single", "splitview", "tripleview", "quadview", "grid"), "style": ("none", "solid", "transition", "blur"),
            "transition": ("fade", "crossfade", "slide", "flip", "scale", "random"),
-           "accent": ("red", "green", "purple", "lightgrey", "darkgrey", "contrast"),
+           "accent": ("blue", "purple", "lightgrey", "darkgrey", "contrast"),
            "theme": ("night", "day", "auto"),
            "background": ("blur", "black", "offblack", "darkgrey", "grey", "lightgrey", "white")}
 PATTERNS = {
@@ -230,6 +230,7 @@ PATTERNS = {
     "baseFontSize": r"\d{1,3}(px|%|em|rem)",
 }
 OPTIONAL = ("baseFontSize",)
+OLD_ACCENTS = {"red": "blue", "green": "blue"}
 RETIRED = ("primaryColor", "secondaryColor")  # replaced by the day and night looks
 
 
@@ -312,8 +313,9 @@ def convert_accent(old):
     """The nearest of the fixed accent colors for a position on the older color slider, where 0 was tan."""
     position = old.get("accentColor", 0)
     hue = 39 + position * 10
-    hues = {"red": 0, "green": 130, "purple": 275}
-    nearest = min(hues, key=lambda k: abs((hue - hues[k] + 180) % 360 - 180))
+    # The earlier red and green became blue, so hues near them do too
+    hues = {0: "blue", 130: "blue", 215: "blue", 275: "purple"}
+    nearest = hues[min(hues, key=lambda k: abs((hue - k + 180) % 360 - 180))]
     return {"accent": nearest if position else "contrast"}
 
 
@@ -353,6 +355,8 @@ class Devices:
         clean = {}
         if type(settings.get("gridShape")) is int:
             convert_grid(settings, {})
+        if settings.get("accent") in OLD_ACCENTS:
+            settings["accent"] = OLD_ACCENTS[settings["accent"]]
         for key, value in settings.items():
             try:
                 clean.update(validate({key: value}))
@@ -712,6 +716,8 @@ def main():
     for key, value in moved.items():
         low, high = NUMBERS[key]
         user[key] = min(high, max(low, value))
+    if user.get("accent") in OLD_ACCENTS:
+        user["accent"] = moved["accent"] = OLD_ACCENTS[user["accent"]]
     devices = Devices(args.config.with_name("devices.json"))
     for item in devices.items.values():
         convert_grid(item["settings"], user)
