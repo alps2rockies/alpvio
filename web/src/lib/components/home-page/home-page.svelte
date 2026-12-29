@@ -3,7 +3,7 @@
 	import ProgressBar from '$lib/components/elements/progress-bar.svelte';
 	import { slideshowStore } from '$lib/stores/slideshow.store';
 	import { clientIdentifierStore, authSecretStore } from '$lib/stores/persist.store';
-	import { onDestroy, onMount, tick } from 'svelte';
+	import { onDestroy, onMount, tick, untrack } from 'svelte';
 	import KeyboardShortcuts from '../elements/keyboard-shortcuts.svelte';
 	import AssetComponent from '../elements/asset-component.svelte';
 	import type AssetComponentInstance from '../elements/asset-component.svelte';
@@ -14,6 +14,7 @@
 	import { playSplash } from '$lib/splash';
 	import CacheMessage from '../elements/cache-message.svelte';
 	import ClickControls from '../elements/click-controls.svelte';
+	import { viewedPhoto } from '$lib/stores/viewer.store';
 	import { page } from '$app/state';
 	import { ProgressBarLocation, ProgressBarStatus } from '../elements/progress-bar.types';
 	import { photoTime } from '$lib/constants/timing';
@@ -193,8 +194,11 @@
 
 			if (currentEpoch !== transitionEpoch) return;
 
-			await assetComponent?.play?.();
-			progressBar.play();
+			if ($viewedPhoto) await hold();
+			else {
+				await assetComponent?.play?.();
+				progressBar.play();
+			}
 			consecutiveErrorSkips = 0;
 		} finally {
 			if (currentEpoch === transitionEpoch) {
@@ -212,6 +216,25 @@
 			}
 		}
 	};
+
+	async function hold() {
+		await assetComponent?.pause?.();
+		await progressBar?.pause();
+	}
+
+	// Waits while a photo is open over it
+	let held = false;
+	$effect(() => {
+		const viewing = !!$viewedPhoto;
+		untrack(async () => {
+			if (viewing === held) return;
+			held = viewing;
+			if (held) return hold();
+			if (userPaused || isHandlingAssetTransition) return; // the transition goes on by itself
+			await assetComponent?.play?.();
+			await progressBar?.play();
+		});
+	});
 
 	// For the keyboard and the symbols on screen
 	const next = async () => {
@@ -497,7 +520,8 @@
 		isHandlingAssetTransition = true;
 		getNextAssets().finally(() => {
 			isHandlingAssetTransition = false;
-			progressBar?.play();
+			if ($viewedPhoto) hold();
+			else progressBar?.play();
 		});
 
 		return () => {
@@ -594,7 +618,7 @@
 		</div>
 
 		<KeyboardShortcuts {next} {back} pause={togglePause} />
-		{#if assetsState.loaded}
+		{#if assetsState.loaded && !$viewedPhoto}
 			<ClickControls {next} {back} pause={togglePause} paused={userPaused} />
 		{/if}
 

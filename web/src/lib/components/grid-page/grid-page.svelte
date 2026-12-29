@@ -7,6 +7,7 @@
 	import { enter, leave, pickKind, type Kind } from '$lib/constants/transitions';
 	import { gridTiming } from '$lib/constants/timing';
 	import { gridPhotoCount } from '$lib/stores/grid.store';
+	import { viewedPhoto } from '$lib/stores/viewer.store';
 	import { authSecretStore, clientIdentifierStore } from '$lib/stores/persist.store';
 	import { applyBaseFontSize } from '$lib/hooks/useTheme';
 	import { page } from '$app/state';
@@ -360,7 +361,7 @@
 	// Changes are timed from the one before, so that their own work doesn't slow down the grid
 	function schedule(from = performance.now()) {
 		stopTimer();
-		if (stopped || turning || status === ProgressBarStatus.Paused) return;
+		if (stopped || turning || $viewedPhoto || status === ProgressBarStatus.Paused) return;
 		const due = Math.max(from + timing.gap * 1000, performance.now());
 		timer = window.setTimeout(() => {
 			change();
@@ -623,6 +624,15 @@
 		});
 	});
 
+	// Waits while a photo is open over it
+	$effect(() => {
+		const viewing = !!$viewedPhoto;
+		untrack(() => {
+			if (viewing) stopTimer();
+			else if (filled) schedule();
+		});
+	});
+
 	function onresize() {
 		window.clearTimeout(resizeTimer);
 		resizeTimer = window.setTimeout(layOut, RESIZE_WAIT_MS);
@@ -690,6 +700,8 @@
 						? 1
 						: span}; z-index: {id};"
 					data-span={span}
+					data-photo={photo.asset.id}
+					data-small={photo.size === Infinity ? undefined : ''}
 				>
 					<div
 						class="h-full w-full bg-frame-secondary"
@@ -711,7 +723,7 @@
 		{/if}
 		<CacheMessage {waiting} />
 		<KeyboardShortcuts {next} {back} pause={togglePause} />
-		{#if !loading}
+		{#if !loading && !$viewedPhoto}
 			<ClickControls
 				{next}
 				{back}

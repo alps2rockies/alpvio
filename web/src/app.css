@@ -168,3 +168,10 @@ img.icon-weather {
 	margin-top: -8px; /* adjust icon top to line up with text */
 	order: 1;
 }
+
+/* A long press opens the photo, instead of the browser's own menu or a text selection */
+[data-photo] {
+	-webkit-touch-callout: none;
+	-webkit-user-select: none;
+	user-select: none;
+}

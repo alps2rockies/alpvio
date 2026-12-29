@@ -121,6 +121,7 @@
 					{#each assets as item, i (item[1].id)}
 						<div
 							id="image_portrait_{i + 1}"
+							data-photo={item[1].id}
 							class="relative grid h-dvh-safe overflow-hidden"
 							style="grid-column: span {cells(item[1])};"
 						>
@@ -147,7 +148,11 @@
 					{/each}
 				</div>
 			{:else}
-				<div id="image_default" class="relative grid h-dvh-safe w-screen">
+				<div
+					id="image_default"
+					data-photo={$configStore.layout === 'single' ? undefined : assets[0][1].id}
+					class="relative grid h-dvh-safe w-screen"
+				>
 						<Asset
 							asset={assets[0]}
 							{interval}

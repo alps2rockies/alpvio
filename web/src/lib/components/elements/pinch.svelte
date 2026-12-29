@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import type { ClientSettingsDto } from '$lib/immichFrameApi';
+	import { viewedPhoto } from '$lib/stores/viewer.store';
 	import { pinchTarget } from '$lib/constants/pinch';
 
 	interface Props {
@@ -32,7 +33,7 @@
 	function onDown(event: PointerEvent) {
 		if (event.pointerType !== 'touch') return;
 		if (event.isPrimary) fingers.clear(); // no other finger is down, even if its end was missed
-		if (inMenu(event)) return;
+		if (inMenu(event) || $viewedPhoto) return;
 		fingers.set(event.pointerId, { x: event.clientX, y: event.clientY });
 		if (fingers.size === 2) {
 			startDistance = distance();

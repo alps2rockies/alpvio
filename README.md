@@ -203,6 +203,11 @@ key brings it back. It stays while a list is open or an error is showing.
 
 The menu needs the access token but not the admin password, so anyone at a signed-in screen can use it.
 
+### Open one photo
+
+In the grid and in split, triple and quad view, right-click a photo, or press and hold it on a touch screen.
+It opens in full over the slideshow, which waits. A click, a tap or Escape closes it.
+
 ### Back, pause and forward
 
 Move the mouse to the left, middle or right of the screen and click the symbol that appears. On a touch

@@ -414,7 +414,7 @@
 {#if shieldFlash}
 	<div
 		id="shield-flash"
-		class="pointer-events-none fixed top-1/2 left-1/2 z-200 grid size-28 -translate-1/2 place-items-center rounded-full bg-frame-secondary/60 text-frame-primary"
+		class="pointer-events-none fixed top-1/2 left-1/2 z-1200 grid size-28 -translate-1/2 place-items-center rounded-full bg-frame-secondary/60 text-frame-primary"
 	>
 		<Icon path={mdiShieldCheck} size="4.5rem" ariaHidden />
 	</div>
