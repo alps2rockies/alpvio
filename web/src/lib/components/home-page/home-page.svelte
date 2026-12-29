@@ -233,7 +233,9 @@
 
 		displayingAssets = next;
 		await updateAssetPromises();
-		assetsState = await pickAssets(next);
+		const epoch = transitionEpoch;
+		const picked = await pickAssets(next);
+		if (epoch === transitionEpoch) assetsState = picked; // otherwise the watchdog has moved on
 	}
 
 	async function getPreviousAssets() {
@@ -249,7 +251,9 @@
 
 		displayingAssets = next;
 		await updateAssetPromises();
-		assetsState = await pickAssets(next);
+		const epoch = transitionEpoch;
+		const picked = await pickAssets(next);
+		if (epoch === transitionEpoch) assetsState = picked; // otherwise the watchdog has moved on
 	}
 
 	const layout = () => $configStore.layout?.trim().toLowerCase();
@@ -461,7 +465,12 @@
 			}
 		});
 
-		getNextAssets();
+		// The time of the first photos starts once they are on screen
+		isHandlingAssetTransition = true;
+		getNextAssets().finally(() => {
+			isHandlingAssetTransition = false;
+			progressBar?.play();
+		});
 
 		return () => {
 			transitionEpoch++; // an unfinished transition must not touch the closed page
@@ -577,7 +586,6 @@
 		/>
 
 		<ProgressBar
-			autoplay
 			duration={currentDuration}
 			hidden={!$configStore.showProgressBar}
 			location={ProgressBarLocation.Bottom}
