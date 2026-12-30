@@ -1,19 +1,23 @@
 export const GAP = 3; // between tiles, in pixels
 const MIN_SIZE = 2;
 const MAX_SIZE = 24;
-const MIN_TILE = 60; // in pixels
+const MIN_TILE = 98; // in pixels
+const PHONE = 500; // the longest short side of one, in pixels
+const PHONE_TILES = 5; // the most along that side
 const HEADING = 16; // between the folders and the photos
 
 const columnsFor = (size: number, width: number, height: number) =>
 	Math.max(1, Math.round((width * size) / (Math.max(width, height) || 1)));
 
 /**
- * The steps of the slider, from the largest tiles to the smallest that a finger can still hit. A size is
+ * The steps of the slider, from the largest tiles to the smallest that are still useful. A size is
  * the number of tiles along the longer side of the window, so that they stay the same when it is turned.
  * Each step has another number of columns, or it would change nothing in an upright window.
  */
 export function sizeSteps(width: number, height: number) {
-	const most = Math.max(MIN_SIZE, Math.min(MAX_SIZE, Math.floor(Math.max(width, height) / MIN_TILE)));
+	const [short, long] = [Math.min(width, height), Math.max(width, height)];
+	const fitting = short && short <= PHONE ? Math.round((PHONE_TILES * long) / short) : Math.floor(long / MIN_TILE);
+	const most = Math.max(MIN_SIZE, Math.min(MAX_SIZE, fitting));
 	const steps: number[] = [];
 	for (let size = MIN_SIZE; size <= most; size++) {
 		const columns = columnsFor(size, width, height);

@@ -21,6 +21,7 @@
 	const STEPS = 24; // photos for a swipe across the whole screen
 	const PRELOAD = 6;
 	const MAX_ZOOM = 8;
+	const CLOSING_PINCH = 0.7; // how much closer two fingers come to close a photo at its normal size
 	const MIN_DISTANCE = 40; // of two fingers. Closer together, they would count for too much.
 	const SETTLE_MS = 300; // a photo that has just appeared can't be deleted yet
 	const MESSAGE_MS = 6000;
@@ -527,6 +528,7 @@
 	}
 	const fingers = new Map<number, Point>(); // or the mouse, while its button is down
 	let start = { distance: 0, middle: { x: 0, y: 0 }, zoom: 1, x: 0, y: 0 };
+	let zoomedIn = false; // since both fingers are down. Going back to the normal size doesn't also close it.
 	let swipe: Point | undefined;
 	let pressedAt = 0;
 	let controlsAtPress = false; // whether the buttons showed when it went down
@@ -544,6 +546,7 @@
 	// Each time a finger is added or taken away
 	function startGesture() {
 		start = { ...gesture(), zoom, ...place };
+		zoomedIn = zoom > 1;
 	}
 
 	function onPress(event: PointerEvent) {
@@ -572,15 +575,18 @@
 	}
 
 	function onDrag(event: PointerEvent) {
-		if (!fingers.has(event.pointerId)) return;
+		if (!$viewedPhoto || !fingers.has(event.pointerId)) return;
 		if (!event.buttons) return onRelease(event); // its end was outside of the window
 		const at = { x: event.clientX, y: event.clientY };
 		fingers.set(event.pointerId, at);
 		if (swipe && Math.hypot(at.x - swipe.x, at.y - swipe.y) > LONG_PRESS_MOVE) gestured = true;
 		if (!gestured) return;
 		const { distance, middle } = gesture();
-		if (distance) zoomTo((start.zoom * distance) / start.distance, start.middle, middle, start);
-		else if (zoom > 1) {
+		if (distance) {
+			zoomTo((start.zoom * distance) / start.distance, start.middle, middle, start);
+			zoomedIn ||= zoom > 1.05; // fingers are never quite still
+			if (!zoomedIn && !busy && distance / start.distance < CLOSING_PINCH) close();
+		} else if (zoom > 1) {
 			if (event.pointerType === 'mouse' && !dragging) (event.currentTarget as Element).setPointerCapture(event.pointerId);
 			dragging = true;
 			pan = limited(start.x + middle.x - start.middle.x, start.y + middle.y - start.middle.y);
@@ -723,10 +729,13 @@
 
 	const inMenu = (event: Event) => !!(event.target as Element | null)?.closest?.('[data-quick-settings], [data-bar]');
 
+	// In the gallery, pressing and holding a tile selects it for those who may do that
+	const isHeld = (event: Event) => !!(event.target as Element | null)?.closest?.('[data-hold]');
+
 	// Only for a long press. In here, a right click opens the menu of the browser, as on any page.
 	function onContextMenu(event: MouseEvent) {
 		if (press.type !== 'touch') return;
-		if ($viewedPhoto) return event.preventDefault();
+		if ($viewedPhoto || isHeld(event)) return event.preventDefault();
 		if (inMenu(event)) return;
 		const photo = photoAt(event.clientX, event.clientY);
 		if (!photo) return;
@@ -747,7 +756,7 @@
 		// A press that closes the large view or the quick menu does nothing else
 		const opens = event.isPrimary && !$viewedPhoto && !inMenu(event) && !document.getElementById('quick-settings');
 		press = { type, x, y, opens };
-		if (type !== 'touch' || !event.isPrimary || $viewedPhoto || inMenu(event)) return;
+		if (type !== 'touch' || !event.isPrimary || $viewedPhoto || inMenu(event) || isHeld(event)) return;
 		pressTimer = window.setTimeout(() => {
 			const photo = photoAt(x, y);
 			if (photo) open(photo);
@@ -900,7 +909,7 @@
 					tabindex="-1"
 					data-control="folder"
 					data-shown
-					class="relative grid size-[2.1rem] cursor-pointer place-items-center rounded-lg bg-frame-secondary/50 text-frame-primary before:absolute before:-inset-[0.45rem] hover:bg-frame-secondary/80 pointer-coarse:before:-inset-[0.6rem]"
+					class="relative grid size-[2.1rem] cursor-pointer place-items-center rounded-lg inset-ring-2 inset-ring-frame-primary/50 bg-frame-secondary/50 text-frame-primary before:absolute before:-inset-[0.45rem] hover:bg-frame-secondary/80 pointer-coarse:before:-inset-[0.6rem]"
 					aria-label="Show the folder names"
 					aria-pressed={nameShown}
 					onmousedown={keepFocus}
@@ -948,7 +957,7 @@
 					tabindex="-1"
 					data-control="delete"
 					data-shown
-					class="relative grid size-14 cursor-pointer place-items-center rounded-full bg-frame-panel/80 text-frame-panel-text before:absolute pointer-coarse:before:-inset-[0.175rem]"
+					class="relative grid size-14 cursor-pointer place-items-center rounded-full inset-ring-2 inset-ring-frame-primary/50 bg-frame-panel/80 text-frame-panel-text before:absolute pointer-coarse:before:-inset-[0.175rem]"
 					aria-label="Delete this photo"
 					onmousedown={keepFocus}
 					onclick={(event) => use(event, remove)}

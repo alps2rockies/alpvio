@@ -474,8 +474,11 @@
 		cursor: pointer;
 		background: color-mix(in srgb, currentColor 14%, transparent);
 	}
-	.undelete:hover {
-		background: color-mix(in srgb, currentColor 24%, transparent);
+	/* A touch screen would keep it after a tap */
+	@media (hover: hover) {
+		.undelete:hover {
+			background: color-mix(in srgb, currentColor 24%, transparent);
+		}
 	}
 	.preview {
 		flex: none;

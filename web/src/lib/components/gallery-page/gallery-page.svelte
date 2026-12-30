@@ -25,9 +25,13 @@
 	const RETRY_MS = 3000; // while the server is still looking for photos
 	const SAVE_MS = 500;
 	const MIN_NAMED = 60; // smaller photos have no room for their name, in pixels
-	const MIN_FOLDER_NAMED = 100;
+	const MIN_FOLDER_NAMED = 90;
+	const MIN_FOLDER_ICON = 120;
 	const MIN_TOUCH_TRASH = 90; // or a finger could hit it when it should open the photo
-	const BARS_MS = 3000; // without any movement of the mouse, the controls go away
+	const BARS_MS = 1600; // without any movement of the mouse, the controls go away
+	const TOP_AREA = 5.5; // where the mouse shows the bar at the top, in rem
+	const LONG_PRESS_MS = 500;
+	const LONG_PRESS_MOVE = 10; // in pixels
 	const BARS_SCROLL = 10; // in pixels, that a finger scrolls until they go away or come back
 	const SETTLE_MS = 300; // photos that have just moved can't be deleted yet
 	const CACHE_MS = 1500;
@@ -127,10 +131,74 @@
 		asking = indexing = undefined;
 	}
 
+	let lastChosen = '';
+
 	function choose(id: string) {
 		const now = new Set(chosen);
 		if (!now.delete(id)) now.add(id);
 		chosen = now;
+		lastChosen = id;
+	}
+
+	/** Also selects everything between this one and the last one, in the order on screen */
+	function chooseUpTo(id: string) {
+		const ids = [...folder.folders, ...folder.photos].map((x) => x.id);
+		const [from, to] = [ids.indexOf(lastChosen), ids.indexOf(id)].sort((a, b) => a - b);
+		if (!chosen.size || from < 0) {
+			if (!chosen.has(id)) choose(id);
+		} else chosen = new Set([...chosen, ...ids.slice(from, to + 1)]);
+	}
+
+	const cellOf = (event: Event) => {
+		const target = event.target as Element;
+		return target.closest('.trash') ? undefined : target.closest<HTMLElement>('.cell')?.dataset.cell;
+	};
+
+	// Once something is selected, a click with Shift and a tap select anywhere on a tile
+	function onListClick(event: MouseEvent) {
+		const held = wasHeld;
+		wasHeld = false;
+		const id = cellOf(event);
+		if (!id || !(held || (chosen.size && (event.shiftKey || byTouch)))) return;
+		event.preventDefault();
+		event.stopPropagation();
+		if (held) return; // the end of pressing and holding is not a tap
+		if (event.shiftKey) chooseUpTo(id);
+		else choose(id);
+	}
+
+	// On a touch screen, the boxes only show after pressing and holding a tile. Holding another one then does
+	// the same as Shift.
+	let hold: { x: number; y: number; timer: number } | undefined;
+	let wasHeld = false;
+
+	function onHoldStart(event: PointerEvent) {
+		stopHold();
+		wasHeld = false;
+		const id = cellOf(event);
+		if (!id || !signedIn || event.pointerType !== 'touch' || !event.isPrimary) return;
+		const timer = window.setTimeout(() => {
+			wasHeld = true;
+			chooseUpTo(id);
+		}, LONG_PRESS_MS);
+		hold = { x: event.clientX, y: event.clientY, timer };
+	}
+
+	function onHoldMove(event: PointerEvent) {
+		if (hold && Math.hypot(event.clientX - hold.x, event.clientY - hold.y) > LONG_PRESS_MOVE) stopHold();
+	}
+
+	function stopHold() {
+		window.clearTimeout(hold?.timer);
+		hold = undefined;
+	}
+
+	function selecting(node: HTMLElement) {
+		node.addEventListener('click', onListClick, true); // before the tile opens
+		node.addEventListener('pointerdown', onHoldStart);
+		node.addEventListener('pointermove', onHoldMove);
+		node.addEventListener('pointerup', stopHold);
+		node.addEventListener('pointercancel', stopHold);
 	}
 
 	async function ask(folders: api.GalleryFolder['folders'], photos: string[]) {
@@ -213,22 +281,37 @@
 	}
 
 	// The controls go away while someone looks at the photos: with a mouse after a while without moving it, on
-	// a touch screen by scrolling down
+	// a touch screen by scrolling down. With a mouse, the bar at the top only shows when it is moved up there.
 	let byTouch = window.matchMedia('(hover: none)').matches;
-	let barsTimer: number | undefined;
-	let pointerOnBar = false;
+	let topTimer: number | undefined;
+	let zoomTimer: number | undefined;
+	let zoomVisible = $state(true); // and the line about indexing
+	let pointerOn = ''; // the bar that the mouse is on
 	let mouseAt = '';
 	const held = $derived(chosen.size > 0 || !!asking || !!indexing);
-	const barsShown = $derived($galleryBars || held);
+	const topShown = $derived($galleryBars || held);
+	const zoomShown = $derived(zoomVisible || held);
 	const inUse = () =>
 		held ||
-		pointerOnBar ||
 		!!document.querySelector('#quick-settings, #deleted-list, [data-bar] :focus-visible, [data-bar]:focus-visible');
 
-	function showBars() {
+	function showTop() {
 		$galleryBars = true;
-		window.clearTimeout(barsTimer);
-		if (!byTouch) barsTimer = window.setTimeout(() => (inUse() ? showBars() : ($galleryBars = false)), BARS_MS);
+		window.clearTimeout(topTimer);
+		if (byTouch) return;
+		topTimer = window.setTimeout(() => (pointerOn === 'top' || inUse() ? showTop() : ($galleryBars = false)), BARS_MS);
+	}
+
+	function showZoom() {
+		zoomVisible = true;
+		window.clearTimeout(zoomTimer);
+		if (byTouch) return;
+		zoomTimer = window.setTimeout(() => (pointerOn === 'bottom' || inUse() ? showZoom() : (zoomVisible = false)), BARS_MS);
+	}
+
+	function showBars() {
+		showTop();
+		showZoom();
 	}
 
 	$effect(() => {
@@ -239,15 +322,19 @@
 	function onPointer(event: PointerEvent) {
 		if (event.pointerType === 'touch') {
 			byTouch = true;
-			pointerOnBar = false;
-			return window.clearTimeout(barsTimer);
+			pointerOn = '';
+			window.clearTimeout(topTimer);
+			return window.clearTimeout(zoomTimer);
 		}
 		const at = `${event.screenX},${event.screenY}`;
 		if (at === mouseAt) return; // Chrome also reports movement when only the photos under the pointer change
 		mouseAt = at;
 		byTouch = false;
-		pointerOnBar = !!(event.target as Element | null)?.closest?.('[data-quick-settings], [data-bar]:not(.corner)');
-		showBars();
+		const atTop = event.clientY < TOP_AREA * rem;
+		const onBar = !!(event.target as Element | null)?.closest?.('[data-quick-settings], [data-bar]:not(.corner)');
+		pointerOn = onBar ? (atTop ? 'top' : 'bottom') : '';
+		if (atTop) showTop();
+		showZoom();
 	}
 
 	let turnedAt = 0; // where the finger last changed its direction
@@ -262,8 +349,8 @@
 		const down = scrolled > before;
 		if (down !== goingDown) turnedAt = before;
 		goingDown = down;
-		if (!down && (scrolled < above || turnedAt - scrolled > BARS_SCROLL)) $galleryBars = true;
-		else if (down && scrolled - turnedAt > BARS_SCROLL && scrolled > BARS_SCROLL && !inUse()) $galleryBars = false;
+		if (!down && (scrolled < above || turnedAt - scrolled > BARS_SCROLL)) showBars();
+		else if (down && scrolled - turnedAt > BARS_SCROLL && scrolled > BARS_SCROLL && !inUse()) $galleryBars = zoomVisible = false;
 	}
 
 	function place(top: number) {
@@ -372,8 +459,12 @@
 	let pinch: { distance: number; step: number } | undefined;
 	const distance = ([a, b]: TouchList) => Math.max(40, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY));
 
+	let forPhoto = false; // the fingers have closed a photo, and are still down
+
 	function onTouch(event: TouchEvent) {
-		if (event.touches.length !== 2 || $viewedPhoto || inMenu(event)) return (pinch = undefined);
+		if (event.type === 'touchstart' && event.touches.length === 1) forPhoto = false;
+		if ($viewedPhoto) forPhoto = true;
+		if (event.touches.length !== 2 || forPhoto || inMenu(event)) return (pinch = undefined);
 		if (event.cancelable) event.preventDefault();
 		if (!pinch) return (pinch = { distance: distance(event.touches), step });
 		zoom(-Math.trunc(Math.log(distance(event.touches) / pinch.distance) / PINCH_STEP), pinch.step);
@@ -450,7 +541,7 @@
 			for (const name of inputs) window.removeEventListener(name, onInput, true);
 			window.removeEventListener('keydown', onKey, true);
 			for (const name of ['pointerdown', 'pointermove'] as const) window.removeEventListener(name, onPointer, true);
-			for (const timer of [barsTimer, cacheTimer, noticeTimer]) window.clearTimeout(timer);
+			for (const timer of [topTimer, zoomTimer, cacheTimer, noticeTimer, hold?.timer]) window.clearTimeout(timer);
 			$galleryBars = true;
 			window.removeEventListener('wheel', onWheel, true);
 			for (const name of touches) window.removeEventListener(name, onTouch, true);
@@ -508,19 +599,21 @@
 	<div
 		bind:this={list}
 		use:resizing
+		use:selecting
 		id="gallery-list"
 		tabindex="-1"
+		class:selecting={chosen.size}
 		class="relative h-full overflow-x-hidden overflow-y-scroll overscroll-contain outline-none"
 		onscroll={onScroll}
 		onclick={(event) => {
-			if (!(event.target as Element).closest('.cell')) showBars();
+			if (byTouch && !(event.target as Element).closest('.cell')) showBars();
 		}}
 	>
 		<div class="relative" style="height: {layout.height}px">
 			{#each folderTiles as { index, x, y } (folder.folders[index].id)}
 				{@const { id, name, count, cover } = folder.folders[index]}
 				{@const { tile } = layout.sections[0]}
-				<div class="cell" style="left: {x}px; top: {y}px; width: {tile}px; height: {tile}px;">
+				<div class="cell" data-cell={id} data-hold={signedIn || undefined} style="left: {x}px; top: {y}px; width: {tile}px; height: {tile}px;">
 				<button
 					type="button"
 					class="tile"
@@ -532,7 +625,7 @@
 				>
 					<img alt="" draggable="false" />
 					<span class="name">
-						{#if tile >= MIN_FOLDER_NAMED}
+						{#if tile >= MIN_FOLDER_ICON}
 							<Icon path={mdiFolderOutline} size="1.1rem" class="flex-none" ariaHidden />
 						{/if}
 						<span class="min-w-0 flex-auto truncate">{names && tile >= MIN_FOLDER_NAMED ? name : ''}</span>
@@ -558,7 +651,7 @@
 			{#each photoTiles as { index, x, y } (folder.photos[index].id)}
 				{@const { id, name } = folder.photos[index]}
 				{@const { tile } = layout.sections[1]}
-				<div class="cell" class:leaving={deletingPhoto === id} style="left: {x}px; top: {y}px; width: {tile}px; height: {tile}px;">
+				<div class="cell" data-cell={id} data-hold={signedIn || undefined} class:leaving={deletingPhoto === id} style="left: {x}px; top: {y}px; width: {tile}px; height: {tile}px;">
 				<div
 					class="tile"
 					role="button"
@@ -592,7 +685,7 @@
 		{#if message}<p role="status" class="absolute inset-x-6 top-1/3 text-center text-lg">{message}</p>{/if}
 	</div>
 	<!-- The symbol for deleted photos, the way back to the slideshow and the menu button are over its corners -->
-	<header class:away={!barsShown}>
+	<header class:away={!topShown}>
 		<div class="way" data-bar>
 			{#if folder.path.length > 1}
 				<button type="button" id="gallery-up" class="tool" aria-label="One folder up" title="One folder up" onmousedown={keepFocus} onclick={goUp}>
@@ -636,11 +729,11 @@
 		{/if}
 	</header>
 	{#if notice || caching}
-		<p id="gallery-notice" role="status" class:at-top={!barsShown}>
+		<p id="gallery-notice" role="status" class:at-top={!topShown}>
 			{notice || 'Creating image cache - performance may be affected'}
 		</p>
 	{/if}
-	<div class="zoom" class:away={!barsShown} data-bar>
+	<div class="zoom" class:away={!zoomShown} data-bar>
 		<!-- It gives the focus back, so that the space bar stays for the shield -->
 		<input
 			type="range"
@@ -654,7 +747,7 @@
 			onpointerup={() => list.focus({ preventScroll: true })}
 		/>
 	</div>
-	<IndexLine bind:this={indexLine} bind:present={indexLineShown} shown={barsShown} />
+	<IndexLine bind:this={indexLine} bind:present={indexLineShown} shown={zoomShown} />
 	{#if indexing}
 		<IndexQuestion {...indexing} oncancel={() => (indexing = undefined)} onstart={startIndex} />
 	{/if}
@@ -795,12 +888,17 @@
 		border-radius: 0.5rem;
 		cursor: pointer;
 	}
-	.tool:hover,
 	.tool[aria-pressed='true'] {
 		background: color-mix(in srgb, currentColor 20%, transparent);
 	}
+	/* A touch screen would keep it after a tap, as if it was on */
+	@media (hover: hover) {
+		.tool:hover {
+			background: color-mix(in srgb, currentColor 20%, transparent);
+		}
+	}
 	#gallery-size {
-		width: 11rem;
+		width: 13.2rem;
 		accent-color: currentColor;
 		touch-action: none;
 	}
@@ -849,6 +947,8 @@
 		}
 	}
 	@media (hover: none) {
+		.check:not(.shown),
+		.selecting .trash,
 		.of-photo.small {
 			display: none;
 		}
@@ -929,7 +1029,7 @@
 			padding: 0;
 		}
 		#gallery-size {
-			width: 8rem;
+			width: 9.6rem;
 		}
 	}
 </style>

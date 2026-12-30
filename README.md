@@ -160,7 +160,9 @@ In the [gallery](#gallery), you can delete without opening a photo:
 - **A folder:** press the trash can at the top right of its tile. The folders in it are deleted too. A whole photo
   source can't be deleted.
 - **Several photos and folders:** tick the box at the top left of each. With a mouse, it shows when you point at the
-  tile. Then press Delete at the top right. Opening another folder clears the selection.
+  tile. On a touch screen, press and hold a photo or folder first. That selects it and shows the boxes, and then a tap
+  selects more. While something is selected, the trash cans are hidden there. To select many in a row, tick the first one, then hold Shift and click the last one, or press and hold
+  the last one on a touch screen. Then press Delete at the top right. Opening another folder clears the selection.
 - **A question comes first** for folders and selections, with the number of photos. If a folder has files that the app doesn't show, such as
   videos, the question lists their names. "Delete anyway" moves them as well, so that nothing is left.
 - **This can take a while,** because each file is copied and compared. A line at the bottom shows how far it is, with a
@@ -306,7 +308,8 @@ You can also use the arrows. They show when you move the mouse. On a touch scree
 seconds, and a tap on the photo brings them back. While they show, a tap closes the photo. A tap outside the
 photo always closes it.
 
-To look closer, turn the scroll wheel or pinch, up to 8 times. Then drag to move around. Zooming loads your
+To look closer, turn the scroll wheel or pinch, up to 8 times. Then drag to move around. At normal
+size, pinching the fingers together closes the photo. Zooming loads your
 original file, so it can take a moment to get sharp.
 
 The "i" button at the top right shows the photo's folder and the one above it for 3 seconds.
@@ -324,9 +327,10 @@ and 5 minutes without any input.
 - **A click or a tap** opens a photo in the [large view](#open-one-photo), with everything it can do there.
 - **To zoom,** pinch, hold Ctrl and turn the scroll wheel, or use the slider at the bottom right. Each screen remembers
   its size.
-- **The "i" button** after the path shows or hides the names of folders and photos. Very small tiles never show theirs,
-  and very small folders only show their number of photos.
-- **The controls** are over the photos. With a mouse, they go away 3 seconds after you stop moving it. On a touch screen,
+- **The "i" button** after the path shows or hides the names of folders and photos. Very small folders
+  only show their number of photos.
+- **The controls** are over the photos. With a mouse, they go away 1.6 seconds after you stop moving it, and
+  the bar at the top only shows when you move near the top. On a touch screen,
   they go away when you scroll down, and come back when you scroll up or tap an empty spot. They stay while something
   is selected.
 - **To delete,** see [Delete photos](#delete-photos).
@@ -337,8 +341,9 @@ text at the top says so.
 
 To make them before anyone looks, index your folders. This needs a browser that is signed in to the admin page:
 
-1. Tick the box at the top left of each folder or photo. Folders include everything further inside, and at the top you
-   can tick whole sources.
+1. Tick the box at the top left of each folder or photo. On a touch screen, press and hold one first to show the boxes.
+   Folders include everything further inside, and at the top you
+   can tick whole sources. Shift selects many in a row, as for [deleting](#delete-photos).
 2. Press **Index** at the top right, and choose what to make:
    - **Small copies** are for the gallery and grids. They need about 0.1 to 0.2 MB for each photo.
    - **Small and large copies** are also for the slideshow and for opening a photo. They need roughly 0.4 to 1 MB for
@@ -472,7 +477,7 @@ The admin page is the easiest way to change settings. They are stored in `/confi
 | Setting | Default | Values |
 | --- | --- | --- |
 | `gallery` | `true` | Shows the button for the [gallery](#gallery) |
-| `gallerySize` | `8` | 2 to 24, the number of photos along the longer side of the screen. Small screens show fewer, so that a photo is at least 60 pixels wide |
+| `gallerySize` | `8` | 2 to 24, the number of photos along the longer side of the screen. Small screens show fewer: phones at most 5 along their shorter side, others as many as are at least 98 pixels wide |
 | `galleryNames` | `true` | Shows the names of folders and photos in the gallery |
 
 ### Transitions
