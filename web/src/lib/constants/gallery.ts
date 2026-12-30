@@ -1,12 +1,32 @@
 export const GAP = 3; // between tiles, in pixels
-export const MIN_SIZE = 2;
+const MIN_SIZE = 2;
 const MAX_SIZE = 24;
 const MIN_TILE = 60; // in pixels
 const HEADING = 16; // between the folders and the photos
 
-/** The most tiles along the longer side of the window that are still large enough to hit */
-export const maxSize = (width: number, height: number) =>
-	Math.max(MIN_SIZE, Math.min(MAX_SIZE, Math.floor(Math.max(width, height) / MIN_TILE)));
+const columnsFor = (size: number, width: number, height: number) =>
+	Math.max(1, Math.round((width * size) / (Math.max(width, height) || 1)));
+
+/**
+ * The steps of the slider, from the largest tiles to the smallest that a finger can still hit. A size is
+ * the number of tiles along the longer side of the window, so that they stay the same when it is turned.
+ * Each step has another number of columns, or it would change nothing in an upright window.
+ */
+export function sizeSteps(width: number, height: number) {
+	const most = Math.max(MIN_SIZE, Math.min(MAX_SIZE, Math.floor(Math.max(width, height) / MIN_TILE)));
+	const steps: number[] = [];
+	for (let size = MIN_SIZE; size <= most; size++) {
+		const columns = columnsFor(size, width, height);
+		if (!steps.length || columns > columnsFor(steps[steps.length - 1], width, height)) steps.push(size);
+	}
+	return steps;
+}
+
+/** The step that looks like this size, which may have been saved in another window */
+export function stepOf(size: number, steps: number[], width: number, height: number) {
+	const columns = columnsFor(size, width, height);
+	return Math.max(0, steps.findLastIndex((step) => columnsFor(step, width, height) <= columns));
+}
 
 export interface Section {
 	top: number;
@@ -16,8 +36,7 @@ export interface Section {
 	height: number;
 }
 
-function section(top: number, width: number, wanted: number, count: number): Section {
-	const columns = Math.max(1, Math.round(width / wanted));
+function section(top: number, width: number, columns: number, count: number): Section {
 	const tile = (width - GAP * (columns - 1)) / columns;
 	return {
 		top,
@@ -38,10 +57,10 @@ interface Around {
 
 /** Where everything is. `size` is the number of tiles along the longer side of the window. */
 export function galleryLayout(size: number, folders: number, photos: number, { width, height, above, below }: Around) {
-	const wanted = Math.max(width, height) / size;
-	const first = section(above, width, wanted, folders);
+	const columns = columnsFor(size, width, height);
+	const first = section(above, width, columns, folders);
 	const top = above + first.height + (folders && photos ? HEADING : 0);
-	const second = section(top, width, wanted, photos);
+	const second = section(top, width, columns, photos);
 	return { sections: [first, second], height: top + second.height + below };
 }
 

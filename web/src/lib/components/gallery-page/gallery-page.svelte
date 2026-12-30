@@ -14,7 +14,7 @@
 	import DeleteQuestion from './delete-question.svelte';
 	import IndexLine from './index-line.svelte';
 	import IndexQuestion from './index-question.svelte';
-	import { galleryLayout, maxSize, MIN_SIZE, tilesBetween } from '$lib/constants/gallery';
+	import { galleryLayout, sizeSteps, stepOf, tilesBetween } from '$lib/constants/gallery';
 	import { galleryState, goBackTo, onStep, push } from '$lib/hooks/galleryHistory';
 	import { MAC_NOTCH } from '$lib/constants/pinch';
 	import { configStore } from '$lib/stores/config.store';
@@ -55,14 +55,14 @@
 	let chosen: ReadonlySet<string> = $state.raw(new Set());
 	const chosenCount = $derived(chosen.size);
 	let size = $state($configStore.gallerySize ?? 8);
-	const largest = $derived(maxSize(width, height));
-	const shownSize = $derived(Math.min(size, largest));
+	const steps = $derived(sizeSteps(width, height));
+	const step = $derived(stepOf(size, steps, width, height));
 	// The controls are over the photos. On a phone, a selection adds a second row to the bar at the top.
 	const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
 	const isNarrow = $derived(width <= 640);
 	const above = $derived(((isNarrow && chosenCount ? 2.8 : 0) + 3.6) * rem);
 	const below = 5 * rem;
-	const layout = $derived(galleryLayout(shownSize, folder.folders.length, folder.photos.length, { width, height, above, below }));
+	const layout = $derived(galleryLayout(steps[step], folder.folders.length, folder.photos.length, { width, height, above, below }));
 	const between = (section: number) => tilesBetween(layout.sections[section], scrolled - height / 2, scrolled + height * 2);
 	const folderTiles = $derived(between(0));
 	const photoTiles = $derived(between(1));
@@ -318,16 +318,16 @@
 	let saveTimer: number | undefined;
 
 	/** More than 0 is for more and smaller photos */
-	function zoom(steps: number, from = shownSize) {
-		const wanted = Math.max(MIN_SIZE, Math.min(largest, from + steps));
-		if (wanted === shownSize) return;
-		keepMiddle(() => (size = wanted));
+	function zoom(change: number, from = step) {
+		const wanted = Math.max(0, Math.min(steps.length - 1, from + change));
+		if (wanted === step) return;
+		keepMiddle(() => (size = steps[wanted]));
 		saveSoon();
 	}
 
 	// Larger photos are to the right
 	function onSlider(event: Event & { currentTarget: HTMLInputElement }) {
-		zoom(MIN_SIZE + largest - event.currentTarget.valueAsNumber, 0); // from 0, so it is the size itself
+		zoom(steps.length - 1 - event.currentTarget.valueAsNumber, 0);
 	}
 
 	let names = $state($configStore.galleryNames !== false);
@@ -361,22 +361,22 @@
 		if (isMouse) return zoom(Math.sign(event.deltaY));
 		if (turned * event.deltaY < 0) turned = 0;
 		turned += event.deltaY * 4; // a pinch sends only a few pixels
-		const steps = Math.trunc(turned / TOUCHPAD_STEP);
-		turned -= steps * TOUCHPAD_STEP;
-		if (steps) zoom(steps);
+		const change = Math.trunc(turned / TOUCHPAD_STEP);
+		turned -= change * TOUCHPAD_STEP;
+		if (change) zoom(change);
 	}
 
 	const inMenu = (event: Event) => !!(event.target as Element | null)?.closest?.('[data-quick-settings]');
 
 	// Two fingers zoom. Touch events, because pointer events end once a finger scrolls.
-	let pinch: { distance: number; size: number } | undefined;
+	let pinch: { distance: number; step: number } | undefined;
 	const distance = ([a, b]: TouchList) => Math.max(40, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY));
 
 	function onTouch(event: TouchEvent) {
 		if (event.touches.length !== 2 || $viewedPhoto || inMenu(event)) return (pinch = undefined);
 		if (event.cancelable) event.preventDefault();
-		if (!pinch) return (pinch = { distance: distance(event.touches), size: shownSize });
-		zoom(-Math.trunc(Math.log(distance(event.touches) / pinch.distance) / PINCH_STEP), pinch.size);
+		if (!pinch) return (pinch = { distance: distance(event.touches), step });
+		zoom(-Math.trunc(Math.log(distance(event.touches) / pinch.distance) / PINCH_STEP), pinch.step);
 	}
 
 	function onKey(event: KeyboardEvent) {
@@ -647,9 +647,9 @@
 			id="gallery-size"
 			aria-label="Size of the tiles"
 			title="Size"
-			min={MIN_SIZE}
-			max={largest}
-			value={MIN_SIZE + largest - shownSize}
+			min={0}
+			max={steps.length - 1}
+			value={steps.length - 1 - step}
 			oninput={onSlider}
 			onpointerup={() => list.focus({ preventScroll: true })}
 		/>
