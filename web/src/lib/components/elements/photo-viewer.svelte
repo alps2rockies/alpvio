@@ -6,6 +6,7 @@
 	import Icon from './icon.svelte';
 	import { cubicOut } from 'svelte/easing';
 	import { fade } from 'svelte/transition';
+	import { MAC_NOTCH } from '$lib/constants/pinch';
 	import { configStore } from '$lib/stores/config.store';
 	import { authSecretStore, clientIdentifierStore } from '$lib/stores/persist.store';
 	import { shieldPending } from '$lib/stores/shield.store';
@@ -15,6 +16,8 @@
 	const LONG_PRESS_MOVE = 10; // in pixels. More is not a press but a swipe.
 	const GROW_MS = 300;
 	const SWIPE_MIN = 50; // in pixels
+	const MAX_ZOOM = 8;
+	const MIN_DISTANCE = 40; // of two fingers. Closer together, they would count for too much.
 	const SETTLE_MS = 300; // a photo that has just appeared can't be deleted yet
 	const MESSAGE_MS = 6000;
 	const CONTROLS_MS = 2000; // like the symbols of the slideshow
@@ -68,6 +71,7 @@
 	interface Copy {
 		url: string;
 		version: string;
+		ratio: number;
 	}
 
 	let closable = false; // the press that opened the photo must not close it
@@ -104,6 +108,8 @@
 
 	function close() {
 		$viewedPhoto = undefined;
+		original?.abort();
+		original = undefined;
 		window.clearTimeout(idleTimer);
 		const urls = [Promise.resolve(shown), ...loaded.values()];
 		loaded.clear();
@@ -111,21 +117,25 @@
 		for (const copy of urls) copy.then((x) => x && window.setTimeout(() => URL.revokeObjectURL(x.url), 1000), () => {});
 	}
 
-	const request = (id: string, size = '') =>
-		fetch(api.getAssetStreamUrl(id, $clientIdentifierStore) + size, {
-			headers: { Authorization: 'Bearer ' + $authSecretStore }
+	const request = (id: string, size = '', signal?: AbortSignal) => {
+		const url = api.getAssetStreamUrl(id, $clientIdentifierStore);
+		return fetch(signal ? url.replace(/\/Asset(?=\?|$)/, '/Original') : url + size, {
+			headers: { Authorization: 'Bearer ' + $authSecretStore },
+			signal
 		});
+	};
 
-	async function loadCopy(id: string, size = ''): Promise<Copy> {
+	/** With a signal, it is the original file. */
+	async function loadCopy(id: string, size = '', signal?: AbortSignal): Promise<Copy> {
 		const { version } = await api.getPhotoAround(id);
-		const res = await request(id, size);
+		const res = await request(id, size, signal);
 		if (!res.ok) throw new Error(`Photo ${id}: status ${res.status}`);
 		const url = URL.createObjectURL(await res.blob());
 		try {
 			const image = new Image();
 			image.src = url;
 			await image.decode();
-			return { url, version };
+			return { url, version, ratio: image.naturalWidth / image.naturalHeight };
 		} catch (err) {
 			URL.revokeObjectURL(url);
 			throw err;
@@ -136,11 +146,31 @@
 	async function loadLarge(photo: ViewedPhoto) {
 		try {
 			const copy = await loadCopy(photo.id);
-			if ($viewedPhoto !== photo) return URL.revokeObjectURL(copy.url);
+			if ($viewedPhoto !== photo || originalShown === photo) return URL.revokeObjectURL(copy.url);
 			show(copy);
 		} catch (err) {
 			console.warn('Showing the small copy:', err);
 			if ($viewedPhoto === photo) failed = true;
+		}
+	}
+
+	// The resized copy gets soft when it is zoomed, so the first zoom loads the file itself
+	let original: AbortController | undefined; // set once it was asked for
+	let originalShown: ViewedPhoto | undefined;
+
+	async function loadOriginal() {
+		const photo = $viewedPhoto;
+		if (!photo || original) return;
+		const { signal } = (original = new AbortController());
+		try {
+			const copy = await loadCopy(photo.id, '', signal);
+			// Not if the browser doesn't turn it upright like the server does
+			const fits = Math.abs(copy.ratio / photo.ratio - 1) < 0.02;
+			if (signal.aborted || $viewedPhoto !== photo || !fits) return URL.revokeObjectURL(copy.url);
+			originalShown = photo;
+			show(copy);
+		} catch (err) {
+			if (!signal.aborted) console.warn('Zooming into the resized copy:', err);
 		}
 	}
 
@@ -153,6 +183,7 @@
 	function appeared() {
 		const photo = $viewedPhoto;
 		shownAt = Infinity;
+		resetZoom();
 		requestAnimationFrame(() =>
 			requestAnimationFrame(() => {
 				if ($viewedPhoto === photo) shownAt = performance.now();
@@ -297,28 +328,133 @@
 		messageTimer = window.setTimeout(() => (message = ''), MESSAGE_MS);
 	}
 
-	// Sideways, on touch screens
-	let swipe: { x: number; y: number } | undefined;
+	// Zooming, from the size that fits the screen. `pan` is how far the middle of the photo is from
+	// the middle of the screen.
+	let zoom = $state(1);
+	let pan = $state({ x: 0, y: 0 });
+	let dragging = $state(false);
 
-	function onSwipeStart(event: PointerEvent) {
-		closable = true;
-		swipe = event.pointerType === 'touch' && event.isPrimary ? { x: event.clientX, y: event.clientY } : undefined;
+	// It can only be moved as far as there is more of it to see
+	function limited(x: number, y: number) {
+		const maxX = Math.max(0, (box.width * zoom - width) / 2);
+		const maxY = Math.max(0, (box.height * zoom - height) / 2);
+		return { x: Math.max(-maxX, Math.min(maxX, x)), y: Math.max(-maxY, Math.min(maxY, y)) };
+	}
+	const place = $derived(limited(pan.x, pan.y)); // again when the window changes
+
+	/** What was at one point when it had the older zoom and place is at the other point now. */
+	function zoomTo(value: number, from: Point, to: Point, before = { zoom, ...place }) {
+		zoom = Math.max(1, Math.min(MAX_ZOOM, value));
+		const change = zoom / before.zoom;
+		pan = limited(
+			to.x - width / 2 - (from.x - width / 2 - before.x) * change,
+			to.y - height / 2 - (from.y - height / 2 - before.y) * change
+		);
+		if (zoom > 1) loadOriginal();
 	}
 
-	function onSwipeEnd(event: PointerEvent) {
+	function resetZoom() {
+		zoom = 1;
+		pan = { x: 0, y: 0 };
+		fingers.clear();
+		startGesture();
+		original?.abort();
+		original = undefined;
+	}
+
+	// Pinching on a touchpad arrives as the wheel with Control, in small steps
+	function onWheel(event: WheelEvent) {
+		event.preventDefault();
+		let pixels = event.deltaY;
+		if (event.deltaMode !== WheelEvent.DOM_DELTA_PIXEL) pixels *= 33;
+		else if (pixels % MAC_NOTCH === 0) pixels = Math.sign(pixels) * Math.max(100, Math.abs(pixels));
+		if (!pixels || invisible) return;
+		const step = Math.max(-0.4, Math.min(0.4, -pixels * (event.ctrlKey ? 0.01 : 0.002)));
+		const at = { x: event.clientX, y: event.clientY };
+		zoomTo(zoom * Math.exp(step), at, at);
+		startGesture(); // the mouse button may be down
+	}
+
+	function wheel(node: HTMLElement) {
+		node.addEventListener('wheel', onWheel, { passive: false }); // or the browser would zoom too
+	}
+
+	// Two fingers zoom. One finger or the mouse moves the zoomed photo, and at normal size a finger
+	// swipes sideways to the next one.
+	interface Point {
+		x: number;
+		y: number;
+	}
+	const fingers = new Map<number, Point>(); // or the mouse, while its button is down
+	let start = { distance: 0, middle: { x: 0, y: 0 }, zoom: 1, x: 0, y: 0 };
+	let swipe: Point | undefined;
+	let gestured = false; // since the first finger went down, so its end is not a tap on anything
+
+	function gesture() {
+		const [a, b] = [...fingers.values()];
+		if (!b) return { distance: 0, middle: a ?? { x: 0, y: 0 } };
+		return {
+			distance: Math.max(MIN_DISTANCE, Math.hypot(a.x - b.x, a.y - b.y)),
+			middle: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+		};
+	}
+
+	// Each time a finger is added or taken away
+	function startGesture() {
+		start = { ...gesture(), zoom, ...place };
+	}
+
+	function onPress(event: PointerEvent) {
+		if (event.isPrimary) {
+			fingers.clear(); // no other one is down, even if its end was missed
+			closable = true;
+			gestured = false;
+			swipe = undefined;
+		}
+		if (event.button) return;
+		const at = { x: event.clientX, y: event.clientY };
+		fingers.set(event.pointerId, at);
+		if (event.isPrimary) swipe = at;
+		if (fingers.size > 1) {
+			gestured = true;
+			swipe = undefined;
+		}
+		startGesture();
+	}
+
+	function onDrag(event: PointerEvent) {
+		if (!fingers.has(event.pointerId)) return;
+		if (!event.buttons) return onRelease(event); // its end was outside of the window
+		const at = { x: event.clientX, y: event.clientY };
+		fingers.set(event.pointerId, at);
+		if (swipe && Math.hypot(at.x - swipe.x, at.y - swipe.y) > LONG_PRESS_MOVE) gestured = true;
+		if (!gestured) return;
+		const { distance, middle } = gesture();
+		if (distance) zoomTo((start.zoom * distance) / start.distance, start.middle, middle, start);
+		else if (zoom > 1) {
+			if (event.pointerType === 'mouse' && !dragging) (event.currentTarget as Element).setPointerCapture(event.pointerId);
+			dragging = true;
+			pan = limited(start.x + middle.x - start.middle.x, start.y + middle.y - start.middle.y);
+		}
+	}
+
+	function onRelease(event: PointerEvent) {
 		event.stopPropagation();
-		if (!swipe) return;
+		if (!fingers.delete(event.pointerId)) return;
+		dragging = false;
+		startGesture();
+		if (!swipe || event.type === 'pointercancel') return;
 		const x = event.clientX - swipe.x;
 		const y = event.clientY - swipe.y;
 		swipe = undefined;
-		if (Math.hypot(x, y) > LONG_PRESS_MOVE) closable = false; // that wasn't a tap
+		if (event.pointerType !== 'touch' || zoom > 1) return;
 		if (Math.abs(x) > SWIPE_MIN && Math.abs(x) > 2 * Math.abs(y)) go(x < 0 ? 'next' : 'previous');
 	}
 
 	function onClick(event: MouseEvent) {
 		// The second click of a double click that opened it doesn't count
 		if (event.detail > 1 && performance.now() - openedAt < DOUBLE_CLICK_MS) return;
-		if (closable) close();
+		if (closable && !gestured) close();
 	}
 
 	// Without any input, the slideshow goes on after a while
@@ -354,7 +490,7 @@
 
 	function use(event: MouseEvent, action?: () => void) {
 		event.stopPropagation();
-		action?.();
+		if (!gestured || !event.detail) action?.(); // detail is 0 for a key
 	}
 
 	// When the shield is turned on, the photo is hidden at once. It comes back only if the server still
@@ -520,16 +656,23 @@
 		id="photo-viewer"
 		class="fixed inset-0 z-1100"
 		class:invisible
-		onpointerdown={onSwipeStart}
-		onpointerup={onSwipeEnd}
-		onpointermove={onPointerMove}
+		class:zoomed={zoom > 1}
+		class:dragging
+		use:wheel
+		onpointerdown={onPress}
+		onpointerup={onRelease}
+		onpointercancel={onRelease}
+		onpointermove={(event) => {
+			onDrag(event);
+			onPointerMove(event);
+		}}
 		onclick={onClick}
 		out:fade={{ duration: 200 }}
 	>
 		<div class="backdrop absolute inset-0" in:fade={{ duration: GROW_MS }}></div>
 		<img
 			class="absolute max-w-none object-cover transition-opacity select-none {deleting ? 'opacity-40' : ''}"
-			style="left: {box.left}px; top: {box.top}px; width: {box.width}px; height: {box.height}px;"
+			style="left: {box.left}px; top: {box.top}px; width: {box.width}px; height: {box.height}px; transform: translate({place.x}px, {place.y}px) scale({zoom});"
 			src={shown?.url ?? $viewedPhoto.src}
 			alt=""
 			draggable="false"
@@ -574,6 +717,12 @@
 	#photo-viewer {
 		touch-action: none;
 		-webkit-touch-callout: none;
+	}
+	.zoomed {
+		cursor: grab;
+	}
+	.dragging {
+		cursor: grabbing;
 	}
 	.backdrop {
 		background: rgb(0 0 0 / 0.88);

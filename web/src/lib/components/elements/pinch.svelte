@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte';
 	import type { ClientSettingsDto } from '$lib/immichFrameApi';
 	import { viewedPhoto } from '$lib/stores/viewer.store';
-	import { pinchTarget, stepTarget } from '$lib/constants/pinch';
+	import { MAC_NOTCH, pinchTarget, stepTarget } from '$lib/constants/pinch';
 
 	interface Props {
 		values: ClientSettingsDto;
@@ -16,7 +16,6 @@
 	const ERROR_MS = 4000;
 	const WHEEL_END_MS = 500; // the layout changes this long after the last turn of the wheel
 	const TOUCHPAD_STEP = 150; // in pixels
-	const MAC_NOTCH = 4.000244140625; // Chrome on a Mac sends a multiple of this for a mouse
 
 	let label = $state('');
 	let labelTimer: number | undefined;

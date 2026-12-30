@@ -253,6 +253,9 @@ without any input, it closes by itself.
 The left and right arrow keys, or swiping sideways, go through the photos in the same folder by file name.
 You can also use the arrows. They show when you move the mouse, and always on a touch screen.
 
+To look closer, turn the scroll wheel or pinch, up to 8 times. Then drag to move around. Zooming loads your
+original file, so it can take a moment to get sharp.
+
 ### Back, pause and forward
 
 Move the mouse to the left, middle or right of the screen and click the symbol that appears. A click

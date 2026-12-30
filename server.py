@@ -1393,6 +1393,8 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                         with slots:
                             data, mime = render(path, size, cache)
                         return self.send(data, mime)
+                    if path and parts[3] == "Original":  # to zoom into; browsers turn it upright themselves
+                        return self.send(path.read_bytes(), mimetypes.guess_type(path.name)[0] or "application/octet-stream")
                     if path and parts[3] == "AlbumInfo":
                         return self.json([{"id": parts[2], "albumName": path.parent.name}])
                     if path and parts[3] == "AssetFaces":

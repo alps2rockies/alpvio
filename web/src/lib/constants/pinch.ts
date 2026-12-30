@@ -10,6 +10,8 @@ export const layouts = [
 	['grid', 'Grid']
 ];
 
+export const MAC_NOTCH = 4.000244140625; // Chrome on a Mac sends a multiple of this for a mouse wheel
+
 const STEP = Math.log(1.22); // how much closer or further apart the fingers are for one step
 
 interface Step {
