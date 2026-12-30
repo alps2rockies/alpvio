@@ -222,7 +222,8 @@ Installed as an app, the slideshow opens in full screen without Chrome's address
    **Install**. Do this on the slideshow, because the admin page can't be installed. Remove any older icon first.
 3. If a strip stays at the top until the first tap, open `chrome://flags/#web-app-short-edges-cutout-mode` in
    Chrome, choose **Enabled** and then **Relaunch**. Close the slideshow and open it twice. This is an
-   experimental setting of Chrome, so it may change.
+   experimental setting of Chrome, so it may change. On Android, the admin page has a button that copies this
+   address.
 
 The app opens the normal address, also if you installed it from `/shield`. A shield that was on stays on.
 
