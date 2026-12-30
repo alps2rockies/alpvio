@@ -188,8 +188,6 @@ export type ClientSettingsDto = {
     playAudio?: boolean;
     gridSize?: number;
     gridShape?: string;
-    gridZoom?: number;
-    gridPan?: number;
     theme?: string;
     background?: string;
     borderSize?: number;

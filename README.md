@@ -389,7 +389,7 @@ The admin page is the easiest way to change settings. They are stored in `/confi
 | `photoTime` | `20` | How long photos stay, 1 to 3600 seconds. Not used in the grid |
 | `fadeTime` | `1` | Length of the transition, 0 to 5 seconds, but at most 70% of `photoTime`. Not used in the grid |
 | `transition` | `fade` | `fade`, `crossfade`, `slide`, `flip`, `scale` or `random`. See [Transitions](#transitions) |
-| `imageZoom`, `imagePan` | `true`, `false` | Slow movement while a photo is shown. The grid has `gridZoom` and `gridPan` instead |
+| `imageZoom`, `imagePan` | `true`, `false` | Slow movement while a photo is shown. In the grid, zoom is 20% and pan 10% of the frame up to `gridSize` 10, and 25% and 15% from 11 to 16. In larger grids photos stay still, because moving more at once is too much for many devices |
 | `imageFill` | `false` | `true` crops photos to fill their space |
 
 ### Grid
@@ -400,11 +400,7 @@ The admin page is the easiest way to change settings. They are stored in `/confi
 | `gridSpeed` | `4` | How many photos change every 10 seconds, 1 to 400 |
 | `gridShape` | `4:3` | The shape of the frames, from tall to wide: `9:16`, `2:3`, `3:4`, `4:5`, `1:1`, `5:4`, `4:3`, `3:2` or `16:9`. It doesn't affect which photos are shown |
 | `gridWideCells` | `true` | Lets a wide photo take two tall frames side by side, and a tall photo take two wide frames, one above the other. In square frames, or with `false`, every photo takes one |
-| `gridZoom` | `20` | How much photos slowly zoom, in percent: 0 (off), 20, 25, 30 or 35 |
-| `gridPan` | `0` | How far photos slowly move, in percent of their frame: 0 (off), 10, 15, 20 or 25 |
 
-- Zoom and pan work up to `gridSize` 15 on computers and 10 on phones and tablets, because moving more
-  photos at once is too much for many devices. A touch screen with a mouse counts as a computer.
 - The numbers of frames across and down follow the window, also when a device is rotated.
 - Photos repeat if there are too few to fill the grid. Captions are off in the grid.
 - Photos change one at a time, evenly spaced. The transition takes 3 seconds at a speed of 1, and gets
@@ -469,7 +465,6 @@ They are converted once to the closest match or ignored, and no longer used afte
 - `photosAtOnce`, `interval`, `transitionDuration`, `gridChangeCount` and `gridInterval` became
   `photoTime`, `fadeTime` and `gridSpeed`.
 - `gridColumns` and `gridRows` became `gridSize` and `gridShape`.
-- `gridZoom` and `gridPan` start from `imageZoom` and `imagePan`, which the other layouts still use.
 - `accentColor` became `accent`, and the accents `red` and `green` became `blue`.
 - `showProgressBar`, `showPhotoDate` and `photoDateFormat` are ignored, because the progress bar and the
   photo date were removed. `language` only set the language of that date.

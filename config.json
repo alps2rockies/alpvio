@@ -20,7 +20,5 @@
   "fullscreenOnTap": true,
   "keepAwake": true,
   "gridWideCells": true,
-  "gridZoom": 20,
-  "gridPan": 0,
   "cacheLimit": 0
 }

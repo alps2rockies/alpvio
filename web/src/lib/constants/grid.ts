@@ -14,29 +14,28 @@ export const FRAME_SHAPES = [
 ];
 export const GRID_SIZES = Array.from({ length: 22 }, (_, i) => i + 1);
 const MAX_CELLS = 288;
-
-// Percentages for the zoom and pan sliders. The same are in admin.html.
-export const GRID_ZOOMS = [0, 20, 25, 30, 35];
-export const GRID_PANS = [0, 10, 15, 20, 25];
-
-// Moving more photos at once than these grid sizes show is too much for most devices
-const isTouchDevice = window.matchMedia('(hover: none) and (pointer: coarse)').matches;
-export const LARGEST_MOVING = isTouchDevice ? 10 : 15;
+const LARGEST_MOVING = 16; // more photos than this shows are too much to move at once. Also in admin.html.
 
 export const frameShape = (settings: ClientSettingsDto) =>
 	FRAME_SHAPES.find((x) => x.value === settings.gridShape) ?? FRAME_SHAPES[6];
 
-export const canMove = (settings: ClientSettingsDto) => (settings.gridSize ?? 5) <= LARGEST_MOVING;
+/** Whether zoom and pan work: in every layout, but only in grids with large photos. */
+export const canMove = (settings: ClientSettingsDto) =>
+	settings.layout !== 'grid' || (settings.gridSize ?? 5) <= LARGEST_MOVING;
+
+// Small photos move a little more, or it would hardly show
+const movingAmounts = (gridSize: number) =>
+	gridSize <= 10 ? { zoom: 0.2, pan: 10 } : { zoom: 0.25, pan: 15 };
 
 /** Where a photo in the grid starts and ends its slow movement, or nothing if it stays still. */
 export function gridMovement(settings: ClientSettingsDto, zoomIn: boolean, direction: number) {
-	const zoom = (settings.gridZoom ?? 20) / 100;
-	const pan = settings.gridPan ?? 0;
-	if (!canMove(settings) || !(zoom || pan)) return;
+	const { imageZoom, imagePan } = settings;
+	if (!canMove(settings) || !(imageZoom || imagePan)) return;
+	const { zoom, pan } = movingAmounts(settings.gridSize ?? 5); // pan is in percent of the frame
 	// A photo that pans is always a little larger than its frame, so that no edge comes into it
-	const small = pan ? 1.02 + pan / 100 : 1;
-	const large = small + zoom;
-	const half = pan / 2;
+	const small = imagePan ? 1.02 + pan / 100 : 1;
+	const large = imageZoom ? small + zoom : small;
+	const half = imagePan ? pan / 2 : 0;
 	const [x, y] = [[half, 0], [-half, 0], [0, half], [0, -half]][direction];
 	return {
 		from: `translate(${x}%, ${y}%) scale(${zoomIn ? small : large})`,

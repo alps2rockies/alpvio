@@ -28,6 +28,8 @@
   .pair .field { flex-direction: row-reverse; justify-content: flex-end; gap: .75rem; }
   /* Zoom and Pan */
   .halves { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+  .halves .hint { grid-column: 1 / -1; margin: -.5rem 0 0; }
+  .halves .field:has(:disabled) { opacity: .5; }
   .halves .field { flex-direction: row-reverse; justify-content: flex-end; gap: .75rem; margin: 0; }
   /* The main sliders: "Text: value" with the full width below for the slider */
   .stacked { flex-wrap: wrap; justify-content: flex-start; gap: .3rem; }
@@ -238,8 +240,6 @@ function fadeText(chosen) {
   return duration(chosen) + (chosen > limit ? `, limited to ${duration(limit)}` : "");
 }
 
-const percent = (value) => (value ? `${value}%` : "Off");
-
 const BACKGROUNDS = {
   blur: ["Blur", "radial-gradient(circle at 30% 30%, #f9a8d4, transparent 60%), radial-gradient(circle at 75% 70%, #60a5fa, #6d28d9)"],
   black: ["Black", "#000000"], offblack: ["Off black", "#141414"], darkgrey: ["Dark grey", "#333333"],
@@ -263,16 +263,12 @@ const GROUPS = {
     ["gridSpeed", "Photos every 10 s", "range", { choices: SPEEDS, show: speedText, buttons: true }],
     ["gridShape", "Frame shape", "range", { choices: Object.keys(SHAPES),
       show: (shape) => (SHAPES[shape] === 1 ? "Square" : `${SHAPES[shape] < 1 ? "Tall" : "Wide"} ${shape}`) }],
-    ["gridZoom", "Zoom", "range", { choices: [0, 20, 25, 30, 35], show: percent }],
-    ["gridPan", "Pan", "range", { choices: [0, 10, 15, 20, 25], show: percent }],
     ["gridWideCells", "Photos can take two frames", "checkbox"],
   ],
   "Other layouts": [
     ["photoTime", "Time each photo stays", "range", { choices: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20,
       25, 30, 40, 50, 60, 90, 120, 180, 300, 600, 900, 1800, 3600], show: duration }],
     ["fadeTime", "Animation length", "range", { max: 5, step: 0.1, show: fadeText }],
-    ["imageZoom", "Zoom", "checkbox"],
-    ["imagePan", "Pan", "checkbox"],
   ],
   "All layouts": [
     ["transition", "Transition", [["fade", "Fade"], ["crossfade", "Crossfade"], ["slide", "Slide"],
@@ -280,6 +276,8 @@ const GROUPS = {
     ["background", "Background", "swatches", BACKGROUNDS],
     ["accent", "Accent color", "swatches", ACCENTS],
     ["borderSize", "Border size", "range", { max: 40 }],
+    ["imageZoom", "Zoom", "checkbox"],
+    ["imagePan", "Pan", "checkbox"],
     ["imageFill", "Crop Images / Fill Frame", "checkbox"],
   ],
   "Phones and tablets": [
@@ -437,8 +435,8 @@ for (const [title, fields] of Object.entries(GROUPS)) {
 const zoomAndPan = Object.assign(document.createElement("div"), { className: "halves" });
 labels.imageZoom.before(zoomAndPan);
 zoomAndPan.append(labels.imageZoom, labels.imagePan);
-labels.gridPan.after(Object.assign(document.createElement("p"), { className: "hint", textContent:
-  "Zoom and pan work up to grid size 15 on a PC, and 10 on phones and tablets." }));
+const movingHint = Object.assign(document.createElement("p"), { id: "moving-hint", className: "hint", textContent: "Off at grid size 17 and up" });
+zoomAndPan.append(movingHint);
 
 inputs.cacheLimit = $("cache-limit");
 labels.cacheLimit = $("cache-limit").parentElement;
@@ -482,12 +480,11 @@ function showTiming() {
   for (const key of ["gridSpeed", "fadeTime"]) inputs[key].oninput();
 }
 
-// Each screen also applies its own limit, which is in web/src/lib/constants/grid.ts
+// Zoom and pan are too much for grids with many photos. The same limit is in web/src/lib/constants/grid.ts.
 function showMoving() {
-  for (const key of ["gridZoom", "gridPan"]) {
-    inputs[key].disabled = read(inputs.gridSize) > 15;
-    labels[key].style.opacity = inputs[key].disabled ? 0.5 : "";
-  }
+  const off = inputs.layout.value === "grid" && read(inputs.gridSize) > 16;
+  inputs.imageZoom.disabled = inputs.imagePan.disabled = off;
+  movingHint.hidden = !off;
 }
 
 function showLayout() {
