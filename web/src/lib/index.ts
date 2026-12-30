@@ -177,8 +177,39 @@ const checkedAdminRequest = async (path: string, body?: object) => {
 export const deletePhoto = async (id: string, version: string): Promise<{ id: string; count: number }> =>
 	(await checkedAdminRequest('delete', { id, version })).json();
 
+// What would be deleted with some folders and photos
+export interface DeletePlan {
+	id: string;
+	photos: number;
+	folders: number; // inside of the chosen ones
+	others: number; // files that the app doesn't show
+	names: string[]; // of the first ones of those
+}
+
+export const planDelete = async (folders: string[], photos: string[]): Promise<DeletePlan> =>
+	(await checkedAdminRequest('delete-many/plan', { folders, photos })).json();
+
+// Work on many files, which goes on in the server
+export interface Job {
+	id: string;
+	kind: 'delete' | 'undelete';
+	total: number;
+	done: number;
+	failed: number;
+	reason: string; // why the last one failed
+	running: boolean;
+	item: string; // its id in the list of deleted photos
+	photos: string[]; // their ids, at the end
+	count: number; // how many entries can be put back
+}
+
+export const deleteMany = async (plan: string): Promise<Job> => (await checkedAdminRequest('delete-many', { plan })).json();
+export const getJob = async (): Promise<Job> => (await checkedAdminRequest('job' + forClient())).json();
+export const stopJob = (id: string) => checkedAdminRequest('job/stop', { id });
+
 export interface DeletedPhoto {
 	id: string;
+	files: number;
 	name: string;
 	folder: string;
 }
@@ -198,6 +229,6 @@ export const countDeletedPhotos = async () => {
 export const getDeletedPreview = async (id: string) =>
 	(await checkedAdminRequest(`deleted/${id}` + forClient())).blob();
 
-/** Puts it back in its folder. Returns the id that the photo itself has. */
-export const undeletePhoto = async (id: string): Promise<{ photo: string; count: number }> =>
+/** Puts it back in its folder. Returns the id that the photo itself has, or the work on many files. */
+export const undeletePhoto = async (id: string): Promise<{ photo: string; count: number } | Job> =>
 	(await checkedAdminRequest('undelete', { id })).json();

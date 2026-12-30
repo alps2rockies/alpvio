@@ -1,3 +1,4 @@
+import type { Job } from '$lib/index';
 import { derived, writable } from 'svelte/store';
 
 export interface ViewedPhoto {
@@ -17,6 +18,9 @@ export const slideshowWaits = derived([viewedPhoto, galleryOpen], ([photo, galle
 
 // Whether the quick settings button shows. The symbol for deleted photos shows with it.
 export const menuButtonShown = writable(false);
+
+// Set when many files begin to be deleted. The line at the top then shows how far it is.
+export const deletingMany = writable<Job | undefined>(undefined);
 
 // Ids of photos deleted here, which the slideshow must not show again
 export const removedPhotos = writable<ReadonlySet<string>>(new Set());

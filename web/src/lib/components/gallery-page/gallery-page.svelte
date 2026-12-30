@@ -1,14 +1,23 @@
 <script lang="ts">
 	import * as api from '$lib/index';
 	import { onMount, tick, untrack } from 'svelte';
-	import { mdiArrowUp, mdiFolderOutline, mdiImageBrokenVariant, mdiInformationVariant } from '@mdi/js';
+	import {
+		mdiArrowUp,
+		mdiCheckboxBlankOutline,
+		mdiCheckboxMarked,
+		mdiFolderOutline,
+		mdiImageBrokenVariant,
+		mdiInformationVariant,
+		mdiTrashCanOutline
+	} from '@mdi/js';
 	import Icon from '../elements/icon.svelte';
+	import DeleteQuestion from './delete-question.svelte';
 	import CacheMessage from '../elements/cache-message.svelte';
 	import { galleryLayout, maxSize, MIN_SIZE, tilesBetween } from '$lib/constants/gallery';
 	import { galleryState, goBackTo, onStep, push } from '$lib/hooks/galleryHistory';
 	import { MAC_NOTCH } from '$lib/constants/pinch';
 	import { configStore } from '$lib/stores/config.store';
-	import { galleryOpen, removedPhotos, viewedPhoto } from '$lib/stores/viewer.store';
+	import { deletingMany, galleryOpen, removedPhotos, viewedPhoto } from '$lib/stores/viewer.store';
 	import { Thumbnails } from './thumbnails';
 
 	const IDLE_MS = 5 * 60000; // without any input, the slideshow goes on
@@ -61,6 +70,11 @@
 			const place = keepPlace ? list.scrollTop : (places.get(wanted) ?? 0);
 			if (!keepPlace && loaded) places.set(id, list.scrollTop);
 			folder = answer;
+			if (id !== wanted) clearChosen();
+			else if (chosen.size) {
+				const there = new Set([...answer.folders, ...answer.photos].map((x) => x.id));
+				chosen = new Set([...chosen].filter((x) => there.has(x)));
+			}
 			id = wanted;
 			loaded = true;
 			await tick();
@@ -84,6 +98,52 @@
 		const { gallery, folder: wanted = '' } = galleryState();
 		if (!gallery) $galleryOpen = false;
 		else if (wanted !== id) show(wanted);
+	}
+
+	// Folders and photos can be deleted by those who may delete photos in the large view, but no whole source
+	let canDelete = $state(false);
+	const deletable = $derived(canDelete && folder.path.length > 0);
+	let chosen: ReadonlySet<string> = $state.raw(new Set());
+	let asking: { title: string; plan?: api.DeletePlan; problem?: string } | undefined = $state.raw();
+
+	function clearChosen() {
+		chosen = new Set();
+		asking = undefined;
+	}
+
+	function choose(id: string) {
+		const now = new Set(chosen);
+		if (!now.delete(id)) now.add(id);
+		chosen = now;
+	}
+
+	async function ask(folders: api.GalleryFolder['folders'], photos: string[]) {
+		if (asking) return;
+		const count = (number: number, name: string) => (number ? [`${number.toLocaleString()} ${name}${number > 1 ? 's' : ''}`] : []);
+		const title =
+			folders.length === 1 && !photos.length
+				? `Delete the folder “${folders[0].name}”?`
+				: `Delete ${[...count(folders.length, 'folder'), ...count(photos.length, 'photo')].join(' and ')}?`;
+		const question = (asking = { title });
+		try {
+			const plan = await api.planDelete(folders.map((x) => x.id), photos);
+			if (asking === question) asking = { title, plan };
+		} catch (err) {
+			if (asking === question) asking = { title, problem: (err as Error).message };
+		}
+	}
+
+	const askChosen = () =>
+		ask(folder.folders.filter((x) => chosen.has(x.id)), folder.photos.filter((x) => chosen.has(x.id)).map((x) => x.id));
+
+	async function deletePlanned(plan: string) {
+		const question = asking;
+		try {
+			$deletingMany = await api.deleteMany(plan);
+			clearChosen();
+		} catch (err) {
+			if (asking === question && question) asking = { title: question.title, problem: (err as Error).message };
+		}
 	}
 
 	// Photos were deleted or put back
@@ -174,10 +234,12 @@
 	}
 
 	function onKey(event: KeyboardEvent) {
-		if ($viewedPhoto || event.defaultPrevented || inMenu(event)) return;
+		if ($viewedPhoto || asking || event.defaultPrevented || inMenu(event)) return;
 		if (event.key.startsWith('Arrow')) return event.stopPropagation(); // they scroll, and aren't for the slideshow
 		if (event.ctrlKey || event.altKey || event.metaKey) return;
-		if (event.key === 'Escape' && !document.getElementById('quick-settings')) $galleryOpen = false;
+		if (event.key === 'Escape' && document.getElementById('quick-settings')) return;
+		if (event.key === 'Escape' && chosen.size) clearChosen();
+		else if (event.key === 'Escape') $galleryOpen = false;
 		else if (event.key === 'Backspace') goUp();
 		else if (event.key === '+') zoom(-1);
 		else if (event.key === '-') zoom(1);
@@ -227,6 +289,7 @@
 		if (galleryState().gallery) goBackTo(1); // the shield has changed
 		else push({ folder: '' });
 		show('');
+		api.canDeletePhotos().then((can) => (canDelete = can));
 		const stopSteps = onStep(onHistory);
 		return () => {
 			stopped = true;
@@ -260,10 +323,33 @@
 	}
 </script>
 
+{#snippet checkbox(id: string, name: string)}
+	{@const checked = chosen.has(id)}
+	<button
+		type="button"
+		role="checkbox"
+		class="corner check"
+		class:shown={chosen.size}
+		aria-checked={checked}
+		aria-label="Select {name}"
+		onmousedown={keepFocus}
+		onclick={() => choose(id)}
+	>
+		<Icon path={checked ? mdiCheckboxMarked : mdiCheckboxBlankOutline} size="1.1rem" ariaHidden />
+	</button>
+{/snippet}
+
 <section id="gallery" class="fixed inset-0 z-150 flex flex-col bg-frame-secondary text-frame-primary" aria-label="Gallery">
 	<!-- The symbol for deleted photos, the close button and the menu button are over its corners -->
 	<header>
-		<div class="way">
+		{#if chosen.size}
+			<div class="way chosen">
+				<span role="status">{chosen.size.toLocaleString()} selected</span>
+				<button type="button" id="delete-chosen" class="action" onmousedown={keepFocus} onclick={askChosen}>Delete</button>
+				<button type="button" id="clear-chosen" class="action" onmousedown={keepFocus} onclick={clearChosen}>Clear</button>
+			</div>
+		{/if}
+		<div class="way" class:hidden={chosen.size > 0}>
 		{#if folder.path.length > 1}
 			<button type="button" id="gallery-up" class="tool" aria-label="One folder up" title="One folder up" onmousedown={keepFocus} onclick={goUp}>
 				<Icon path={mdiArrowUp} size="1.4rem" ariaHidden />
@@ -321,11 +407,11 @@
 			{#each folderTiles as { index, x, y } (folder.folders[index].id)}
 				{@const { id, name, count, cover } = folder.folders[index]}
 				{@const { tile } = layout.sections[0]}
+				<div class="cell" style="left: {x}px; top: {y}px; width: {tile}px; height: {tile}px;">
 				<button
 					type="button"
 					class="tile"
 					data-folder={id}
-					style="left: {x}px; top: {y}px; width: {tile}px; height: {tile}px;"
 					title={name}
 					use:thumbnail={{ photo: cover, size: tile }}
 					onmousedown={keepFocus}
@@ -338,16 +424,30 @@
 						<span class="flex-none opacity-80">{count.toLocaleString()}</span>
 					</span>
 				</button>
+				{#if deletable}
+					{@render checkbox(id, name)}
+					<button
+						type="button"
+						class="corner trash"
+						aria-label="Delete the folder {name}"
+						title="Delete this folder"
+						onmousedown={keepFocus}
+						onclick={() => ask([folder.folders[index]], [])}
+					>
+						<Icon path={mdiTrashCanOutline} size="1.1rem" ariaHidden />
+					</button>
+				{/if}
+				</div>
 			{/each}
 			{#each photoTiles as { index, x, y } (folder.photos[index].id)}
 				{@const { id, name } = folder.photos[index]}
 				{@const { tile } = layout.sections[1]}
+				<div class="cell" style="left: {x}px; top: {y}px; width: {tile}px; height: {tile}px;">
 				<div
 					class="tile"
 					role="button"
 					tabindex="0"
 					data-photo={id}
-					style="left: {x}px; top: {y}px; width: {tile}px; height: {tile}px;"
 					title={name}
 					use:thumbnail={{ photo: id, size: tile }}
 				>
@@ -355,10 +455,15 @@
 					<img alt={name} draggable="false" />
 					{#if names && tile >= MIN_NAMED}<span class="name photo"><span class="min-w-0 truncate">{name}</span></span>{/if}
 				</div>
+				{#if deletable}{@render checkbox(id, name)}{/if}
+				</div>
 			{/each}
 		</div>
 		{#if message}<p role="status" class="absolute inset-x-6 top-1/3 text-center text-lg">{message}</p>{/if}
 	</div>
+	{#if asking}
+		<DeleteQuestion {...asking} oncancel={() => (asking = undefined)} ondelete={deletePlanned} />
+	{/if}
 	<!-- The transform puts the message below the header instead of over it -->
 	<div class="message"><CacheMessage {waiting} /></div>
 </section>
@@ -432,8 +537,60 @@
 			height: 2.75rem;
 		}
 	}
+	.cell {
+		position: absolute;
+	}
+	.corner {
+		position: absolute;
+		top: 0;
+		display: grid;
+		width: min(2.1rem, 45%);
+		aspect-ratio: 1;
+		place-items: center;
+		color: #fff;
+		cursor: pointer;
+		filter: drop-shadow(0 0 2px #000) drop-shadow(0 0 3px rgb(0 0 0 / 80%));
+	}
+	.trash {
+		right: 0;
+	}
+	.check {
+		left: 0;
+	}
+	/* With a mouse, only on the one that it is on, until something is selected */
+	@media (hover: hover) {
+		.check:not(.shown, :focus-visible) {
+			opacity: 0;
+		}
+		.cell:hover .check {
+			opacity: 1;
+		}
+	}
+	.cell:has([aria-checked='true']) .tile {
+		outline: 4px solid currentColor;
+		outline-offset: -4px;
+	}
+	.cell:has([aria-checked='true']) img {
+		filter: brightness(0.6);
+	}
+	.chosen {
+		gap: 0.75rem;
+		white-space: nowrap;
+	}
+	.way.hidden {
+		display: none;
+	}
+	.action {
+		padding: 0.35rem 0.8rem;
+		border-radius: 0.5rem;
+		cursor: pointer;
+		background: color-mix(in srgb, currentColor 18%, transparent);
+	}
 	.tile {
 		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
 		overflow: hidden;
 		cursor: pointer;
 		-webkit-touch-callout: none;

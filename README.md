@@ -152,10 +152,23 @@ Then [open a photo](#open-one-photo) in a browser that is signed in to the admin
 key or the trash button. It shows when you move the mouse, and always on a touch screen. The photo is deleted
 without a question, and the next one of the folder follows.
 
-- **Undo:** for 3 seconds, a line at the top lets you put the photo back.
+In the [gallery](#gallery), you can delete many at once:
+
+- **A folder:** press the trash can at the top right of its tile. The folders in it are deleted too. A whole photo
+  source can't be deleted.
+- **Several photos and folders:** tick the box at the top left of each. With a mouse, it shows when you point at the
+  tile. Then press Delete at the top. Opening another folder clears the selection.
+- **A question comes first,** with the number of photos. If a folder has files that the app doesn't show, such as
+  videos, the question lists their names. "Delete anyway" moves them as well, so that nothing is left.
+- **This can take a while,** because each file is copied and compared. A line at the bottom shows how far it is, with a
+  button to stop. It goes on if you close the page. What was already moved can be put back.
+
+Either way:
+
+- **Undo:** for 3 seconds, or 10 after deleting many at once, a line lets you put it back.
 - **Undelete:** a trash symbol with a number shows at the top left whenever the menu button shows at the top
   right, unless there is nothing to put back. It opens a list of the last 50 deleted photos, each with an
-  Undelete button. The list fades out like the quick settings do. The **Deleted photos** button
+  Undelete button. Those that were deleted together are one entry. The list fades out like the quick settings do. The **Deleted photos** button
   on the admin page opens the same list while Destructive mode is on. **Clear list** beside it empties the list
   at once. The photos stay in your folder for deleted photos, but you can then only move them back by hand.
 - A photo goes back to its old folder, which is made again if needed. It is never put over another file.
@@ -398,6 +411,7 @@ The admin page is the easiest way to change settings. They are stored in `/confi
 | `config.json` | The shared settings, listed below. Restart the container after editing it by hand |
 | `devices.json` | The screens, with their names and own settings |
 | `sessions.json` | Admin sign-ins, stored as hashes and not as passwords |
+| `deleted.json`, `deleted-together/` | The list of deleted photos that can be put back |
 | `cache/` | Resized copies of photos. It is safe to delete them |
 
 ### Layout and timing

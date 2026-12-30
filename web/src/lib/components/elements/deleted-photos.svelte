@@ -1,11 +1,11 @@
 <script lang="ts">
 	import * as api from '$lib/index';
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { mdiClose, mdiTrashCanOutline } from '@mdi/js';
 	import Icon from './icon.svelte';
 	import { watchMouse } from '$lib/hooks/mouseOver';
 	import { shieldPending } from '$lib/stores/shield.store';
-	import { menuButtonShown, removedPhotos } from '$lib/stores/viewer.store';
+	import { deletingMany, galleryOpen, menuButtonShown, removedPhotos, viewedPhoto } from '$lib/stores/viewer.store';
 
 	interface Props {
 		/** Shows a photo that was put back with Undo */
@@ -14,6 +14,8 @@
 	let { onundo }: Props = $props();
 
 	const UNDO_MS = 3000;
+	const UNDO_MANY_MS = 10000;
+	const PROGRESS_MS = 500;
 	const ERROR_MS = 6000;
 	const COUNT_MS = 5000; // the number is asked for at most this often
 	const FADE_AFTER_MS = 3000; // like the quick menu
@@ -21,7 +23,11 @@
 
 	// The line at the top
 	let last: { item: string; photo: string } | undefined; // the photo that was just deleted
-	let line: 'undo' | 'error' | undefined = $state();
+	let line: 'undo' | 'error' | 'job' | undefined = $state();
+	let undoText = $state('');
+	let undoMs = UNDO_MS;
+	let job: api.Job | undefined = $state.raw(); // while many files are deleted or put back
+	let stopping = $state(false);
 	export const isLineShown = () => !!line;
 	let error = $state('');
 	let working = $state(false);
@@ -42,9 +48,71 @@
 	/** After each delete. `total` is how many can be put back. */
 	export function deleted(item: string, photo: string, total: number) {
 		last = { item, photo };
-		showLine('undo', UNDO_MS);
+		undoText = 'Photo deleted';
+		undoMs = UNDO_MS;
+		showLine('undo', undoMs);
 		count = total;
 		if (open) load();
+	}
+
+	const files = (number: number) => `${number.toLocaleString()} ${number === 1 ? 'file' : 'files'}`;
+
+	/** Shows how far it is until it ends, and returns the end. The server goes on also without this. */
+	async function follow(started: api.Job) {
+		let now = started;
+		stopping = false;
+		for (let missed = 0; now.running; ) {
+			job = now;
+			line = 'job';
+			window.clearTimeout(lineTimer);
+			await new Promise((resolve) => window.setTimeout(resolve, PROGRESS_MS));
+			try {
+				now = await api.getJob();
+				missed = 0;
+			} catch (err) {
+				if (++missed < 10) continue;
+				job = undefined;
+				hideLine();
+				throw err;
+			}
+			if (now.id !== started.id) break; // another screen has started one meanwhile
+		}
+		job = undefined;
+		hideLine();
+		count = now.count;
+		const ids = new Set(now.id === started.id ? now.photos : []);
+		$removedPhotos =
+			now.kind === 'delete'
+				? new Set([...$removedPhotos, ...ids])
+				: new Set([...$removedPhotos].filter((id) => !ids.has(id)));
+		if (open) load();
+		return now;
+	}
+
+	const failures = ({ failed, reason, kind }: api.Job) =>
+		failed ? ` ${files(failed)} ${kind === 'delete' ? 'stayed in place' : 'could not be put back'}. ${reason}.`.replace('..', '.') : '';
+
+	$effect(() => {
+		const started = $deletingMany;
+		if (started) untrack(() => followDelete(started));
+	});
+
+	async function followDelete(started: api.Job) {
+		$deletingMany = undefined;
+		try {
+			const ended = await follow(started);
+			if (!ended.done) {
+				error = ended.reason || 'Nothing was deleted.';
+				return showLine('error', ERROR_MS);
+			}
+			last = { item: ended.item, photo: '' };
+			undoText = `${files(ended.done)} deleted.${failures(ended)}`;
+			undoMs = UNDO_MANY_MS;
+			showLine('undo', undoMs);
+		} catch (err) {
+			error = (err as Error).message;
+			showLine('error', ERROR_MS);
+		}
 	}
 
 	function showLine(what: typeof line, duration: number) {
@@ -56,7 +124,7 @@
 
 	function onLineHover(event: PointerEvent) {
 		onLine = event.type === 'pointerenter' && event.pointerType !== 'touch';
-		if (line) showLine(line, line === 'undo' ? UNDO_MS : ERROR_MS);
+		if (line && line !== 'job') showLine(line, line === 'undo' ? undoMs : ERROR_MS);
 	}
 
 	function hideLine() {
@@ -83,7 +151,15 @@
 	}
 
 	async function putBack(item: string) {
-		const { photo, count: total } = await api.undeletePhoto(item);
+		const answer = await api.undeletePhoto(item);
+		if ('kind' in answer) {
+			const ended = await follow(answer);
+			if (ended.failed || ended.done < ended.total)
+				throw new Error(`${files(ended.done)} put back.${failures(ended)} The rest is still in the list.`);
+			items = items.filter(({ id }) => id !== item);
+			return '';
+		}
+		const { photo, count: total } = answer;
 		$removedPhotos = new Set([...$removedPhotos].filter((id) => id !== photo));
 		count = total;
 		items = items.filter(({ id }) => id !== item);
@@ -99,7 +175,7 @@
 		try {
 			const photo = await putBack(item);
 			if (last.item === item) hideLine();
-			onundo(photo);
+			if (photo) onundo(photo);
 		} catch (err) {
 			error = (err as Error).message;
 			showLine('error', ERROR_MS);
@@ -199,7 +275,7 @@
 	// The shield decides what is in the list
 	$effect(() => {
 		if ($shieldPending === undefined) return;
-		hideLine();
+		if (untrack(() => line) !== 'job') hideLine();
 		open = fading = false;
 		items = [];
 		count = 0;
@@ -260,13 +336,30 @@
 		<div
 			id="undo-line"
 			role="status"
-			class="fixed top-4 left-1/2 z-1150 flex w-max max-w-[70vw] -translate-x-1/2 items-center gap-4 rounded-lg px-4 py-1"
+			class:in-gallery={$galleryOpen && !$viewedPhoto}
+			class="fixed left-1/2 z-1150 flex w-max max-w-[70vw] -translate-x-1/2 items-center gap-4 rounded-lg px-4 py-1"
 			onpointerenter={onLineHover}
 			onpointerleave={onLineHover}
 		>
 			{#if line === 'undo'}
-				Photo deleted
+				<span class="py-2">{undoText}</span>
 				<button type="button" class="undo" disabled={working} onmousedown={keepFocus} onclick={undo}>Undo</button>
+			{:else if line === 'job' && job}
+				<span class="py-2">
+					{job.kind === 'delete' ? 'Deleting' : 'Putting back'}: {(job.done + job.failed).toLocaleString()} of {files(job.total)}
+				</span>
+				<button
+					type="button"
+					class="undo"
+					disabled={stopping}
+					onmousedown={keepFocus}
+					onclick={() => {
+						stopping = true;
+						if (job) api.stopJob(job.id).catch(() => (stopping = false));
+					}}
+				>
+					{stopping ? 'Stopping' : 'Stop'}
+				</button>
 			{:else}
 				<span class="py-2">{error}</span>
 			{/if}
@@ -305,12 +398,12 @@
 			<h2 class="text-lg font-semibold">Deleted photos</h2>
 			{#if problem}<p role="alert" class="mt-2 text-sm font-semibold">{problem}</p>{/if}
 			<ul class="mt-2 flex flex-col gap-2">
-				{#each items as { id, name, folder } (id)}
+				{#each items as { id, name, folder, files: number } (id)}
 					<li class="flex items-center gap-3">
 						<img class="preview" use:preview={id} alt="" draggable="false" />
 						<span class="min-w-0 flex-auto">
 							<span class="block truncate" title={name}>{name}</span>
-							<span class="block truncate text-sm opacity-75" title={folder}>{folder}</span>
+							<span class="block truncate text-sm opacity-75" title={folder}>{number > 1 ? `${files(number)} in ` : ''}{folder}</span>
 						</span>
 						<button
 							type="button"
@@ -341,9 +434,17 @@
 	}
 	/* The photo shows through it, by day and by night */
 	#undo-line {
+		top: 1rem;
 		background: rgb(0 0 0 / 45%);
 		color: #fff;
 		text-shadow: 0 0 3px rgb(0 0 0 / 80%);
+	}
+	/* Below the controls, which stay usable while many files are deleted */
+	#undo-line.in-gallery {
+		top: auto;
+		bottom: 1.5rem;
+		max-width: calc(100vw - 2rem);
+		background: rgb(0 0 0 / 80%);
 	}
 	.undo {
 		padding: 0.5rem;

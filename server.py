@@ -52,6 +52,8 @@ class Library:
         self.moved = {}  # (source, id): file, or None if it was deleted, for changes made during a scan, which may have missed them
         self.neighbors = OrderedDict()  # folder: (time of the scan, sorted ids), for the last few
         self.deleting = threading.Lock()  # one at a time
+        self.plans = OrderedDict()  # id: what a screen asked about, until it is deleted. Only the last few.
+        self.job = {}  # the last or current work on many files, see start_job
         self.lock = threading.Lock()  # for the photos and lists
         self.scanning = threading.Lock()  # held during a scan, which can take minutes
 
@@ -241,6 +243,8 @@ class Library:
             root = self.roots.get(item["source"])
             if not root or not os.path.isdir(root):
                 raise ValueError(f"The source {item['source']} isn't there anymore, so the photo can't be put back")
+            if "count" in item:
+                return self.undelete_many(item)
             self.trash.restore(item, root)
             path = os.path.join(str(root), item["inside"], item["name"])
             self.note_move(item["source"], item["photo"], path)
@@ -258,10 +262,8 @@ class Library:
             names = [self.default] if default_only else sorted((x for x in self.sources if x not in self.off), key=natural)
             trees = {}
             for name in names:
-                if name not in self.trees and self.folders_in.get(name):
-                    self.trees[name] = Tree(name, self.folders_in[name])
-                if name in self.trees:
-                    trees[name] = self.trees[name]
+                if self.folders_in.get(name):
+                    trees[name] = self.tree(name)
             if key:
                 source = next((name for name, tree in trees.items() if key in tree.folders), None)
                 if source is None:
@@ -284,6 +286,11 @@ class Library:
         photos.sort(key=lambda x: natural(x[1]))
         return {"path": path, "folders": folders, "photos": [{"id": k, "name": readable(name)} for k, name in photos]}
 
+    def tree(self, name):
+        if name not in self.trees:
+            self.trees[name] = Tree(name, self.folders_in[name])
+        return self.trees[name]
+
     def folder_tile(self, source, tree, inside):
         cover = inside
         while cover not in self.folders_in[source]:  # then it is from the first folder in it that has photos
@@ -292,12 +299,178 @@ class Library:
                 "cover": min(self.folders_in[source][cover], key=self.sources[source].__getitem__)}
 
     def note_move(self, source, key, path):
+        self.note_moves(source, [(key, path)])
+
+    def note_moves(self, source, moves):
         with self.lock:
-            if source in self.sources:
-                self.put(self.sources[source], self.folders_in[source], key, path, self.roots[source])
-                self.trees.pop(source, None)
-            self.moved[source, key] = path
+            for key, path in moves:
+                if source in self.sources:
+                    self.put(self.sources[source], self.folders_in[source], key, path, self.roots[source])
+                self.moved[source, key] = path
+            self.trees.pop(source, None)
             self.select()
+
+    def plan_delete(self, folders, photos, default_only):
+        """What would be deleted with these folders and photos, by their ids. Nothing is changed yet.
+
+        The folders are read from disk, so that files that the app doesn't show are known before.
+        """
+        if self.trash.problem():
+            raise ValueError(self.trash.problem())
+        chosen = []  # (source, path inside it, whether it is a folder)
+        with self.lock:
+            names = [self.default] if default_only else [x for x in self.sources if x not in self.off]
+            for key in folders:
+                source = next((x for x in names if self.folders_in.get(x) and key in self.tree(x).folders), None)
+                if source is None:
+                    raise ValueError("That folder isn't there anymore")
+                inside = self.trees[source].folders[key]
+                if not inside:
+                    raise ValueError("A whole photo source can't be deleted")
+                chosen.append((source, inside, True))
+            for key in photos:
+                source = next((x for x in names if key in self.sources.get(x, ())), None)
+                if source is None:
+                    raise ValueError("A photo isn't there anymore. Open the folder again.")
+                chosen.append((source, os.path.relpath(self.sources[source][key], self.roots[source]), False))
+        if len({source for source, *_ in chosen}) != 1:
+            raise ValueError("Choose photos or folders of one source")
+        source = chosen[0][0]
+        root = str(self.roots[source])
+        if os.statvfs(root).f_flag & os.ST_RDONLY:
+            raise ValueError(f"The source {source} is read-only. To delete photos in it, set its path to Read/Write in the container's settings.")
+        files, inner = {}, 0  # path inside the source: whether the app shows it
+        for _, inside, is_folder in chosen:
+            if not is_folder:
+                files[inside] = True
+                continue
+            for folder, dirs, names in os.walk(os.path.join(root, inside), onerror=self.cant_plan):
+                at = os.path.relpath(folder, root)
+                links = [x for x in dirs if os.path.islink(os.path.join(folder, x))]  # they can't be moved, but have to be told
+                dirs[:] = [x for x in dirs if x != self.trash.LEFTOVER_FOLDER and x not in links]
+                inner += len(dirs)
+                visible = not any(x.startswith((".", "@")) for x in at.split(os.sep))
+                for name in names + links:
+                    if not self.trash.is_leftover_name(name):
+                        files[os.path.join(at, name)] = visible and name not in links and self.is_photo(name)
+        if not files:
+            raise ValueError("There are no files in there anymore")
+        first = chosen[0][1]
+        plan = {"source": source, "folders": [x for _, x, is_folder in chosen if is_folder],
+                "label": os.path.basename(first) if len(chosen) == 1 else "", "inside": os.path.dirname(first),
+                "files": [(path, shown, version_of(os.path.join(root, path))) for path, shown in sorted(files.items())]}
+        name = secrets.token_hex(8)
+        self.plans[name] = plan
+        while len(self.plans) > 5:
+            self.plans.popitem(last=False)
+        others = [readable(path.replace(os.sep, "/")) for path, shown in sorted(files.items()) if not shown]
+        return {"id": name, "photos": len(files) - len(others), "folders": inner, "others": len(others), "names": others[:OTHERS_NAMED]}
+
+    @staticmethod
+    def cant_plan(error):
+        raise ValueError(f"The folder {readable(os.path.basename(error.filename))} can't be read, so nothing was deleted")
+
+    def start_job(self, kind, total, work):
+        """Runs `work` in the background, because many files take a while. Only one at a time."""
+        with self.lock:
+            if self.job.get("running"):
+                raise ValueError("Other photos are still being deleted or put back. Try again when that is done.")
+            job = self.job = {"id": secrets.token_hex(8), "kind": kind, "total": total, "done": 0, "failed": 0, "reason": "",
+                              "running": True, "stop": False, "item": "", "photos": []}
+
+        def run():
+            try:
+                work(job)
+            except Exception as error:
+                print(f"Stopped working on many files: {error!r}")
+                job["reason"] = job["reason"] or "Something went wrong; see the server log"
+            finally:
+                job["running"] = False
+        threading.Thread(target=run, daemon=True).start()
+        return job
+
+    def each(self, job, source, files, action):
+        """Does it with one file after the other, and keeps the lists of photos up to date meanwhile."""
+        moves, noted, in_a_row = [], time.time(), 0
+        try:
+            for file in files:
+                if job["stop"]:
+                    break
+                try:
+                    with self.deleting:  # not for all of them, so that other screens don't wait
+                        move = action(file)
+                    job["done"] += 1
+                    in_a_row = 0
+                    if move[0]:
+                        moves.append(move)
+                        job["photos"].append(move[0])
+                except ValueError as error:
+                    job["failed"] += 1
+                    job["reason"] = str(error)
+                    in_a_row += 1
+                    if isinstance(error, NoSpace) or in_a_row >= GIVE_UP_AFTER:
+                        break
+                if time.time() - noted > 2:  # not each time, because there can be a million photos
+                    self.note_moves(source, moves)
+                    moves, noted = [], time.time()
+        finally:
+            self.note_moves(source, moves)
+            with self.lock:
+                self.neighbors.clear()
+
+    def delete_many(self, name, default_only, ondeleted):
+        plan = self.plans.get(name)
+        if not plan or (default_only and plan["source"] != self.default):
+            raise ValueError("Too much has changed since the question. Please try again.")
+        source, root = plan["source"], self.roots[plan["source"]]
+        item = {"id": secrets.token_hex(8), "photo": "", "source": source, "inside": plan["inside"], "name": plan["label"],
+                "copy": "", "version": "", "count": 0, "folders": plan["folders"], "tidy": True}
+
+        def move(file):
+            inside, shown, version = file
+            path = os.path.join(root, inside)
+            key = self.photo_id(f"{source}/{inside.replace(os.sep, '/')}") if shown else ""
+            moved = {"photo": key, **self.trash.move(path, source, root, version)}
+            self.trash.add_to(item, moved)
+            ondeleted(Path(path), version)
+            return key, None
+
+        def work(job):
+            job["item"] = item["id"]
+            try:
+                self.each(job, source, plan["files"], move)
+            finally:
+                if item["count"]:
+                    with self.deleting:
+                        if not item["name"]:
+                            item["name"] = f"{item['count']} files"
+                        self.trash.save()
+                    timer = threading.Timer(TIDY_MANY_AFTER, self.tidy, [item])
+                    timer.daemon = True
+                    timer.start()
+
+        job = self.start_job("delete", len(plan["files"]), work)
+        self.plans.pop(name, None)
+        return job
+
+    def undelete_many(self, item):
+        source, root = item["source"], self.roots[item["source"]]
+        files = self.trash.files_of(item)
+        item.pop("tidy", None)  # its folders are needed again
+
+        def restore(file):
+            self.trash.restore_file(file, root, lambda: self.trash.take_from(item, file))
+            return file["photo"], os.path.join(str(root), file["inside"], file["name"])
+
+        def work(job):
+            job["item"] = item["id"]
+            try:
+                self.each(job, source, files, restore)
+            finally:
+                with self.deleting:
+                    self.trash.refresh(item)
+
+        return self.start_job("undelete", len(files), work)
 
     def tidy(self, item):
         """Removes the folder of a deleted photo, if that is empty now."""
@@ -305,13 +478,18 @@ class Library:
             root = self.roots.get(item["source"])
             if item.pop("tidy", False) and root:
                 root = os.path.realpath(root)
-                folder = os.path.normpath(os.path.join(root, item["inside"]))
-                if os.path.realpath(folder) == folder:  # not if it became a link meanwhile
-                    self.trash.tidy(folder, root)
+                folders = [os.path.normpath(os.path.join(root, item["inside"]))]
+                for inside in item.get("folders", ()):  # with the empty ones in them, from the inside out
+                    folders = [x for x, *_ in os.walk(os.path.join(root, inside), topdown=False)] + folders
+                for folder in folders:
+                    if os.path.isdir(folder) and os.path.realpath(folder) == folder:  # not if it became a link meanwhile
+                        self.trash.tidy(folder, root)
                 self.trash.save()
 
     def clear_deleted(self):
         """Empties only the list of deleted photos. All files stay where they are."""
+        if self.job.get("running"):
+            raise ValueError("Photos are still being deleted or put back. Try again when that is done.")
         for item in list(self.trash.items):
             self.tidy(item)  # nothing can be undone anymore, so emptied folders don't have to wait
         with self.deleting:
@@ -424,6 +602,13 @@ def version_of(path):
 LISTED = 50  # deleted photos that can be put back on the screen
 NEARBY = 30  # photos on each side that a screen gets to go through
 TIDY_AFTER = 10  # seconds after a delete, when its undo is over
+TIDY_MANY_AFTER = 15  # the same for many files at once, whose undo shows longer
+OTHERS_NAMED = 500  # files that the app doesn't show, in the question before they are deleted
+GIVE_UP_AFTER = 10  # files in a row that can't be deleted or put back
+
+
+class NoSpace(ValueError):
+    """The disk is full, so there is no use in trying the next file."""
 
 
 class Trash:
@@ -434,6 +619,7 @@ class Trash:
 
     def __init__(self, folder, list_path):
         self.folder, self.list_path = folder, list_path
+        self.records = list_path.with_name("deleted-together")  # a file for each entry of many files, with a line for each of them
         self.items = []  # the last deleted photos, newest first
         try:
             items = json.loads(list_path.read_text())
@@ -449,8 +635,65 @@ class Trash:
             temp = self.list_path.with_suffix(".tmp")
             temp.write_text(json.dumps(self.items, indent=2))
             temp.replace(self.list_path)
+            listed = {item["id"] for item in self.items}
+            for file in self.records.glob("*.jsonl"):
+                if re.fullmatch(r"[0-9a-f]{16}", file.stem) and file.stem not in listed:
+                    file.unlink()
         except OSError as error:
             print(f"Can't save the list of deleted photos: {error}")
+
+    # Many files that were deleted together are one entry. It has a `count`, and its photo and copy are those of
+    # the first file. All files are in a file of their own, where a line is added for each one that is moved.
+
+    def record(self, item, line):
+        with open(self.records / f"{item['id']}.jsonl", "a") as file:
+            file.write(json.dumps(line) + "\n")
+
+    def add_to(self, item, moved):
+        try:
+            self.records.mkdir(exist_ok=True)
+            self.record(item, moved)
+        except OSError as error:  # it is safe in the folder, but can only be put back by hand
+            print(f"Can't save the list of deleted photos: {error}")
+            raise NoSpace("The list of deleted photos can't be saved, so nothing more was deleted")
+        item["count"] += 1
+        if not item["photo"]:
+            item.update({k: moved[k] for k in ("photo", "copy", "version")})
+        if item["count"] == 1:
+            self.remember(item)
+
+    def take_from(self, item, file):
+        try:
+            self.record(item, {"back": file["copy"]})
+        except OSError as error:
+            print(f"Can't save the list of deleted photos: {error}")
+
+    def files_of(self, item):
+        files = {}
+        try:
+            with open(self.records / f"{item['id']}.jsonl") as lines:
+                for line in lines:
+                    try:
+                        file = json.loads(line)
+                    except ValueError:
+                        continue  # cut off when the server was stopped
+                    if "back" in file:
+                        files.pop(file["back"], None)
+                    else:
+                        files[file["copy"]] = file
+        except OSError as error:
+            print(f"Can't read the list of deleted photos: {error}")
+        return list(files.values())
+
+    def refresh(self, item):
+        """After files of an entry were put back"""
+        files = self.files_of(item)
+        if files:
+            first = next((x for x in files if x["photo"]), files[0])
+            item.update({"count": len(files), **{k: first[k] for k in ("photo", "copy", "version")}})
+        else:
+            self.items = [x for x in self.items if x["id"] != item["id"]]
+        self.save()
 
     def remember(self, item):
         self.items = [item, *self.items][:LISTED]
@@ -470,7 +713,8 @@ class Trash:
         """Those that can still be put back. A shielded screen only gets the default source."""
         if self.problem():
             return []
-        return [item for item in list(self.items) if only_source in (None, item["source"]) and self.file(item)]
+        return [item for item in list(self.items)
+                if only_source in (None, item["source"]) and ("count" in item or self.file(item))]
 
     def find(self, name, only_source):
         item = next((x for x in self.listing(only_source) if x["id"] == name), None)
@@ -560,7 +804,7 @@ class Trash:
                 raise
             print(f"Could not delete a photo: {error}")
             if error.errno in (errno.ENOSPC, errno.EDQUOT):
-                raise ValueError("There is no space left in the folder for deleted photos. The photo was not deleted.")
+                raise NoSpace("There is no space left in the folder for deleted photos. The photo was not deleted.")
             raise ValueError(f"The photo was not deleted: {error.strerror}")
         finally:
             os.close(original)
@@ -612,7 +856,13 @@ class Trash:
         return folder
 
     def restore(self, item, root):
-        """Puts a deleted photo back. Its copy is only removed after the photo was compared."""
+        def forget():
+            self.items = [x for x in self.items if x["id"] != item["id"]]
+            self.save()
+        self.restore_file(item, root, forget)
+
+    def restore_file(self, item, root, ondone):
+        """Puts a deleted file back. Its copy is only removed after the file was compared."""
         root, trash = os.path.realpath(root), os.path.realpath(self.folder)
         path = os.path.join(trash, item["copy"])
         try:
@@ -646,15 +896,14 @@ class Trash:
             if isinstance(error, ValueError):
                 raise
             print(f"Could not put a photo back: {error}")
-            raise ValueError("There is no space left in the source, so the photo was not put back"
-                             if error.errno in (errno.ENOSPC, errno.EDQUOT) else
-                             "The app has no permission to put the photo back in its folder"
+            if error.errno in (errno.ENOSPC, errno.EDQUOT):
+                raise NoSpace("There is no space left in the source, so the photo was not put back")
+            raise ValueError("The app has no permission to put the photo back in its folder"
                              if error.errno in (errno.EACCES, errno.EPERM) else
                              f"The photo was not put back: {error.strerror}")
         finally:
             os.close(original)
-        self.items = [x for x in self.items if x["id"] != item["id"]]
-        self.save()
+        ondone()
         try:
             os.unlink(path)
             above = os.path.dirname(path)
@@ -730,8 +979,10 @@ class Trash:
     def is_leftover(self, entry):
         if entry.is_dir(follow_symlinks=False):
             return entry.name == self.LEFTOVER_FOLDER
-        return entry.is_file(follow_symlinks=False) and (
-            entry.name.lower() in self.LEFTOVERS or entry.name.startswith("._"))
+        return entry.is_file(follow_symlinks=False) and self.is_leftover_name(entry.name)
+
+    def is_leftover_name(self, name):
+        return name.lower() in self.LEFTOVERS or name.startswith("._")
 
 
 def describe(key, path):
@@ -1290,9 +1541,9 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
         def default_only(self, client):
             return library.has_shield() and devices.settings(client).get("defaultOnly", False)
 
-        def read_json(self):
+        def read_json(self, limit=10000):
             length = int(self.headers.get("Content-Length", 0))
-            if not 0 < length <= 10000:
+            if not 0 < length <= limit:
                 raise ValueError("Bad request size")
             body = json.loads(self.rfile.read(length))
             if not isinstance(body, dict):
@@ -1325,15 +1576,34 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                 raise ValueError("Expected a photo, its version and a screen")
             shielded = self.default_only(client)
             path = Path(library.find(key, shielded)[1])
-            try:
-                info = path.stat()
-                copies = [copy_name(path, f"{info.st_mtime_ns}-{info.st_size}", size) for size in {*GRID_SIZES, settings["maxImageSize"]}]
-            except OSError:
-                copies = []
             item = library.delete(key, version, shielded)
-            print(f"Moved to the deleted photos: {path}")
-            cache.remove(copies)
+            self.after_delete(path, version)
             self.json({"id": item["id"], "count": len(self.deleted(client))})
+
+        def after_delete(self, path, version):
+            print(f"Moved to the deleted photos: {path}")
+            cache.remove([copy_name(path, version, size) for size in {*GRID_SIZES, settings["maxImageSize"]}])
+
+        def delete_many(self, path, body):
+            """First what would be deleted, for the question, and with its id then the work itself."""
+            if not settings["destructive"]:
+                raise ValueError("Destructive mode is off. Turn it on at the admin page.")
+            if not isinstance(body.get("client"), str):
+                raise ValueError("Expected a screen")
+            shielded = self.default_only(body["client"])
+            if path.endswith("/plan"):
+                chosen = [body.get(k) for k in ("folders", "photos")]
+                if not all(isinstance(x, list) and all(isinstance(y, str) for y in x) for x in chosen) or not any(chosen):
+                    raise ValueError("Expected folders and photos")
+                return self.json(library.plan_delete(*chosen, shielded))
+            library.delete_many(body.get("plan"), shielded, self.after_delete)
+            self.show_job(body["client"])
+
+        def show_job(self, client):
+            job = library.job
+            # Only at the end, because there can be many
+            self.json({**{k: v for k, v in job.items() if k not in ("photos", "stop")},
+                       "photos": [] if job.get("running") else job.get("photos", []), "count": len(self.deleted(client))})
 
         def deleted(self, client):
             return trash.listing(settings["defaultSource"] if self.default_only(client) else None)
@@ -1345,6 +1615,8 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
             if not all(isinstance(x, str) for x in (name, client)):  # the admin page has no screen
                 raise ValueError("Expected a photo and a screen")
             item = library.undelete(name, self.default_only(client))
+            if "kind" in item:  # many files, which are put back in the background
+                return self.show_job(client)
             print(f"Put back: {item['source']}/{item['inside']}/{item['name']}")
             file = Path(os.path.realpath(trash.folder), item["copy"])
             cache.remove([copy_name(file, item["version"], size) for size in GRID_SIZES])
@@ -1356,7 +1628,7 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                 return self.send(b"Destructive mode is off", "text/plain", 403)
             items = self.deleted(client)
             if not name:
-                return self.json([{"id": x["id"], "photo": x["photo"], "name": x["name"].encode("utf-8", "replace").decode(),
+                return self.json([{"id": x["id"], "photo": x["photo"], "name": readable(x["name"]), "files": x.get("count", 1),
                                    "folder": f"{x['source']}/{x['inside']}".strip("/").encode("utf-8", "replace").decode()} for x in items])
             item = next((x for x in items if x["id"] == name), None)
             path = item and trash.file(item)
@@ -1421,6 +1693,12 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                         devices.update(key, changes, body.get("name"), reset)
                 elif path == "/api/admin/delete":
                     return self.delete_photo(self.read_json())
+                elif path in ("/api/admin/delete-many", "/api/admin/delete-many/plan"):
+                    return self.delete_many(path, self.read_json(5_000_000))
+                elif path == "/api/admin/job/stop":
+                    if self.read_json().get("id") == library.job.get("id"):
+                        library.job["stop"] = True
+                    return self.json({})
                 elif path == "/api/admin/undelete":
                     return self.undelete_photo(self.read_json())
                 elif path == "/api/admin/clear-deleted":
@@ -1458,6 +1736,8 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                     if self.is_admin():
                         self.json({"on": settings["destructive"], "problem": trash.problem()})
                     return
+                if parts == ["api", "admin", "job"]:
+                    return self.show_job(client) if self.is_admin() else None
                 if parts[:3] == ["api", "admin", "deleted"] and len(parts) in (3, 4):
                     if self.is_admin():
                         self.show_deleted(parts[3] if len(parts) == 4 else "", client)

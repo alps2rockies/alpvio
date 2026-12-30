@@ -118,7 +118,7 @@
         <p class="hint" id="default-hint">A screen shows only the Default source while the shield in its quick settings is on.</p>
       </div>
       <label>Destructive mode <input type="checkbox" id="destructive"></label>
-      <p class="hint">In the large view of a photo, the Delete key or the trash button moves the photo to your folder for deleted photos. Works only in browsers signed in here.</p>
+      <p class="hint">Moves photos to your folder for deleted photos: with the Delete key or the trash button in the large view, or whole folders and selected photos in the gallery. Works only in browsers signed in here.</p>
       <p class="hint" id="delete-problem" role="status" hidden></p>
       <p id="deleted-row"><button type="button" id="show-deleted"></button> <button type="button" id="clear-deleted">Clear list</button></p>
       <label class="field"><span>Check for new photos every</span>
@@ -830,20 +830,30 @@ const previews = new IntersectionObserver((entries) => {
   }
 }, { rootMargin: "200px" });
 
-function deletedRow({ id, name, folder }) {
+function deletedRow({ id, name, folder, files }) {
   const row = document.createElement("li");
   const image = Object.assign(new Image(), { alt: "" });
   image.dataset.id = id;
   previews.observe(image);
   const text = document.createElement("div");
-  text.append(name, Object.assign(document.createElement("small"), { textContent: folder }));
+  text.append(name, Object.assign(document.createElement("small"), { textContent: files > 1 ? `${files} files in ${folder}` : folder }));
   const button = Object.assign(document.createElement("button"), { type: "button", textContent: "Undelete" });
   button.setAttribute("aria-label", "Undelete " + name);
   button.onclick = async () => {
     button.disabled = true;
     $("deleted-message").textContent = "";
     try {
-      data.deleted = (await (await askDeleted("undelete", { id, client: "" })).json()).count;
+      let answer = await (await askDeleted("undelete", { id, client: "" })).json();
+      const job = answer.kind && answer.id; // many files, which takes a while
+      while (job && answer.running && answer.id === job) {
+        $("deleted-message").textContent = `Putting back ${answer.done} of ${answer.total} files.`;
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        answer = await (await askDeleted("job")).json();
+      }
+      data.deleted = answer.count;
+      if (job && answer.done < answer.total) {
+        throw new Error(`${answer.done} of ${answer.total} files are back. The rest is still in the list. ${answer.reason}`);
+      }
       row.remove();
       $("deleted-message").textContent = `${name} is back in ${folder}.`;
       showDeletedCount();
