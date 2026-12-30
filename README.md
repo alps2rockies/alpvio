@@ -1,8 +1,8 @@
-# Folder to Display
+# Alpvio
 
 <img src="web/static/icon-192.png" alt="" width="96" align="right">
 
-Turn any screen with a web browser into a photo frame. Folder to Display reads a folder of photos,
+Turn any screen with a web browser into a photo frame. Alpvio reads a folder of photos,
 including its subfolders, and shows them as a slideshow on TVs, computers, tablets and phones. It
 runs on your own server with Docker, needs no account or database, and never changes your photos.
 

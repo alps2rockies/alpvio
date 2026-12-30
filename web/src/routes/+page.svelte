@@ -66,7 +66,7 @@
 </script>
 
 <svelte:head>
-	<title>Folder to Display</title>
+	<title>Alpvio</title>
 </svelte:head>
 {#if $shieldPending === undefined}
 	{#key restartOn}

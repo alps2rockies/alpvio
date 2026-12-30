@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Folder to Display: serves the ImmichFrame slideshow UI from a folder tree (GPL-3.0)."""
+"""Alpvio: serves the ImmichFrame slideshow UI from a folder tree (GPL-3.0)."""
 import argparse, errno, hashlib, hmac, io, json, math, mimetypes, os, random, re, secrets, shutil, stat, sys, threading, time, uuid
 from collections import OrderedDict
 from contextlib import contextmanager
