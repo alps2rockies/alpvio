@@ -13,7 +13,7 @@ It is originally based on the [ImmichFrame](https://github.com/immichFrame/Immic
 **Contents:** [Features](#features) · [Install with Docker](#install-with-docker) ·
 [First setup](#first-setup) · [Everyday use](#everyday-use) · [Updating](#updating) ·
 [Settings reference](#settings-reference) · [Run or build it yourself](#run-or-build-it-yourself) ·
-[Moving from FolderFrame](#moving-from-folderframe) · [License and credits](#license-and-credits)
+[Moving from Folder to Display](#moving-from-folder-to-display) · [License and credits](#license-and-credits)
 
 ## Features
 
@@ -33,7 +33,7 @@ It shows JPEG, PNG, WebP and GIF files. HEIC, RAW and videos are not supported.
 
 ## Install with Docker
 
-The image is `ghcr.io/alps2rockies/folder-to-display:latest`, for 64-bit Intel and AMD computers. On
+The image is `ghcr.io/alps2rockies/alpvio:latest`, for 64-bit Intel and AMD computers. On
 others, such as a Raspberry Pi, [build it yourself](#build-the-docker-image).
 
 Choose one of these: [docker run](#docker-run), [Docker Compose](#docker-compose) or
@@ -57,7 +57,7 @@ Change the two paths, the token and the password:
 
 ```sh
 docker run -d \
-  --name folder-to-display \
+  --name alpvio \
   --restart unless-stopped \
   -p 8090:8080 \
   -v /path/to/photos:/sources/Photos:ro \
@@ -66,7 +66,7 @@ docker run -d \
   -e ADMIN_PASSWORD=YOUR_PASSWORD \
   -e PUID=1000 \
   -e PGID=1000 \
-  ghcr.io/alps2rockies/folder-to-display:latest
+  ghcr.io/alps2rockies/alpvio:latest
 ```
 
 ### Docker Compose
@@ -75,9 +75,9 @@ Save this as `compose.yaml` in a new folder, and change the photo path, the toke
 
 ```yaml
 services:
-  folder-to-display:
-    image: ghcr.io/alps2rockies/folder-to-display:latest
-    container_name: folder-to-display
+  alpvio:
+    image: ghcr.io/alps2rockies/alpvio:latest
+    container_name: alpvio
     restart: unless-stopped
     ports:
       - "8090:8080"
@@ -104,14 +104,14 @@ If your password contains a `$`, write it as `$$` in this file.
 1. In the Unraid terminal, download the template:
 
    ```sh
-   curl -fL -o /boot/config/plugins/dockerMan/templates-user/my-folder-to-display.xml https://raw.githubusercontent.com/alps2rockies/folder-to-display/main/my-folder-to-display.xml
+   curl -fL -o /boot/config/plugins/dockerMan/templates-user/my-alpvio.xml https://raw.githubusercontent.com/alps2rockies/alpvio/main/my-alpvio.xml
    ```
 
-2. Go to Docker tab > Add Container > Template: folder-to-display.
+2. Go to Docker tab > Add Container > Template: alpvio.
 3. Set your Photos path, "Auth token" and "Admin password", then Apply.
 4. For more photo folders, see [Photo sources](#photo-sources).
 
-Settings and the image cache are kept in `/mnt/user/appdata/folder-to-display`.
+Settings and the image cache are kept in `/mnt/user/appdata/alpvio`.
 
 ### Photo sources
 
@@ -125,7 +125,7 @@ admin page, where you can turn each one on or off:
 
 - **Docker:** add a `-v` option or a line under `volumes` for each folder, such as
   `/mnt/user/family:/sources/Family:ro`. Put it in quotes if the name has spaces.
-- **Unraid:** go to Docker tab > folder-to-display > Edit > "Add another Path, Port, Variable, Label or
+- **Unraid:** go to Docker tab > alpvio > Edit > "Add another Path, Port, Variable, Label or
   Device". Choose Path, enter the container path and the host path, set Access Mode to Read Only, then Apply.
 
 After a start, the pages open at once and the photos are counted in the background. The container log shows
@@ -340,7 +340,7 @@ flashes there. This is normal the first time photos are shown.
 
 Your settings, screens and cache are in `/config`, so they are kept.
 
-**Unraid:** Docker tab > Check for Updates, then "apply update" beside folder-to-display. Do not
+**Unraid:** Docker tab > Check for Updates, then "apply update" beside alpvio. Do not
 download the template again: Unraid keeps your photo path, token and password in its own copy.
 
 **Docker Compose,** from the folder with `compose.yaml`:
@@ -354,14 +354,14 @@ docker compose up -d
 again:
 
 ```sh
-docker pull ghcr.io/alps2rockies/folder-to-display:latest
-docker rm -f folder-to-display
+docker pull ghcr.io/alps2rockies/alpvio:latest
+docker rm -f alpvio
 ```
 
 ### Trying the beta
 
-New features sometimes appear first in `ghcr.io/alps2rockies/folder-to-display:beta`. To try it, change
-the image to that address. On Unraid, that is Docker tab > folder-to-display > Edit > Repository, then
+New features sometimes appear first in `ghcr.io/alps2rockies/alpvio:beta`. To try it, change
+the image to that address. On Unraid, that is Docker tab > alpvio > Edit > Repository, then
 Apply. To go back, change the end to `:latest` again. Both use the same settings.
 
 ## Settings reference
@@ -466,6 +466,20 @@ They are converted once to the closest match, and no longer used after that:
 - `accentColor` became `accent`, and the accents `red` and `green` became `blue`.
 - The `MAX_SIZE` and `RESCAN` container variables became `maxImageSize` and `rescanSeconds`. You can
   remove the variables from the container after its first start with this version.
+
+## Moving from Folder to Display
+
+Alpvio was called Folder to Display, and FolderFrame before that. On Unraid, stop the old container, then
+run this in the Unraid terminal. It copies your settings, image cache and template to the new name:
+
+```sh
+curl -fL https://raw.githubusercontent.com/alps2rockies/alpvio/main/migrate-to-alpvio.sh | sh
+```
+
+Go to Docker tab > Add Container > Template: alpvio, check the photo path, port, token and password, then
+Apply. When it works, turn on Autostart for alpvio and remove the old container. Keep the same address
+and port, so your screens stay signed in. Until you remove it, you can go back by stopping alpvio and
+starting the old container.
 
 ## License and credits
 
