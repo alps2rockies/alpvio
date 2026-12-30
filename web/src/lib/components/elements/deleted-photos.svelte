@@ -277,7 +277,7 @@
 		<button
 			type="button"
 			id="deleted-photos"
-			class="fixed top-3 left-3 z-1150 grid size-[2.1rem] cursor-pointer place-items-center rounded-lg bg-frame-secondary/50 text-frame-primary before:absolute before:-inset-[0.45rem] hover:bg-frame-secondary/80"
+			class="fixed top-3 left-3 z-1150 grid size-[2.1rem] cursor-pointer place-items-center rounded-lg bg-frame-secondary/50 text-frame-primary before:absolute before:-inset-[0.45rem] hover:bg-frame-secondary/80 pointer-coarse:before:-inset-[0.6rem]"
 			aria-label={open ? 'Close the deleted photos' : `Deleted photos: ${count}`}
 			aria-expanded={open}
 			title="Deleted photos"

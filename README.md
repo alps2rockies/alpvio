@@ -261,13 +261,14 @@ opens in full over the slideshow, which waits. Another click, a tap or Escape cl
 without any input, it closes by itself.
 
 The left and right arrow keys, or swiping sideways, go through the photos in the same folder by file name.
-You can also use the arrows. They show when you move the mouse, and always on a touch screen.
+You can also use the arrows. They show when you move the mouse. On a touch screen, all buttons show for 2
+seconds, and a tap on the photo brings them back. While they show, a tap closes the photo. A tap outside the
+photo always closes it.
 
 To look closer, turn the scroll wheel or pinch, up to 8 times. Then drag to move around. Zooming loads your
 original file, so it can take a moment to get sharp.
 
 The "i" button at the top right shows the photo's folder and the one above it for 3 seconds.
-On a touch screen, press and hold the photo to hide the buttons, and again to bring them back.
 
 ### Back, pause and forward
 

@@ -93,13 +93,14 @@
 		hidden = false;
 		shown = undefined;
 		failed = false;
-		busy = canDelete = controls = others = nameShown = putAway = false;
+		busy = canDelete = controls = others = nameShown = onControl = false;
 		folder = parent = '';
 		openedAt = performance.now();
 		onInput();
 		message = '';
 		$viewedPhoto = photo;
 		appeared();
+		if (isTouchDevice) showControls();
 		around = api.getPhotoAround(photo.id);
 		around.then(
 			({ next, ...names }) => {
@@ -398,6 +399,7 @@
 	const fingers = new Map<number, Point>(); // or the mouse, while its button is down
 	let start = { distance: 0, middle: { x: 0, y: 0 }, zoom: 1, x: 0, y: 0 };
 	let swipe: Point | undefined;
+	let controlsAtPress = false; // whether the buttons showed when it went down
 	let gestured = false; // since the first finger went down, so its end is not a tap on anything
 
 	function gesture() {
@@ -420,6 +422,9 @@
 			closable = true;
 			gestured = false;
 			swipe = undefined;
+			controlsAtPress = controls;
+			onControl = event.pointerType === 'touch' && !!(event.target as Element).closest('[data-control]');
+			if (onControl) showControls();
 		}
 		if (event.button) return;
 		const at = { x: event.clientX, y: event.clientY };
@@ -450,6 +455,10 @@
 
 	function onRelease(event: PointerEvent) {
 		event.stopPropagation();
+		if (event.isPrimary && onControl) {
+			onControl = false;
+			showControls();
+		}
 		if (!fingers.delete(event.pointerId)) return;
 		dragging = false;
 		startGesture();
@@ -464,7 +473,10 @@
 	function onClick(event: MouseEvent) {
 		// The second click of a double click that opened it doesn't count
 		if (event.detail > 1 && performance.now() - openedAt < DOUBLE_CLICK_MS) return;
-		if (closable && !gestured) close();
+		if (!closable || gestured) return;
+		const onPhoto = (event.target as Element).tagName === 'IMG';
+		if (press.type === 'touch' && !controlsAtPress && onPhoto) showControls();
+		else close();
 	}
 
 	// Without any input, the slideshow goes on after a while
@@ -488,22 +500,22 @@
 		if (nameShown) nameTimer = window.setTimeout(() => (nameShown = false), NAME_MS);
 	}
 
-	// The arrows and the other buttons show while the mouse moves, or is on one of them
+	// The arrows and the other buttons show while the mouse moves, or is on one of them. On touch
+	// screens, they show at first and after a tap on the photo.
 	let others = $state(false); // there are more photos in this folder
 	let controls = $state(false);
 	let controlsTimer: number | undefined;
-	// On touch screens they always show, unless a long press has put them away
-	let putAway = $state(false);
-	const buttons = $derived((controls || isTouchDevice) && !putAway);
+	let onControl = false; // a finger is on one of them
 
-	function onLongPress() {
-		if (!$viewedPhoto || gestured || invisible) return;
-		putAway = !putAway;
-		nameShown = false;
-		// Lifting the finger is not a tap or a swipe then
-		gestured = true;
-		swipe = undefined;
+	function showControls() {
+		controls = true;
+		window.clearTimeout(controlsTimer);
+		controlsTimer = window.setTimeout(() => {
+			if (onControl) showControls();
+			else controls = false;
+		}, CONTROLS_MS);
 	}
+	const leave = { duration: isTouchDevice ? 200 : 0 };
 	let mouseAt = '';
 
 	function onPointerMove(event: PointerEvent) {
@@ -512,7 +524,6 @@
 		if (at === mouseAt) return; // see onMove
 		mouseAt = at;
 		controls = true;
-		putAway = false;
 		window.clearTimeout(controlsTimer);
 		const { clientX: x, clientY: y } = event;
 		controlsTimer = window.setTimeout(() => {
@@ -591,13 +602,7 @@
 		// A press that closes the large view or the quick menu does nothing else
 		const opens = event.isPrimary && !$viewedPhoto && !inMenu(event) && !document.getElementById('quick-settings');
 		press = { type, x, y, opens };
-		if (type !== 'touch' || !event.isPrimary || inMenu(event)) return;
-		if ($viewedPhoto) {
-			const target = event.target as Element;
-			if (target.closest('#photo-viewer') && !target.closest('[data-control]'))
-				pressTimer = window.setTimeout(onLongPress, LONG_PRESS_MS);
-			return;
-		}
+		if (type !== 'touch' || !event.isPrimary || $viewedPhoto || inMenu(event)) return;
 		pressTimer = window.setTimeout(() => {
 			const photo = photoAt(x, y);
 			if (photo) open(photo);
@@ -676,7 +681,8 @@
 		tabindex="-1"
 		data-control={way}
 		data-shown
-		class="group absolute top-1/2 grid size-24 -translate-y-1/2 cursor-pointer place-items-center outline-none {position}"
+		class="group absolute top-1/2 grid size-24 -translate-y-1/2 cursor-pointer place-items-center outline-none before:absolute pointer-coarse:before:-inset-[0.3rem] {position}"
+		out:fade={leave}
 		aria-label={label}
 		onmousedown={keepFocus}
 		onclick={(event) => use(event, () => go(way))}
@@ -720,21 +726,21 @@
 			draggable="false"
 			in:grow={$viewedPhoto.from}
 		/>
-		{#if others && buttons}
+		{#if others && controls}
 			{@render arrow('previous', 'Previous photo in this folder', mdiChevronLeft, 'left-0')}
 			{@render arrow('next', 'Next photo in this folder', mdiChevronRight, 'right-0')}
 		{/if}
-		{#if folder && buttons}
+		{#if folder && controls}
 			<!-- In line with the symbol for deleted photos. A click just beside it does nothing. -->
 			<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-			<div data-control="top" class="absolute top-0 right-0 p-3 pb-6 pl-6" onclick={(event) => use(event)}>
+			<div data-control="top" class="absolute top-0 right-0 p-3 pb-6 pl-6" onclick={(event) => use(event)} out:fade={leave}>
 				<button
 					type="button"
 					id="show-folder"
 					tabindex="-1"
 					data-control="folder"
 					data-shown
-					class="relative grid size-[2.1rem] cursor-pointer place-items-center rounded-lg bg-frame-secondary/50 text-frame-primary before:absolute before:-inset-[0.45rem] hover:bg-frame-secondary/80"
+					class="relative grid size-[2.1rem] cursor-pointer place-items-center rounded-lg bg-frame-secondary/50 text-frame-primary before:absolute before:-inset-[0.45rem] hover:bg-frame-secondary/80 pointer-coarse:before:-inset-[0.6rem]"
 					aria-label="Show the folder names"
 					aria-pressed={nameShown}
 					onmousedown={keepFocus}
@@ -762,17 +768,17 @@
 				<span class="truncate">{folder}</span>
 			</p>
 		{/if}
-		{#if canDelete && buttons}
+		{#if canDelete && controls}
 			<!-- A click just beside the button does nothing -->
 			<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-			<div data-control="trash" class="absolute bottom-2 left-1/2 -translate-x-1/2 p-4" onclick={(event) => use(event)}>
+			<div data-control="trash" class="absolute bottom-2 left-1/2 -translate-x-1/2 p-4" onclick={(event) => use(event)} out:fade={leave}>
 				<button
 					type="button"
 					id="delete-photo"
 					tabindex="-1"
 					data-control="delete"
 					data-shown
-					class="grid size-14 cursor-pointer place-items-center rounded-full bg-frame-panel/80 text-frame-panel-text"
+					class="relative grid size-14 cursor-pointer place-items-center rounded-full bg-frame-panel/80 text-frame-panel-text before:absolute pointer-coarse:before:-inset-[0.175rem]"
 					aria-label="Delete this photo"
 					onmousedown={keepFocus}
 					onclick={(event) => use(event, remove)}
