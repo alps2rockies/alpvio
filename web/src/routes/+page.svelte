@@ -10,6 +10,7 @@
 	import QuickSettings from '$lib/components/elements/quick-settings.svelte';
 	import TokenWarning from '$lib/components/elements/token-warning.svelte';
 	import { configStore } from '$lib/stores/config.store';
+	import { followGallery } from '$lib/hooks/galleryHistory';
 	import { galleryOpen } from '$lib/stores/viewer.store';
 	import { shieldPending } from '$lib/stores/shield.store';
 	import { clientIdentifierStore } from '$lib/stores/persist.store';
@@ -29,6 +30,7 @@
 		'keepAwake',
 		'gallery',
 		'gallerySize',
+		'galleryNames',
 		'fadeTime',
 		'transition',
 		'imageZoom',
@@ -69,7 +71,11 @@
 
 	onMount(() => {
 		const timer = window.setInterval(checkConfig, CONFIG_CHECK_MS);
-		return () => window.clearInterval(timer);
+		const stopFollowing = followGallery();
+		return () => {
+			window.clearInterval(timer);
+			stopFollowing();
+		};
 	});
 </script>
 

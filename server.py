@@ -23,7 +23,7 @@ DEFAULTS = {
     "showAlbumName": False, "style": "none", "language": "en",
     "baseFontSize": None, "theme": "night", "background": "blur", "borderSize": 2,
     "gridWideCells": True, "accent": "contrast",
-    "fullscreenOnTap": True, "keepAwake": True, "gallery": True, "gallerySize": 8,
+    "fullscreenOnTap": True, "keepAwake": True, "gallery": True, "gallerySize": 8, "galleryNames": True,
     "cacheLimit": 0, "maxImageSize": 2560, "rescanSeconds": 300, "photosProcessed": 4,
     "sourcesOff": [], "defaultSource": "", "destructive": False,
 }
@@ -926,7 +926,7 @@ def render(path, max_size, cache):
     return data, "image/jpeg"
 
 
-BOOLEANS = ("gallery", "destructive", "defaultOnly", "fullscreenOnTap", "keepAwake", "gridWideCells", "imageZoom", "imagePan", "imageFill", "showAlbumName")
+BOOLEANS = ("gallery", "galleryNames", "destructive", "defaultOnly", "fullscreenOnTap", "keepAwake", "gridWideCells", "imageZoom", "imagePan", "imageFill", "showAlbumName")
 NUMBERS = {"gridSpeed": (1, 400), "photoTime": (1, 3600), "fadeTime": (0, 5), "photosAtOnce": (1, 40),
            "interval": (1, 3600), "transitionDuration": (0, 5), "gridInterval": (0.1, 5), "gridChangeCount": (1, 30),
            "gridColumns": (1, 20), "gridRows": (1, 20), "gridSize": (1, 22), "gallerySize": (2, 24),
@@ -1052,7 +1052,7 @@ def convert_accent(old):
 # What a screen's own menu may change. It needs only the access token, not the admin password.
 QUICK_SETTINGS = ("transition", "gridSpeed", "photoTime", "fadeTime", "layout", "gridSize", "gridShape",
                   "imageZoom", "imagePan", "imageFill", "theme", "background",
-                  "borderSize", "gridWideCells", "defaultOnly", "gallerySize")
+                  "borderSize", "gridWideCells", "defaultOnly", "gallerySize", "galleryNames")
 
 
 class Devices:
@@ -1103,7 +1103,7 @@ class Devices:
             newer = {k: known.pop(k) for k in (
                 "theme", "background", "borderSize", "gridWideCells", "gridSize", "gridShape",
                 "accentColor", "fullscreenOnTap", "keepAwake", "photoTime", "fadeTime", "photosAtOnce",
-                "gridSpeed", "accent", "transition", "defaultOnly", "gallery", "gallerySize") if k in known}
+                "gridSpeed", "accent", "transition", "defaultOnly", "gallery", "gallerySize", "galleryNames") if k in known}
             if known.get("layout") == "quadview":
                 newer["layout"], known["layout"] = "quadview", "tripleview"
             for number, low, high in (("gridColumns", 1, 16), ("gridRows", 1, 16), ("gridChangeCount", 1, 10),

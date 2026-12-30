@@ -366,9 +366,11 @@
 
 	// Browsers go back at different ones of these events
 	function onBackButton(event: MouseEvent) {
-		if (event.button !== BACK_BUTTON || !shieldReady()) return;
+		if (event.button !== BACK_BUTTON || !($galleryOpen || shieldReady())) return;
 		event.preventDefault();
-		if (event.type === 'mousedown') shieldOn();
+		if (event.type !== 'mousedown') return;
+		if ($galleryOpen) history.back(); // see galleryHistory
+		else shieldOn();
 	}
 
 	// A double click that starts on the opening picture. At the second press, before it can open a photo.
@@ -644,6 +646,8 @@
 				</div>
 			</div>
 
+			<!-- The rest is only about the slideshow -->
+			{#if !$galleryOpen}
 			<label class="row">
 				Layout
 				<select
@@ -746,8 +750,12 @@
 					/>
 				</label>
 			{/if}
+			{/if}
 			<div class="flex items-center gap-3">
 				<div class="flex min-w-0 flex-auto flex-col gap-3">
+					{#if $galleryOpen}
+						<span>{$configStore.defaultSource || shield ? 'Only show the default source' : ''}</span>
+					{:else}
 					<div>
 						<div class="grid grid-cols-2 gap-3">
 							{@render checkbox('imageZoom', 'Zoom', !canMove(values))}
@@ -769,6 +777,7 @@
 						</label>
 					{/if}
 					{@render checkbox('imageFill', 'Crop Images / Fill Frame')}
+					{/if}
 				</div>
 				{#if $configStore.defaultSource || shield}
 					<button

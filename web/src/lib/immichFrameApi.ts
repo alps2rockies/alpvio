@@ -196,6 +196,7 @@ export type ClientSettingsDto = {
     keepAwake?: boolean;
     gallery?: boolean; // its button shows on this screen
     gallerySize?: number;
+    galleryNames?: boolean;
     gridWideCells?: boolean;
     defaultOnly?: boolean; // this screen shows only the default source
     tokenMissing?: boolean; // the server has no access token, so anyone can see the photos

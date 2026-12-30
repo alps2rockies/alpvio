@@ -6,6 +6,7 @@
 	import Icon from './icon.svelte';
 	import { cubicOut } from 'svelte/easing';
 	import { fade } from 'svelte/transition';
+	import { galleryState, onStep } from '$lib/hooks/galleryHistory';
 	import { MAC_NOTCH } from '$lib/constants/pinch';
 	import { configStore } from '$lib/stores/config.store';
 	import { authSecretStore, clientIdentifierStore } from '$lib/stores/persist.store';
@@ -812,9 +813,13 @@
 		for (const name of inputs) window.addEventListener(name, onInput, { capture: true, passive: true });
 		// Last, so that clicks that others have used don't arrive
 		window.addEventListener('click', onPhotoClick);
+		const stopSteps = onStep(() => {
+			if ($viewedPhoto && $galleryOpen && !galleryState().photo) close();
+		});
 		return () => {
 			for (const name of inputs) window.removeEventListener(name, onInput, true);
 			window.removeEventListener('click', onPhotoClick);
+			stopSteps();
 			for (const [name, listener] of listeners) window.removeEventListener(name, listener, true);
 			stopPress();
 			window.clearTimeout(messageTimer);

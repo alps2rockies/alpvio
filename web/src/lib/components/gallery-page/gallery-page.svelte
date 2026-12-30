@@ -1,10 +1,11 @@
 <script lang="ts">
 	import * as api from '$lib/index';
 	import { onMount, tick, untrack } from 'svelte';
-	import { mdiArrowUp, mdiFolderOutline, mdiImageBrokenVariant, mdiMinus, mdiPlus } from '@mdi/js';
+	import { mdiArrowUp, mdiFolderOutline, mdiImageBrokenVariant, mdiInformationVariant } from '@mdi/js';
 	import Icon from '../elements/icon.svelte';
 	import CacheMessage from '../elements/cache-message.svelte';
 	import { galleryLayout, maxSize, MIN_SIZE, tilesBetween } from '$lib/constants/gallery';
+	import { galleryState, goBackTo, onStep, push } from '$lib/hooks/galleryHistory';
 	import { MAC_NOTCH } from '$lib/constants/pinch';
 	import { configStore } from '$lib/stores/config.store';
 	import { galleryOpen, removedPhotos, viewedPhoto } from '$lib/stores/viewer.store';
@@ -13,6 +14,7 @@
 	const IDLE_MS = 5 * 60000; // without any input, the slideshow goes on
 	const RETRY_MS = 3000; // while the server is still looking for photos
 	const SAVE_MS = 500;
+	const MIN_NAMED = 60; // smaller photos have no room for their name, in pixels
 	const PINCH_STEP = Math.log(1.18);
 	const TOUCHPAD_STEP = 40; // in pixels
 
@@ -68,16 +70,20 @@
 		} catch (err) {
 			if (isOld()) return;
 			// The last photo of the folder may have been deleted
-			const above = keepPlace ? folder.path.at(-2) : undefined;
-			if (above) return show(above.id);
+			if (keepPlace && folder.path.length > 1) return goUp();
 			message = (err as Error).message;
 			loaded = true;
 		}
 	}
 
-	function goUp() {
-		const above = folder.path.at(-2);
-		if (above) show(above.id);
+	// Folders open by going through the history, which has one entry for each folder of the path
+	const open = (wanted: string) => push({ folder: wanted }).then(() => show(wanted));
+	const goUp = () => folder.path.length > 1 && goBackTo(folder.path.length - 1);
+
+	function onHistory() {
+		const { gallery, folder: wanted = '' } = galleryState();
+		if (!gallery) $galleryOpen = false;
+		else if (wanted !== id) show(wanted);
 	}
 
 	// Photos were deleted or put back
@@ -110,6 +116,22 @@
 		const wanted = Math.max(MIN_SIZE, Math.min(largest, from + steps));
 		if (wanted === shownSize) return;
 		keepMiddle(() => (size = wanted));
+		saveSoon();
+	}
+
+	// Larger photos are to the right
+	function onSlider(event: Event & { currentTarget: HTMLInputElement }) {
+		zoom(MIN_SIZE + largest - event.currentTarget.valueAsNumber, 0); // from 0, so it is the size itself
+	}
+
+	let names = $state($configStore.galleryNames !== false);
+
+	function toggleNames() {
+		names = !names;
+		saveSoon();
+	}
+
+	function saveSoon() {
 		window.clearTimeout(saveTimer);
 		saveTimer = window.setTimeout(save, SAVE_MS);
 	}
@@ -117,9 +139,9 @@
 	async function save() {
 		saveTimer = undefined;
 		try {
-			configStore.ps(await api.saveDeviceSettings({ gallerySize: size }));
+			configStore.ps(await api.saveDeviceSettings({ gallerySize: size, galleryNames: names }));
 		} catch (err) {
-			console.warn('Could not save the size:', err);
+			console.warn('Could not save the size and names:', err);
 		}
 	}
 
@@ -202,9 +224,13 @@
 		const touches = ['touchstart', 'touchmove', 'touchend', 'touchcancel'] as const;
 		for (const name of touches) window.addEventListener(name, onTouch, { capture: true, passive: false });
 		onInput();
+		if (galleryState().gallery) goBackTo(1); // the shield has changed
+		else push({ folder: '' });
 		show('');
+		const stopSteps = onStep(onHistory);
 		return () => {
 			stopped = true;
+			stopSteps();
 			for (const name of inputs) window.removeEventListener(name, onInput, true);
 			window.removeEventListener('keydown', onKey, true);
 			window.removeEventListener('wheel', onWheel, true);
@@ -234,24 +260,20 @@
 	}
 </script>
 
-{#snippet button(id: string, label: string, path: string, disabled: boolean, action: () => void)}
-	<button type="button" {id} class="tool" aria-label={label} title={label} {disabled} onmousedown={keepFocus} onclick={action}>
-		<Icon {path} size="1.4rem" ariaHidden />
-	</button>
-{/snippet}
-
 <section id="gallery" class="fixed inset-0 z-150 flex flex-col bg-frame-secondary text-frame-primary" aria-label="Gallery">
 	<!-- The symbol for deleted photos, the close button and the menu button are over its corners -->
 	<header>
 		<div class="way">
 		{#if folder.path.length > 1}
-			{@render button('gallery-up', 'One folder up', mdiArrowUp, false, goUp)}
+			<button type="button" id="gallery-up" class="tool" aria-label="One folder up" title="One folder up" onmousedown={keepFocus} onclick={goUp}>
+				<Icon path={mdiArrowUp} size="1.4rem" ariaHidden />
+			</button>
 		{/if}
 		<nav bind:this={crumbs} aria-label="Folders above">
 			{#each folder.path as { id, name }, i (id)}
 				{#if i}<span aria-hidden="true" class="opacity-60">/</span>{/if}
 				{#if i < folder.path.length - 1}
-					<button type="button" class="crumb" onmousedown={keepFocus} onclick={() => show(id)}>{name}</button>
+					<button type="button" class="crumb" onmousedown={keepFocus} onclick={() => goBackTo(i + 1)}>{name}</button>
 				{:else}
 					<span class="crumb" aria-current="page">{name}</span>
 				{/if}
@@ -261,8 +283,29 @@
 		</nav>
 		</div>
 		<div class="zoom">
-			{@render button('gallery-smaller', 'Smaller photos', mdiMinus, shownSize >= largest, () => zoom(1))}
-			{@render button('gallery-larger', 'Larger photos', mdiPlus, shownSize <= MIN_SIZE, () => zoom(-1))}
+			<!-- It gives the focus back, so that the space bar stays for the shield -->
+			<input
+				type="range"
+				id="gallery-size"
+				aria-label="Size of the photos"
+				min={MIN_SIZE}
+				max={largest}
+				value={MIN_SIZE + largest - shownSize}
+				oninput={onSlider}
+				onpointerup={() => list.focus({ preventScroll: true })}
+			/>
+			<button
+				type="button"
+				id="gallery-names"
+				class="tool"
+				aria-label="Show the names"
+				title="Show the names"
+				aria-pressed={names}
+				onmousedown={keepFocus}
+				onclick={toggleNames}
+			>
+				<Icon path={mdiInformationVariant} size="1.4rem" ariaHidden />
+			</button>
 		</div>
 	</header>
 	<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
@@ -286,12 +329,12 @@
 					title={name}
 					use:thumbnail={{ photo: cover, size: tile }}
 					onmousedown={keepFocus}
-					onclick={() => show(id)}
+					onclick={() => open(id)}
 				>
 					<img alt="" draggable="false" />
 					<span class="name">
 						<Icon path={mdiFolderOutline} size="1.1rem" class="flex-none" ariaHidden />
-						<span class="min-w-0 flex-auto truncate">{name}</span>
+						<span class="min-w-0 flex-auto truncate">{names ? name : ''}</span>
 						<span class="flex-none opacity-80">{count.toLocaleString()}</span>
 					</span>
 				</button>
@@ -310,6 +353,7 @@
 				>
 					<span class="broken"><Icon path={mdiImageBrokenVariant} size="1.6rem" ariaHidden /></span>
 					<img alt={name} draggable="false" />
+					{#if names && tile >= MIN_NAMED}<span class="name photo"><span class="min-w-0 truncate">{name}</span></span>{/if}
 				</div>
 			{/each}
 		</div>
@@ -349,7 +393,8 @@
 	.zoom {
 		display: flex;
 		flex: none;
-		gap: 0.5rem;
+		align-items: center;
+		gap: 0.75rem;
 		padding-left: 0.75rem;
 	}
 	.crumb {
@@ -370,12 +415,22 @@
 		border-radius: 0.5rem;
 		cursor: pointer;
 	}
-	.tool:hover:enabled {
+	.tool:hover,
+	.tool[aria-pressed='true'] {
 		background: color-mix(in srgb, currentColor 20%, transparent);
 	}
-	.tool:disabled {
-		cursor: default;
-		opacity: 0.35;
+	#gallery-size {
+		flex: auto;
+		width: 11rem;
+		min-width: 0;
+		accent-color: currentColor;
+		touch-action: none;
+	}
+	/* Large enough for a finger, like the sliders in the quick menu */
+	@media (pointer: coarse) {
+		#gallery-size {
+			height: 2.75rem;
+		}
 	}
 	.tile {
 		position: absolute;
@@ -420,6 +475,11 @@
 		font-size: 0.85rem;
 		text-align: left;
 	}
+	.name.photo {
+		padding: 1rem 0.35rem 0.25rem;
+		font-size: 0.7rem;
+		pointer-events: none;
+	}
 	.message {
 		position: absolute;
 		inset: var(--row) 0 auto;
@@ -439,9 +499,13 @@
 			margin-left: -3rem;
 		}
 		.zoom {
+			flex: 1 1 0;
+			min-width: 0;
 			height: var(--row);
-			margin-left: auto;
-			align-items: center;
+			padding-left: 0;
+		}
+		#gallery-size {
+			width: 5rem;
 		}
 		.message {
 			top: calc(var(--row) + 2.6rem);

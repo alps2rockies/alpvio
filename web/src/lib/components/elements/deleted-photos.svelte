@@ -377,8 +377,9 @@
 		min-width: 1.15rem;
 		padding: 0 0.25rem;
 		border-radius: 1rem;
-		background: var(--panel-color, #222);
-		color: #fff;
+		background: var(--panel-color);
+		color: var(--panel-text-color);
+		box-shadow: 0 0 0 1px color-mix(in srgb, currentColor 35%, transparent);
 		font-size: 0.7rem;
 		line-height: 1.15rem;
 		text-align: center;

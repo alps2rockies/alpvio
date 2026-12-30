@@ -245,7 +245,7 @@ you mark a source as Default on the [admin page](#photos-and-image-cache). All o
 screen at once, and back can't return to them. If the default source has no photos, the screen says so
 instead of showing others. It works even if that source is turned off for the normal slideshow.
 
-The space bar, a right click on the slideshow, the back button on the side of a mouse, three quick
+The space bar, a right click on the slideshow, the back button on the side of a mouse (except in the gallery), three quick
 presses of Escape, or a double tap on a touch screen turns the shield on too. Only its button in the menu
 turns it off. While no source is marked as Default, the right click and the back button do what they usually
 do in the browser.
@@ -303,9 +303,11 @@ any input.
 
 - **Folders** come first, each with a picture from it and the number of photos in it and further inside. Then
   come the photos, by file name. Files that the app can't show, such as videos, are left out.
-- **To go back up,** press a name in the path at the top, the arrow beside it, or Backspace.
+- **To go back up,** use the back button of your mouse, the browser or Android, press a name in the path at the
+  top, or press the arrow beside it. Back closes an open photo first, and at the top it closes the gallery.
 - **A click or a tap** opens a photo in the [large view](#open-one-photo), with everything it can do there.
-- **To zoom,** pinch, hold Ctrl and turn the scroll wheel, or press − and +. Each screen remembers its size.
+- **To zoom,** pinch, hold Ctrl and turn the scroll wheel, or use the slider at the top. Each screen remembers its size.
+- **The "i" button** shows or hides the names of folders and photos. Very small photos never show theirs.
 - With [the shield](#quick-settings) on, only the default source is there. Sources that are turned off are not shown.
 
 The first visit to a folder is slower, because its small copies are made then. To hide the button, turn off
@@ -431,6 +433,7 @@ The admin page is the easiest way to change settings. They are stored in `/confi
 | --- | --- | --- |
 | `gallery` | `true` | Shows the button for the [gallery](#gallery) |
 | `gallerySize` | `8` | 2 to 24, the number of photos along the longer side of the screen. Small screens show fewer, so that a photo is at least 60 pixels wide |
+| `galleryNames` | `true` | Shows the names of folders and photos in the gallery |
 
 ### Transitions
 

@@ -1,0 +1,60 @@
+import { pushState } from '$app/navigation';
+import { page } from '$app/state';
+import { galleryOpen, viewedPhoto } from '$lib/stores/viewer.store';
+import { get } from 'svelte/store';
+
+/*
+ * Each folder of the gallery on the way to the one that is open has an entry in the history of the
+ * browser, and so does a photo that is open there. So all ways to go back lead one step up: the button
+ * of the browser, the one on a mouse, and the gesture on Android.
+ */
+export interface GalleryState {
+	gallery?: number; // entries that belong to the gallery, up to this one
+	folder?: string;
+	photo?: boolean;
+}
+
+export const galleryState = () => page.state as GalleryState;
+
+const POP_MS = 500; // the longest wait for the browser
+let steps: Promise<unknown> = Promise.resolve(); // one at a time, because the browser goes back a little later
+
+const inTurn = (step: () => unknown) => (steps = steps.then(step));
+
+export const push = (state: GalleryState) =>
+	inTurn(() => pushState('', { gallery: (galleryState().gallery ?? 0) + 1, ...state } as App.PageState));
+
+function pop(entries: number) {
+	if (entries < 1) return;
+	return new Promise((resolve) => {
+		window.addEventListener('popstate', () => window.setTimeout(resolve), { once: true });
+		window.setTimeout(resolve, POP_MS);
+		history.go(-entries);
+	});
+}
+
+export const goBackTo = (entry: number) => inTurn(() => pop((galleryState().gallery ?? 0) - entry));
+
+/** Calls it after each step back or forward, once the new state is known */
+export function onStep(action: () => void) {
+	const listener = () => window.setTimeout(action);
+	window.addEventListener('popstate', listener);
+	return () => window.removeEventListener('popstate', listener);
+}
+
+/** Keeps the history right however the gallery or a photo in it was opened or closed */
+export function followGallery() {
+	let hadPhoto = false;
+	const stops = [
+		galleryOpen.subscribe((open) => {
+			if (!open) goBackTo(0);
+		}),
+		viewedPhoto.subscribe((photo) => {
+			if (!!photo === hadPhoto) return;
+			hadPhoto = !!photo;
+			if (photo && get(galleryOpen)) push({ folder: galleryState().folder, photo: true });
+			else if (!photo) inTurn(() => (galleryState().photo ? pop(1) : undefined));
+		})
+	];
+	return () => stops.forEach((stop) => stop());
+}
