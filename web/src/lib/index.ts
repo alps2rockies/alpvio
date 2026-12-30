@@ -118,6 +118,7 @@ export interface PhotoAround {
 	next: string;
 	version: string; // changes when the file does
 	folder: string; // only its name
+	parent: string; // the name of the folder above it, or empty at the top of a source
 	destructive: boolean; // photos can be deleted, by those who are signed in
 }
 

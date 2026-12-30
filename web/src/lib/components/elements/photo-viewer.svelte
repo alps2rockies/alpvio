@@ -1,7 +1,7 @@
 <script lang="ts">
 	import * as api from '$lib/index';
 	import { onMount, untrack } from 'svelte';
-	import { mdiChevronLeft, mdiChevronRight, mdiFolderOutline, mdiTrashCanOutline } from '@mdi/js';
+	import { mdiChevronLeft, mdiChevronRight, mdiInformationVariant, mdiTrashCanOutline } from '@mdi/js';
 	import DeletedPhotos from './deleted-photos.svelte';
 	import Icon from './icon.svelte';
 	import { cubicOut } from 'svelte/easing';
@@ -94,7 +94,7 @@
 		shown = undefined;
 		failed = false;
 		busy = canDelete = controls = others = nameShown = putAway = false;
-		folder = '';
+		folder = parent = '';
 		openedAt = performance.now();
 		onInput();
 		message = '';
@@ -102,10 +102,10 @@
 		appeared();
 		around = api.getPhotoAround(photo.id);
 		around.then(
-			({ next, folder: name }) => {
+			({ next, ...names }) => {
 				if ($viewedPhoto !== photo) return;
 				others = !!next;
-				folder = name;
+				({ folder, parent } = names);
 			},
 			() => {}
 		);
@@ -237,10 +237,10 @@
 				loadLarge(photo);
 				around = api.getPhotoAround(id);
 				around.then(
-					({ next, previous, folder: name }) => {
+					({ next, previous, ...names }) => {
 						if ($viewedPhoto !== photo) return;
 						others = !!next;
-						folder = name;
+						({ folder, parent } = names);
 						keepOnly([next, previous]);
 						if (next) loadBeside(next);
 						if (previous) loadBeside(previous);
@@ -476,8 +476,9 @@
 		if ($viewedPhoto) idleTimer = window.setTimeout(() => (busy ? onInput() : close()), IDLE_MS);
 	}
 
-	// The name of the folder that the photo is in
+	// The names of the folder that the photo is in and of the one above it
 	let folder = $state('');
+	let parent = $state('');
 	let nameShown = $state(false);
 	let nameTimer: number | undefined;
 
@@ -724,22 +725,22 @@
 			{@render arrow('next', 'Next photo in this folder', mdiChevronRight, 'right-0')}
 		{/if}
 		{#if folder && buttons}
-			<!-- As below -->
+			<!-- In line with the symbol for deleted photos. A click just beside it does nothing. -->
 			<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-			<div data-control="top" class="absolute top-0 right-0 p-4" onclick={(event) => use(event)}>
+			<div data-control="top" class="absolute top-0 right-0 p-3 pb-6 pl-6" onclick={(event) => use(event)}>
 				<button
 					type="button"
 					id="show-folder"
 					tabindex="-1"
 					data-control="folder"
 					data-shown
-					class="grid size-14 cursor-pointer place-items-center rounded-full bg-frame-panel/80 text-frame-panel-text"
-					aria-label="Show the folder name"
+					class="relative grid size-[2.1rem] cursor-pointer place-items-center rounded-lg bg-frame-secondary/50 text-frame-primary before:absolute before:-inset-[0.45rem] hover:bg-frame-secondary/80"
+					aria-label="Show the folder names"
 					aria-pressed={nameShown}
 					onmousedown={keepFocus}
 					onclick={(event) => use(event, toggleName)}
 				>
-					<Icon path={mdiFolderOutline} size="1.8rem" ariaHidden />
+					<Icon path={mdiInformationVariant} size="1.4rem" ariaHidden />
 				</button>
 			</div>
 		{/if}
@@ -748,12 +749,17 @@
 			<p
 				id="folder-name"
 				role="status"
-				class="pointer-events-none absolute left-1/2 w-max max-w-[calc(100vw-12rem)] -translate-x-1/2 truncate rounded-lg bg-frame-panel/80 px-4 py-2 text-frame-panel-text {deletedPhotos?.isLineShown()
+				class="pointer-events-none absolute left-1/2 flex w-max h-[2.1rem] max-w-[calc(100vw-7.5rem)] -translate-x-1/2 items-center gap-[0.5em] rounded-lg bg-frame-panel/80 px-3 text-[0.5rem] whitespace-nowrap text-frame-panel-text {deletedPhotos?.isLineShown()
 					? 'top-20'
-					: 'top-6'}"
+					: 'top-3'}"
 				out:fade={{ duration: 500 }}
 			>
-				{folder}
+				{#if parent}
+					<!-- Cut off first when there is no room for both -->
+					<span class="min-w-[2em] shrink-9999 truncate">{parent}</span>
+					<span>/</span>
+				{/if}
+				<span class="truncate">{folder}</span>
 			</p>
 		{/if}
 		{#if canDelete && buttons}

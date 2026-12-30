@@ -256,7 +256,7 @@ You can also use the arrows. They show when you move the mouse, and always on a 
 To look closer, turn the scroll wheel or pinch, up to 8 times. Then drag to move around. Zooming loads your
 original file, so it can take a moment to get sharp.
 
-The folder button at the top right shows the name of the photo's folder for 3 seconds.
+The "i" button at the top right shows the photo's folder and the one above it for 3 seconds.
 On a touch screen, press and hold the photo to hide the buttons, and again to bring them back.
 
 ### Back, pause and forward

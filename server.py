@@ -166,7 +166,7 @@ class Library:
     def beside(self, key, default_only):
         """The photos before and after this one in its folder, by file name. After the last comes the first."""
         source, path = self.find(key, default_only)
-        folder = os.path.dirname(path)
+        folder = os.path.normpath(os.path.dirname(path))
         known = self.sources.get(source, {})
         cached = self.neighbors.get(folder)
         if not cached or cached[0] != self.scanned:
@@ -189,9 +189,11 @@ class Library:
         else:  # vanished meanwhile, so what would be beside it
             at = sum(natural(os.path.basename(known[k])) < natural(os.path.basename(path)) for k in ids)
             before, after = (ids[at - 1], ids[at % len(ids)]) if ids else (key, key)
-        top = os.path.normpath(folder) == os.path.normpath(self.roots[source])
+        root = os.path.normpath(self.roots[source])
+        # Nothing above a source is shown
+        name, above = [source if x == root else os.path.basename(x) for x in (folder, os.path.dirname(folder))]
         return {"previous": before if before != key else "", "next": after if after != key else "", "version": version_of(path),
-                "folder": source if top else os.path.basename(folder)}
+                "folder": name, "parent": "" if folder == root else above}
 
     def delete(self, key, version, default_only):
         """Moves a photo to the trash folder. Returns its entry in the list of deleted photos.
