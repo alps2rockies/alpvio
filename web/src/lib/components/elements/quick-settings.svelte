@@ -23,7 +23,7 @@
 	import { gridSpeeds, gridTiming, photoTime, slideFade } from '$lib/constants/timing';
 	import { shieldPending } from '$lib/stores/shield.store';
 	import { gridPhotoCount } from '$lib/stores/grid.store';
-	import { menuButtonShown, viewedPhoto } from '$lib/stores/viewer.store';
+	import { menuButtonShown, viewedPhoto, viewer } from '$lib/stores/viewer.store';
 	import { backgrounds } from '$lib/hooks/useTheme';
 	import { watchMouse } from '$lib/hooks/mouseOver';
 
@@ -32,6 +32,7 @@
 	const SHIELD_FLASH_MS = 1000;
 	const DOUBLE_TAP_MS = 350; // between the two taps, and the longest a tap can be
 	const DOUBLE_TAP_DISTANCE = 40;
+	const DRAG_DISTANCE = 10; // with a mouse, in pixels. Less is a click.
 	const BUTTON_HIDE_MS = 2000;
 	const FADE_AFTER_MS = 3000; // without any activity, the menu starts to fade out
 	const FADE_MS = 2250; // the same as in the style below
@@ -302,7 +303,7 @@
 		});
 	}
 
-	// The space bar, a right click, the back button of a mouse and a double tap only turn it on, so that no accident can bring the other photos back
+	// The space bar, a right click, the back button of a mouse, a double click and a double tap only turn it on, so that no accident can bring the other photos back
 	let shieldFlash = $state(false);
 	let flashTimer: number | undefined;
 
@@ -343,17 +344,30 @@
 		if (event.type === 'mousedown') shieldOn();
 	}
 
-	// A double click that starts on the opening picture. At the second press, before it can open a photo.
-	let onSplash = false;
+	// A double click, at the second press. The first click has opened or closed a photo by then, so what
+	// counts is where that one was: quick clicks on a symbol are for that symbol.
+	let mousePress: { x: number; y: number } | undefined; // the first one, if it can become a double click
+	let beforePress = { touch: false, open: false }; // the menu closes at the press itself
+	let doubleClicked = false;
 
 	function onMouseDown(event: MouseEvent) {
 		if (event.button !== 0) return;
-		if (event.detail === 1) onSplash = !!document.getElementById('logo');
-		if (event.detail !== 2 || !onSplash || !shieldReady()) return;
-		onSplash = false;
-		if ((event.target as Element).closest('[data-quick-settings], input')) return;
-		ignoreClick = true;
+		const target = event.target as Element;
+		if (event.detail < 2) {
+			const onSplash = !!document.getElementById('logo');
+			const forOther =
+				beforePress.touch ||
+				beforePress.open ||
+				!!target.closest('[data-quick-settings], [data-control], button, a, input');
+			mousePress = onSplash || !forOther ? { x: event.clientX, y: event.clientY } : undefined;
+			doubleClicked = false;
+		} else if (doubleClicked) ignoreClick = true; // a third click must not open a photo
+		if (event.detail !== 2 || !mousePress || !shieldReady()) return;
+		mousePress = undefined;
+		if (target.closest('[data-quick-settings], input')) return;
+		ignoreClick = doubleClicked = true;
 		shieldOn();
+		viewer.close(); // also a photo of the default source, so that it always ends at the slideshow
 	}
 
 	interface Tap {
@@ -372,6 +386,7 @@
 	function onTapStart(event: PointerEvent) {
 		ignoreClick = false;
 		press = undefined;
+		beforePress = { touch: event.pointerType === 'touch', open };
 		// On a Mac, Control and a click is a right click too
 		rightPress = event.pointerType !== 'touch' && (event.button === 2 || event.ctrlKey);
 		if (event.pointerType !== 'touch') return;
@@ -387,6 +402,8 @@
 	}
 
 	function onTapEnd(event: PointerEvent) {
+		const moved = mousePress ? Math.hypot(event.clientX - mousePress.x, event.clientY - mousePress.y) : 0;
+		if (moved > DRAG_DISTANCE) mousePress = undefined;
 		if (!press) return;
 		const tap = tapAt(event);
 		const second = !!lastTap && near(lastTap, press);
