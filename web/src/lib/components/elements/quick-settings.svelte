@@ -17,7 +17,7 @@
 	import Pinch from './pinch.svelte';
 	import StepSlider from './step-slider.svelte';
 	import { configStore } from '$lib/stores/config.store';
-	import { canMove, FRAME_SHAPES, frameShape, GRID_SIZES } from '$lib/constants/grid';
+	import { canMove, FRAME_SHAPES, frameShape, GRID_PANS, GRID_SIZES, GRID_ZOOMS, LARGEST_MOVING } from '$lib/constants/grid';
 	import { layouts } from '$lib/constants/pinch';
 	import { transitions } from '$lib/constants/transitions';
 	import { gridSpeeds, gridTiming, photoTime, slideFade } from '$lib/constants/timing';
@@ -504,16 +504,34 @@
 	});
 </script>
 
-{#snippet checkbox(key: 'imageZoom' | 'imagePan' | 'imageFill', text: string, disabled = false)}
-	<label class="flex items-center gap-3" class:opacity-50={disabled}>
+{#snippet checkbox(key: 'imageZoom' | 'imagePan' | 'imageFill', text: string)}
+	<label class="flex items-center gap-3">
 		<input
 			class="size-5"
 			type="checkbox"
 			checked={values[key]}
-			{disabled}
 			onchange={(event) => change({ [key]: event.currentTarget.checked })}
 		/>
 		{text}
+	</label>
+{/snippet}
+
+{#snippet movement(key: 'gridZoom' | 'gridPan', text: string, steps: number[])}
+	{@const value = values[key] ?? 0}
+	{@const shown = value ? `${value}%` : 'Off'}
+	<label class="block" class:opacity-50={!canMove(values)}>
+		<span class="flex justify-between">{text}<output>{shown}</output></span>
+		<input
+			id={key}
+			class="w-full"
+			type="range"
+			min="0"
+			max={steps.length - 1}
+			value={Math.max(0, steps.findLastIndex((x) => x <= value))}
+			aria-valuetext={shown}
+			disabled={!canMove(values)}
+			oninput={(event) => change({ [key]: steps[event.currentTarget.valueAsNumber] })}
+		/>
 	</label>
 {/snippet}
 
@@ -701,6 +719,13 @@
 						oninput={(event) => change({ gridShape: FRAME_SHAPES[event.currentTarget.valueAsNumber].value })}
 					/>
 				</label>
+				<div class="flex flex-col gap-3">
+					{@render movement('gridZoom', 'Zoom', GRID_ZOOMS)}
+					{@render movement('gridPan', 'Pan', GRID_PANS)}
+					{#if !canMove(values)}
+						<p class="text-sm opacity-75">Zoom and pan are off from grid size {LARGEST_MOVING + 1}.</p>
+					{/if}
+				</div>
 			{/if}
 			<label class="row">
 				Transition
@@ -729,16 +754,12 @@
 			{/if}
 			<div class="flex items-center gap-3">
 				<div class="flex min-w-0 flex-auto flex-col gap-3">
-					<div>
+					{#if !isGrid}
 						<div class="grid grid-cols-2 gap-3">
-							{@render checkbox('imageZoom', 'Zoom', !canMove(values))}
-							{@render checkbox('imagePan', 'Pan', !canMove(values))}
+							{@render checkbox('imageZoom', 'Zoom')}
+							{@render checkbox('imagePan', 'Pan')}
 						</div>
-						{#if !canMove(values)}
-							<p class="mt-1 text-sm opacity-75">Off at grid size 10 and up</p>
-						{/if}
-					</div>
-					{#if isGrid}
+					{:else}
 						<label class="flex items-center gap-3">
 							<input
 								class="size-5"

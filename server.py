@@ -18,7 +18,7 @@ WEB = HERE / "web" / "build"
 
 DEFAULTS = {
     "photoTime": 20, "fadeTime": 1, "transition": "fade", "gridSpeed": 4, "layout": "splitview",
-    "gridSize": 5, "gridShape": "4:3",
+    "gridSize": 5, "gridShape": "4:3", "gridZoom": 20, "gridPan": 0,
     "imageZoom": True, "imagePan": False, "imageFill": False,
     "showAlbumName": False, "style": "none", "language": "en",
     "baseFontSize": None, "theme": "night", "background": "blur", "borderSize": 2,
@@ -843,10 +843,10 @@ def render(path, max_size, cache):
 BOOLEANS = ("destructive", "defaultOnly", "fullscreenOnTap", "keepAwake", "gridWideCells", "imageZoom", "imagePan", "imageFill", "showAlbumName")
 NUMBERS = {"gridSpeed": (1, 400), "photoTime": (1, 3600), "fadeTime": (0, 5), "photosAtOnce": (1, 40),
            "interval": (1, 3600), "transitionDuration": (0, 5), "gridInterval": (0.1, 5), "gridChangeCount": (1, 30),
-           "gridColumns": (1, 20), "gridRows": (1, 20), "gridSize": (1, 22),
+           "gridColumns": (1, 20), "gridRows": (1, 20), "gridSize": (1, 22), "gridZoom": (0, 35), "gridPan": (0, 25),
            "borderSize": (0, 40), "accentColor": (0, 35), "cacheLimit": (0, 1000),
            "maxImageSize": (256, 7680), "rescanSeconds": (10, 86400), "photosProcessed": (4, 10)}
-INTEGERS = ("gridSpeed", "photosAtOnce", "gridColumns", "gridRows", "gridSize", "gridChangeCount", "borderSize", "accentColor", "maxImageSize",
+INTEGERS = ("gridSpeed", "photosAtOnce", "gridColumns", "gridRows", "gridSize", "gridZoom", "gridPan", "gridChangeCount", "borderSize", "accentColor", "maxImageSize",
             "rescanSeconds", "photosProcessed")
 TENTHS = ("photoTime", "fadeTime", "transitionDuration", "gridInterval", "cacheLimit")
 AUTOMATIC = {"fadeTime": 1, "photosAtOnce": 1}  # one beta stored None, which now means these
@@ -962,10 +962,19 @@ def convert_accent(old):
     return {"accent": nearest if position else "contrast"}
 
 
+def convert_zoom(old):
+    """One beta used the checkboxes of the other layouts for the grid, with these amounts."""
+    return {"gridZoom": 20 if {**DEFAULTS, **old}["imageZoom"] else 0}
+
+
+def convert_pan(old):
+    return {"gridPan": 10 if {**DEFAULTS, **old}["imagePan"] else 0}
+
+
 # What a screen's own menu may change. It needs only the access token, not the admin password.
 QUICK_SETTINGS = ("transition", "gridSpeed", "photoTime", "fadeTime", "layout", "gridSize", "gridShape",
                   "imageZoom", "imagePan", "imageFill", "theme", "background",
-                  "borderSize", "gridWideCells", "defaultOnly")
+                  "borderSize", "gridWideCells", "gridZoom", "gridPan", "defaultOnly")
 
 
 class Devices:
@@ -1016,7 +1025,7 @@ class Devices:
             newer = {k: known.pop(k) for k in (
                 "theme", "background", "borderSize", "gridWideCells", "gridSize", "gridShape",
                 "accentColor", "fullscreenOnTap", "keepAwake", "photoTime", "fadeTime", "photosAtOnce",
-                "gridSpeed", "accent", "transition", "defaultOnly") if k in known}
+                "gridSpeed", "accent", "transition", "defaultOnly", "gridZoom", "gridPan") if k in known}
             if known.get("layout") == "quadview":
                 newer["layout"], known["layout"] = "quadview", "tripleview"
             for number, low, high in (("gridColumns", 1, 16), ("gridRows", 1, 16), ("gridChangeCount", 1, 10),
@@ -1474,12 +1483,13 @@ def main():
         convert_grid(item["settings"], user)
     convert_grid(user, {})
     # Only once each: afterwards the new setting counts, and the older ones may be out of date
-    for new, convert in (("photoTime", convert_timing), ("gridSpeed", convert_speed), ("accent", convert_accent)):
+    for new, convert in (("photoTime", convert_timing), ("gridSpeed", convert_speed), ("accent", convert_accent),
+                         ("gridZoom", convert_zoom), ("gridPan", convert_pan)):
         if user and new not in user:
             shared = convert(user)
             for item in devices.items.values():
                 own = convert({**user, **item["settings"]})
-                item["settings"].update({k: v for k, v in own.items() if v != shared[k]})
+                item["settings"].update({k: v for k, v in own.items() if v != shared[k] and k not in item["settings"]})
             devices.save()
             user.update(shared)
             moved[new] = user[new]

@@ -34,6 +34,8 @@
 		'gridSize',
 		'gridShape',
 		'gridWideCells',
+		'gridZoom',
+		'gridPan',
 		...(isGrid ? ['photoTime'] : [])
 	]);
 	const restartOn = $derived(
