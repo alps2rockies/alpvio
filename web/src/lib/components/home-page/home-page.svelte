@@ -16,7 +16,7 @@
 	import ClickControls from '../elements/click-controls.svelte';
 	import { removedPhotos, viewedPhoto } from '$lib/stores/viewer.store';
 	import { page } from '$app/state';
-	import { ProgressBarLocation, ProgressBarStatus } from '../elements/progress-bar.types';
+	import { ProgressBarStatus } from '../elements/progress-bar.types';
 	import { photoTime } from '$lib/constants/timing';
 	import { isImageAsset, isVideoAsset, isWideAsset } from '$lib/constants/asset-type';
 
@@ -592,7 +592,6 @@
 			<AssetComponent
 				showLocation={$configStore.showImageLocation}
 				interval={currentDuration}
-				showPhotoDate={$configStore.showPhotoDate}
 				showImageDesc={$configStore.showImageDesc}
 				showPeopleDesc={$configStore.showPeopleDesc}
 				showTagsDesc={$configStore.showTagsDesc}
@@ -651,8 +650,6 @@
 
 		<ProgressBar
 			duration={currentDuration}
-			hidden={!$configStore.showProgressBar}
-			location={ProgressBarLocation.Bottom}
 			bind:this={progressBar}
 			bind:status={progressBarStatus}
 			onDone={handleDone}

@@ -1,16 +1,13 @@
 <script lang="ts">
 	import { type AlbumResponseDto, type AssetResponseDto } from '$lib/immichFrameApi';
-	import { format } from 'date-fns';
-	import * as locale from 'date-fns/locale';
 	import { configStore } from '$lib/stores/config.store';
 	import Icon from './icon.svelte';
-	import { mdiCalendar, mdiMapMarker, mdiAccount, mdiText, mdiImageAlbum, mdiTag } from '@mdi/js';
+	import { mdiMapMarker, mdiAccount, mdiText, mdiImageAlbum, mdiTag } from '@mdi/js';
 
 	interface Props {
 		asset: AssetResponseDto;
 		albums: AlbumResponseDto[];
 		showLocation: boolean;
-		showPhotoDate: boolean;
 		showImageDesc: boolean;
 		showPeopleDesc: boolean;
 		showTagsDesc: boolean;
@@ -22,7 +19,6 @@
 		asset,
 		albums,
 		showLocation,
-		showPhotoDate,
 		showImageDesc,
 		showPeopleDesc,
 		showTagsDesc,
@@ -46,18 +42,7 @@
 
 		return Array.from(locationParts).join(', ');
 	}
-	let assetDate = $derived(asset.exifInfo?.dateTimeOriginal);
 	let desc = $derived(asset.exifInfo?.description ?? '');
-	let time = $derived(assetDate ? new Date(assetDate) : null);
-	const selectedLocale = $configStore.language;
-
-	const localeToUse =
-		(selectedLocale && locale[selectedLocale as keyof typeof locale]) || locale.enUS;
-	let formattedDate = $derived(
-		time
-			? format(time, $configStore.photoDateFormat ?? 'dd.MM.yyyy', { locale: localeToUse })
-			: null
-	);
 	let location = $derived(
 		formatLocation(
 			$configStore.imageLocationFormat ?? 'City,State,Country',
@@ -70,7 +55,7 @@
 	let availableTags = $derived(asset.tags?.filter((x) => x.name));
 </script>
 
-{#if showPhotoDate || showLocation || showImageDesc || showPeopleDesc || showTagsDesc || showAlbumName}
+{#if showLocation || showImageDesc || showPeopleDesc || showTagsDesc || showAlbumName}
 	<div
 		id="imageinfo"
 		class="immichframe_image_metadata absolute bottom-0 right-0 max-w-full z-100 text-frame-primary [filter:var(--frame-halo)] p-1 text-right
@@ -78,12 +63,6 @@
 		{$configStore.style == 'transition' ? 'bg-linear-to-l from-frame-secondary from-0% pl-10' : ''}
 		{$configStore.style == 'blur' ? 'backdrop-blur-lg rounded-tl-2xl' : ''}	"
 	>
-		{#if showPhotoDate && formattedDate}
-			<p id="photodate" class="info-item">
-				<Icon path={mdiCalendar} class="info-icon" />
-				<span class="info-text" class:short-text={split}>{formattedDate}</span>
-			</p>
-		{/if}
 		{#if showImageDesc && desc}
 			<p id="imagedescription" class="info-item">
 				<Icon path={mdiText} class="info-icon" />

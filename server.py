@@ -20,7 +20,6 @@ DEFAULTS = {
     "photoTime": 20, "fadeTime": 1, "transition": "fade", "gridSpeed": 4, "layout": "splitview",
     "gridSize": 5, "gridShape": "4:3",
     "imageZoom": True, "imagePan": False, "imageFill": False,
-    "showProgressBar": True, "showPhotoDate": True, "photoDateFormat": "MM/dd/yyyy",
     "showAlbumName": False, "style": "none", "language": "en",
     "baseFontSize": None, "theme": "night", "background": "blur", "borderSize": 2,
     "gridWideCells": True, "accent": "contrast",
@@ -841,7 +840,7 @@ def render(path, max_size, cache):
     return data, "image/jpeg"
 
 
-BOOLEANS = ("destructive", "defaultOnly", "fullscreenOnTap", "keepAwake", "gridWideCells", "imageZoom", "imagePan", "imageFill", "showProgressBar", "showPhotoDate", "showAlbumName")
+BOOLEANS = ("destructive", "defaultOnly", "fullscreenOnTap", "keepAwake", "gridWideCells", "imageZoom", "imagePan", "imageFill", "showAlbumName")
 NUMBERS = {"gridSpeed": (1, 400), "photoTime": (1, 3600), "fadeTime": (0, 5), "photosAtOnce": (1, 40),
            "interval": (1, 3600), "transitionDuration": (0, 5), "gridInterval": (0.1, 5), "gridChangeCount": (1, 30),
            "gridColumns": (1, 20), "gridRows": (1, 20), "gridSize": (1, 22),
@@ -860,13 +859,13 @@ CHOICES = {"gridShape": tuple(FRAME_SHAPES), "layout": ("single", "splitview", "
            "theme": ("night", "day", "auto"),
            "background": ("blur", "black", "offblack", "darkgrey", "grey", "lightgrey", "white")}
 PATTERNS = {
-    "photoDateFormat": r"(?:dd?|M{1,4}|yyyy|yy|E{1,4}|HH?|hh?|mm|a|[ ,./:-]){1,40}",
     "language": r"[a-z]{2}([A-Z]{2})?",
     "baseFontSize": r"\d{1,3}(px|%|em|rem)",
 }
 OPTIONAL = ("baseFontSize",)
 OLD_ACCENTS = {"red": "blue", "green": "blue"}
-RETIRED = ("primaryColor", "secondaryColor")  # replaced by the day and night looks
+RETIRED = ("primaryColor", "secondaryColor",  # replaced by the day and night looks
+           "showProgressBar", "showPhotoDate", "photoDateFormat")  # the bar and the date are gone
 
 
 def is_name_list(value):

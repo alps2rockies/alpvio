@@ -1,13 +1,12 @@
 <script lang="ts">
+	// Times how long photos stay. It shows nothing.
 	import { onMount, untrack } from 'svelte';
 	import { Tween } from 'svelte/motion';
-	import { ProgressBarLocation, ProgressBarStatus } from './progress-bar.types';
+	import { ProgressBarStatus } from './progress-bar.types';
 
 	interface Props {
 		autoplay?: boolean;
 		status?: ProgressBarStatus;
-		location?: ProgressBarLocation;
-		hidden?: boolean;
 		duration?: number;
 		onDone: () => void | Promise<void>;
 		onPlaying?: () => void;
@@ -17,8 +16,6 @@
 	let {
 		autoplay = false,
 		status = $bindable(ProgressBarStatus.Paused),
-		location = ProgressBarLocation.Bottom,
-		hidden = false,
 		duration = 5,
 		onDone,
 		onPlaying = () => {},
@@ -77,12 +74,3 @@
 		await progress.set(0);
 	};
 </script>
-
-{#if !hidden}
-	<span
-		id="progressbar"
-		class="fixed left-0 h-[3px] bg-frame-primary z-1000
-		{location == ProgressBarLocation.Top ? 'top-0' : 'bottom-0'}"
-		style:width={`${progress.current * 100}%`}
-	></span>
-{/if}
