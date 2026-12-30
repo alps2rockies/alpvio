@@ -194,6 +194,8 @@ export type ClientSettingsDto = {
     accent?: string;
     fullscreenOnTap?: boolean;
     keepAwake?: boolean;
+    gallery?: boolean; // its button shows on this screen
+    gallerySize?: number;
     gridWideCells?: boolean;
     defaultOnly?: boolean; // this screen shows only the default source
     tokenMissing?: boolean; // the server has no access token, so anyone can see the photos

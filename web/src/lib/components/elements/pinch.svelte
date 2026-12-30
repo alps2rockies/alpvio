@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import type { ClientSettingsDto } from '$lib/immichFrameApi';
-	import { viewedPhoto } from '$lib/stores/viewer.store';
+	import { slideshowWaits } from '$lib/stores/viewer.store';
 	import { MAC_NOTCH, pinchTarget, stepTarget } from '$lib/constants/pinch';
 
 	interface Props {
@@ -35,7 +35,7 @@
 	function onDown(event: PointerEvent) {
 		if (event.pointerType !== 'touch') return;
 		if (event.isPrimary) fingers.clear(); // no other finger is down, even if its end was missed
-		if (inMenu(event) || $viewedPhoto) return;
+		if (inMenu(event) || $slideshowWaits) return;
 		fingers.set(event.pointerId, { x: event.clientX, y: event.clientY });
 		if (fingers.size === 2) {
 			startDistance = distance();
@@ -77,7 +77,7 @@
 	let wheelTimer: number | undefined;
 
 	function onWheel(event: WheelEvent) {
-		if (event.ctrlKey || event.shiftKey || inMenu(event) || $viewedPhoto || !event.deltaY) return;
+		if (event.ctrlKey || event.shiftKey || inMenu(event) || $slideshowWaits || !event.deltaY) return;
 		const now = wheelNotches(event);
 		window.clearTimeout(wheelTimer);
 		wheelTimer = window.setTimeout(onWheelEnd, WHEEL_END_MS);
@@ -117,7 +117,7 @@
 		if (label) hideLabel(LABEL_MS);
 		if (!wheelSteps) return;
 		wheelSteps = 0;
-		if (!$viewedPhoto) apply();
+		if (!$slideshowWaits) apply();
 	}
 
 	function onCancel(event: PointerEvent) {

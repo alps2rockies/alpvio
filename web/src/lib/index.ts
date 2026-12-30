@@ -54,9 +54,9 @@ export const setBearer = () => {
 
 export class TokenNeeded extends Error {}
 
-const deviceRequest = async (body?: string, path = '/api/Device') => {
-	const client = encodeURIComponent(get(clientIdentifierStore));
-	const res = await fetch(`${path}?clientIdentifier=${client}`, {
+const deviceRequest = async (body?: string, path = '/api/Device', values: Record<string, string> = {}) => {
+	const query = new URLSearchParams({ clientIdentifier: get(clientIdentifierStore), ...values });
+	const res = await fetch(`${path}?${query}`, {
 		method: body ? 'POST' : 'GET',
 		headers: { Authorization: 'Bearer ' + get(authSecretStore), 'Content-Type': 'application/json' },
 		body
@@ -67,6 +67,15 @@ const deviceRequest = async (body?: string, path = '/api/Device') => {
 };
 
 export const getDevice = (): Promise<{ name: string }> => deviceRequest();
+
+export interface GalleryFolder {
+	path: { id: string; name: string }[]; // from the top to this folder
+	folders: { id: string; name: string; count: number; cover: string }[]; // the cover is the id of a photo
+	photos: { id: string; name: string }[];
+}
+
+/** Without an id, it is the top of the gallery */
+export const getGalleryFolder = (id: string): Promise<GalleryFolder> => deviceRequest(undefined, '/api/Gallery', { folder: id });
 
 // Saves settings for this screen only. Returns the settings it should now use.
 export const saveDeviceSettings = (changes: ClientSettingsDto): Promise<ClientSettingsDto> =>

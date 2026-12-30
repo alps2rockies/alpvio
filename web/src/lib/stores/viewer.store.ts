@@ -1,4 +1,4 @@
-import { writable } from 'svelte/store';
+import { derived, writable } from 'svelte/store';
 
 export interface ViewedPhoto {
 	id: string;
@@ -9,6 +9,11 @@ export interface ViewedPhoto {
 
 // The photo that is open over the slideshow, which waits meanwhile
 export const viewedPhoto = writable<ViewedPhoto | undefined>(undefined);
+
+// Whether the gallery is open over the slideshow
+export const galleryOpen = writable(false);
+
+export const slideshowWaits = derived([viewedPhoto, galleryOpen], ([photo, gallery]) => !!photo || gallery);
 
 // Whether the quick settings button shows. The symbol for deleted photos shows with it.
 export const menuButtonShown = writable(false);

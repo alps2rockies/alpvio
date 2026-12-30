@@ -14,7 +14,7 @@
 	import { playSplash } from '$lib/splash';
 	import CacheMessage from '../elements/cache-message.svelte';
 	import ClickControls from '../elements/click-controls.svelte';
-	import { removedPhotos, viewedPhoto } from '$lib/stores/viewer.store';
+	import { removedPhotos, slideshowWaits } from '$lib/stores/viewer.store';
 	import { page } from '$app/state';
 	import { ProgressBarStatus } from '../elements/progress-bar.types';
 	import { photoTime } from '$lib/constants/timing';
@@ -194,7 +194,7 @@
 
 			if (currentEpoch !== transitionEpoch) return;
 
-			if ($viewedPhoto) await hold();
+			if ($slideshowWaits) await hold();
 			else {
 				await assetComponent?.play?.();
 				progressBar.play();
@@ -232,10 +232,10 @@
 		});
 	});
 
-	// Waits while a photo is open over it
+	// Waits while a photo or the gallery is open over it
 	let held = false;
 	$effect(() => {
-		const viewing = !!$viewedPhoto;
+		const viewing = $slideshowWaits;
 		untrack(async () => {
 			if (viewing === held) return;
 			held = viewing;
@@ -547,7 +547,7 @@
 		isHandlingAssetTransition = true;
 		getNextAssets().finally(() => {
 			isHandlingAssetTransition = false;
-			if ($viewedPhoto) hold();
+			if ($slideshowWaits) hold();
 			else progressBar?.play();
 		});
 
@@ -644,7 +644,7 @@
 		</div>
 
 		<KeyboardShortcuts {next} {back} pause={togglePause} />
-		{#if assetsState.loaded && !$viewedPhoto}
+		{#if assetsState.loaded && !$slideshowWaits}
 			<ClickControls {next} {back} pause={togglePause} paused={userPaused} />
 		{/if}
 

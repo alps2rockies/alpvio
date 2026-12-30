@@ -4,11 +4,13 @@
 	import { MediaQuery } from 'svelte/reactivity';
 	import HomePage from '$lib/components/home-page/home-page.svelte';
 	import GridPage from '$lib/components/grid-page/grid-page.svelte';
+	import GalleryPage from '$lib/components/gallery-page/gallery-page.svelte';
 	import PhotoViewer from '$lib/components/elements/photo-viewer.svelte';
 	import TouchScreen from '$lib/components/elements/touch-screen.svelte';
 	import QuickSettings from '$lib/components/elements/quick-settings.svelte';
 	import TokenWarning from '$lib/components/elements/token-warning.svelte';
 	import { configStore } from '$lib/stores/config.store';
+	import { galleryOpen } from '$lib/stores/viewer.store';
 	import { shieldPending } from '$lib/stores/shield.store';
 	import { clientIdentifierStore } from '$lib/stores/persist.store';
 	import { applyTheme } from '$lib/hooks/useTheme';
@@ -25,6 +27,8 @@
 		'accent',
 		'fullscreenOnTap',
 		'keepAwake',
+		'gallery',
+		'gallerySize',
 		'fadeTime',
 		'transition',
 		'imageZoom',
@@ -59,6 +63,10 @@
 		}
 	}
 
+	$effect(() => {
+		if ($configStore.gallery === false) $galleryOpen = false;
+	});
+
 	onMount(() => {
 		const timer = window.setInterval(checkConfig, CONFIG_CHECK_MS);
 		return () => window.clearInterval(timer);
@@ -82,6 +90,12 @@
 {/if}
 <QuickSettings />
 <PhotoViewer />
+<!-- After the photo viewer, which gets the keys first. It starts over when the shield changes. -->
+{#if $galleryOpen && $shieldPending === undefined}
+	{#key `${$configStore.defaultOnly} ${$configStore.defaultSource}`}
+		<GalleryPage />
+	{/key}
+{/if}
 <TouchScreen />
 {#if $configStore.tokenMissing}
 	<TokenWarning />

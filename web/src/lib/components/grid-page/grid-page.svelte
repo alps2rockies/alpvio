@@ -7,7 +7,7 @@
 	import { enter, leave, pickKind, type Kind } from '$lib/constants/transitions';
 	import { gridTiming } from '$lib/constants/timing';
 	import { gridPhotoCount } from '$lib/stores/grid.store';
-	import { removedPhotos, viewedPhoto } from '$lib/stores/viewer.store';
+	import { removedPhotos, slideshowWaits } from '$lib/stores/viewer.store';
 	import { authSecretStore, clientIdentifierStore } from '$lib/stores/persist.store';
 	import { applyBaseFontSize } from '$lib/hooks/useTheme';
 	import { page } from '$app/state';
@@ -369,7 +369,7 @@
 	// Changes are timed from the one before, so that their own work doesn't slow down the grid
 	function schedule(from = performance.now()) {
 		stopTimer();
-		if (stopped || turning || $viewedPhoto || status === ProgressBarStatus.Paused) return;
+		if (stopped || turning || $slideshowWaits || status === ProgressBarStatus.Paused) return;
 		const due = Math.max(from + timing.gap * 1000, performance.now());
 		timer = window.setTimeout(() => {
 			change();
@@ -652,9 +652,9 @@
 		if (filled) fill().then(() => !stopped && fillEmptyCells(0));
 	}
 
-	// Waits while a photo is open over it
+	// Waits while a photo or the gallery is open over it
 	$effect(() => {
-		const viewing = !!$viewedPhoto;
+		const viewing = $slideshowWaits;
 		untrack(() => {
 			if (viewing) stopTimer();
 			else if (filled) schedule();
@@ -739,7 +739,7 @@
 						<img
 							class="h-full w-full {$configStore.imageFill ? 'object-cover' : 'object-contain'}"
 							class:moving={movement}
-							class:still={status === ProgressBarStatus.Paused || !!$viewedPhoto}
+							class:still={status === ProgressBarStatus.Paused || $slideshowWaits}
 							style:--from={movement?.from}
 							style:--to={movement?.to}
 							src={photo.url}
@@ -755,7 +755,7 @@
 		{/if}
 		<CacheMessage {waiting} />
 		<KeyboardShortcuts {next} {back} pause={togglePause} />
-		{#if !loading && !$viewedPhoto}
+		{#if !loading && !$slideshowWaits}
 			<ClickControls
 				{next}
 				{back}

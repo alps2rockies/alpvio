@@ -6,6 +6,7 @@
 		mdiCog,
 		mdiFullscreen,
 		mdiFullscreenExit,
+		mdiImageMultipleOutline,
 		mdiMenu,
 		mdiShieldCheck,
 		mdiShieldOutline,
@@ -23,7 +24,7 @@
 	import { gridSpeeds, gridTiming, photoTime, slideFade } from '$lib/constants/timing';
 	import { shieldPending } from '$lib/stores/shield.store';
 	import { gridPhotoCount } from '$lib/stores/grid.store';
-	import { menuButtonShown, viewedPhoto } from '$lib/stores/viewer.store';
+	import { galleryOpen, menuButtonShown, viewedPhoto } from '$lib/stores/viewer.store';
 	import { backgrounds } from '$lib/hooks/useTheme';
 	import { watchMouse } from '$lib/hooks/mouseOver';
 
@@ -55,7 +56,8 @@
 	let panel: HTMLElement | undefined = $state();
 	let open = $state(false);
 	let buttonVisible = $state(false);
-	$effect(() => menuButtonShown.set(buttonVisible || open));
+	const buttonsShown = $derived(buttonVisible || open || $galleryOpen); // always over the gallery
+	$effect(() => menuButtonShown.set(buttonsShown));
 	let screenName = $state('');
 	let message = $state('');
 	let unsaved: api.ClientSettingsDto = $state({});
@@ -431,6 +433,11 @@
 		ignoreClick = false;
 	}
 
+	function toggleGallery() {
+		close();
+		$galleryOpen = !$galleryOpen;
+	}
+
 	async function openAdmin(event: MouseEvent) {
 		event.preventDefault();
 		await save();
@@ -536,10 +543,10 @@
 <Pinch {values} onchange={onPinch} />
 
 <div bind:this={root} data-quick-settings>
-	{#if buttonVisible || open}
+	{#if buttonsShown}
 		<!-- The invisible edge around it keeps it easy to tap -->
 		<button
-			class:fading
+			class:fading={fading && !$galleryOpen}
 			class="fixed top-3 right-3 z-200 grid size-[2.1rem] cursor-pointer place-items-center rounded-lg bg-frame-secondary/50 text-frame-primary before:absolute before:-inset-[0.45rem] hover:bg-frame-secondary/80"
 			aria-label={open ? 'Close quick settings' : 'Quick settings'}
 			aria-expanded={open}
@@ -547,6 +554,18 @@
 		>
 			<Icon path={open ? mdiClose : mdiMenu} size="1.4rem" ariaHidden />
 		</button>
+		{#if $configStore.gallery}
+			<button
+				id="gallery-button"
+				class:fading={fading && !$galleryOpen}
+				class="fixed top-3 right-[3.75rem] z-200 grid size-[2.1rem] cursor-pointer place-items-center rounded-lg bg-frame-secondary/50 text-frame-primary before:absolute before:-inset-[0.45rem] hover:bg-frame-secondary/80"
+				aria-label={$galleryOpen ? 'Back to the slideshow' : 'Gallery'}
+				title={$galleryOpen ? 'Back to the slideshow' : 'Gallery'}
+				onclick={toggleGallery}
+			>
+				<Icon path={$galleryOpen ? mdiClose : mdiImageMultipleOutline} size="1.4rem" ariaHidden />
+			</button>
+		{/if}
 	{/if}
 
 	{#if open}

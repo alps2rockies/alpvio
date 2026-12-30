@@ -23,7 +23,7 @@ DEFAULTS = {
     "showAlbumName": False, "style": "none", "language": "en",
     "baseFontSize": None, "theme": "night", "background": "blur", "borderSize": 2,
     "gridWideCells": True, "accent": "contrast",
-    "fullscreenOnTap": True, "keepAwake": True,
+    "fullscreenOnTap": True, "keepAwake": True, "gallery": True, "gallerySize": 8,
     "cacheLimit": 0, "maxImageSize": 2560, "rescanSeconds": 300, "photosProcessed": 4,
     "sourcesOff": [], "defaultSource": "", "destructive": False,
 }
@@ -43,6 +43,8 @@ class Library:
         self.sources = {}  # name: {id: file as text, which takes less memory than a Path}, also for sources that are off
         self.ids, self.scanned = [], 0.0  # ids: of the photos in sources that are on. scanned: when the last scan ended, 0 during the first one
         self.default_ids = []
+        self.folders_in = {}  # name of a source: the ids of the photos in each of its folders, by the path inside it
+        self.trees = {}  # name of a source: its Tree, made when the gallery first needs it
         self.shown = {}  # screen, and whether it shows only the default source: ids of the photos it got since it last started over
         self.reported = set()  # folders that can't be read, to log each only once
         self.roots = {}  # name: folder
@@ -76,20 +78,21 @@ class Library:
             names = sorted(folders, key=lambda name: (name != self.default, name.lower()))
             with self.lock:  # each source keeps its photos until it has been scanned again
                 self.sources = {name: self.sources.get(name, {}) for name in names}
+                self.folders_in = {name: self.folders_in.get(name, {}) for name in names}
+                self.trees = {name: tree for name, tree in self.trees.items() if name in folders}
                 self.roots = folders
                 self.moved.clear()
                 self.select()
             for name in names:
                 if first:
                     print(f"Looking for photos in {name}")
-                found = self.scan_source(name, folders[name])
+                found, inside = self.scan_source(name, folders[name])
                 with self.lock:
                     for (source, key), path in self.moved.items():
-                        if source == name and path:
-                            found[key] = path
-                        elif source == name:
-                            found.pop(key, None)
-                    self.sources[name] = found
+                        if source == name:
+                            self.put(found, inside, key, path, folders[name])
+                    self.sources[name], self.folders_in[name] = found, inside
+                    self.trees.pop(name, None)
                     self.select()
                 if first:
                     print(f"Source {name}: {len(found)} photos{' (off)' if name in self.off else ''}")
@@ -129,16 +132,35 @@ class Library:
 
     def scan_source(self, source, root):
         # Kept simple and quick, because there can be more than a million photos
-        found, start = {}, len(str(root))
+        found, folders, start = {}, {}, len(str(root))
         for folder, dirs, names in os.walk(str(root), onerror=self.report):
             dirs[:] = [d for d in dirs if not d.startswith((".", "@"))]
             inside = folder[start:].replace(os.sep, "/").strip("/")
             # With the source, because two sources can have files with the same name
             prefix = f"{source}/{inside}/" if inside else f"{source}/"
+            ids = []
             for name in names:
                 if self.is_photo(name):
-                    found[self.photo_id(prefix + name)] = os.path.join(folder, name)
-        return found
+                    ids.append(key := self.photo_id(prefix + name))
+                    found[key] = os.path.join(folder, name)
+            if ids:
+                folders[inside] = ids
+        return found, folders
+
+    @staticmethod
+    def put(found, folders, key, path, root):
+        """Adds a photo that was put back, or without a path removes one."""
+        old = found.pop(key, None)
+        if path:
+            found[key] = path
+        if not (old or path):
+            return
+        inside = os.path.dirname(path or old)[len(str(root)):].replace(os.sep, "/").strip("/")
+        ids = [k for k in folders.get(inside, ()) if k != key] + ([key] if path else [])
+        if ids:
+            folders[inside] = ids
+        else:
+            folders.pop(inside, None)
 
     def select(self):
         self.ids = [k for name, found in self.sources.items() if name not in self.off for k in found]
@@ -227,13 +249,53 @@ class Library:
                 self.neighbors.pop(os.path.dirname(path), None)
         return item
 
+    def browse(self, key, default_only):
+        """What the gallery shows in a folder: the way to it, its folders, and its photos by file name.
+
+        Without a key, it is the list of sources, or the only source. Nothing on disk is read.
+        """
+        with self.lock:
+            names = [self.default] if default_only else sorted((x for x in self.sources if x not in self.off), key=natural)
+            trees = {}
+            for name in names:
+                if name not in self.trees and self.folders_in.get(name):
+                    self.trees[name] = Tree(name, self.folders_in[name])
+                if name in self.trees:
+                    trees[name] = self.trees[name]
+            if key:
+                source = next((name for name, tree in trees.items() if key in tree.folders), None)
+                if source is None:
+                    raise ValueError("That folder isn't there anymore")
+            else:
+                source = next(iter(trees)) if len(trees) == 1 else None
+            if source is None:
+                return {"path": [], "photos": [],
+                        "folders": [self.folder_tile(name, tree, "") for name, tree in trees.items()]}
+            tree, found = trees[source], self.sources[source]
+            inside = tree.folders[key] if key else ""
+            path = [{"id": tree.ids[""], "name": readable(source)}]
+            parts = inside.split("/") if inside else []
+            path += [{"id": tree.ids["/".join(parts[:i + 1])], "name": readable(part)} for i, part in enumerate(parts)]
+            if len(trees) > 1:
+                path.insert(0, {"id": "", "name": "All sources"})
+            folders = [self.folder_tile(source, tree, x) for x in tree.children.get(inside, ())]
+            photos = [(k, os.path.basename(found[k])) for k in self.folders_in[source].get(inside, ())]
+        folders.sort(key=lambda x: natural(x["name"]))
+        photos.sort(key=lambda x: natural(x[1]))
+        return {"path": path, "folders": folders, "photos": [{"id": k, "name": readable(name)} for k, name in photos]}
+
+    def folder_tile(self, source, tree, inside):
+        cover = inside
+        while cover not in self.folders_in[source]:  # then it is from the first folder in it that has photos
+            cover = min(tree.children[cover])
+        return {"id": tree.ids[inside], "name": readable(inside.rpartition("/")[2] or source), "count": tree.counts[inside],
+                "cover": min(self.folders_in[source][cover], key=self.sources[source].__getitem__)}
+
     def note_move(self, source, key, path):
         with self.lock:
-            found = self.sources.get(source, {})
-            if path:
-                found[key] = path
-            else:
-                found.pop(key, None)
+            if source in self.sources:
+                self.put(self.sources[source], self.folders_in[source], key, path, self.roots[source])
+                self.trees.pop(source, None)
             self.moved[source, key] = path
             self.select()
 
@@ -319,6 +381,30 @@ class Library:
                     return list(picked)
         left = [k for k in ids if k not in shown]
         return random.sample(left, min(BATCH, len(left)))
+
+
+class Tree:
+    """The folders of a source that have photos in them or further inside."""
+
+    def __init__(self, source, photos):
+        self.counts, self.children = {}, {}  # by the path inside the source, which is empty for the source itself
+        for inside, ids in photos.items():
+            while True:
+                new = inside not in self.counts
+                self.counts[inside] = self.counts.get(inside, 0) + len(ids)
+                if not inside:
+                    break
+                above = inside.rpartition("/")[0]
+                if new:
+                    self.children.setdefault(above, []).append(inside)
+                inside = above
+        self.ids = {inside: Library.photo_id(f"folder:{source}/{inside}") for inside in self.counts}
+        self.folders = {key: inside for inside, key in self.ids.items()}
+
+
+def readable(name):
+    """Names in an old encoding have bytes that can't be sent as text."""
+    return name.encode("utf-8", "replace").decode()
 
 
 def natural(name):
@@ -817,14 +903,14 @@ def copy_name(path, version, max_size):
 
 def render(path, max_size, cache):
     """Returns (bytes, mime type): rotated upright and downscaled, cached on disk."""
+    info = path.stat()  # not version_of, because the photo can be a link
+    name = copy_name(path, f"{info.st_mtime_ns}-{info.st_size}", max_size)
+    cached = cache.read(name)  # before the photo is opened, which can wake up a sleeping disk
+    if cached is not None:
+        return cached, "image/jpeg"
     with Image.open(path) as img:
         if getattr(img, "is_animated", False):
             return path.read_bytes(), mimetypes.guess_type(path.name)[0] or "image/gif"
-        info = path.stat()  # not version_of, because the photo can be a link
-        name = copy_name(path, f"{info.st_mtime_ns}-{info.st_size}", max_size)
-        cached = cache.read(name)
-        if cached is not None:
-            return cached, "image/jpeg"
         with cache.resizing_one():
             img.draft("RGB", (max_size, max_size))
             out = ImageOps.exif_transpose(img)
@@ -840,13 +926,13 @@ def render(path, max_size, cache):
     return data, "image/jpeg"
 
 
-BOOLEANS = ("destructive", "defaultOnly", "fullscreenOnTap", "keepAwake", "gridWideCells", "imageZoom", "imagePan", "imageFill", "showAlbumName")
+BOOLEANS = ("gallery", "destructive", "defaultOnly", "fullscreenOnTap", "keepAwake", "gridWideCells", "imageZoom", "imagePan", "imageFill", "showAlbumName")
 NUMBERS = {"gridSpeed": (1, 400), "photoTime": (1, 3600), "fadeTime": (0, 5), "photosAtOnce": (1, 40),
            "interval": (1, 3600), "transitionDuration": (0, 5), "gridInterval": (0.1, 5), "gridChangeCount": (1, 30),
-           "gridColumns": (1, 20), "gridRows": (1, 20), "gridSize": (1, 22),
+           "gridColumns": (1, 20), "gridRows": (1, 20), "gridSize": (1, 22), "gallerySize": (2, 24),
            "borderSize": (0, 40), "accentColor": (0, 35), "cacheLimit": (0, 1000),
            "maxImageSize": (256, 7680), "rescanSeconds": (10, 86400), "photosProcessed": (4, 10)}
-INTEGERS = ("gridSpeed", "photosAtOnce", "gridColumns", "gridRows", "gridSize", "gridChangeCount", "borderSize", "accentColor", "maxImageSize",
+INTEGERS = ("gallerySize", "gridSpeed", "photosAtOnce", "gridColumns", "gridRows", "gridSize", "gridChangeCount", "borderSize", "accentColor", "maxImageSize",
             "rescanSeconds", "photosProcessed")
 TENTHS = ("photoTime", "fadeTime", "transitionDuration", "gridInterval", "cacheLimit")
 AUTOMATIC = {"fadeTime": 1, "photosAtOnce": 1}  # one beta stored None, which now means these
@@ -966,7 +1052,7 @@ def convert_accent(old):
 # What a screen's own menu may change. It needs only the access token, not the admin password.
 QUICK_SETTINGS = ("transition", "gridSpeed", "photoTime", "fadeTime", "layout", "gridSize", "gridShape",
                   "imageZoom", "imagePan", "imageFill", "theme", "background",
-                  "borderSize", "gridWideCells", "defaultOnly")
+                  "borderSize", "gridWideCells", "defaultOnly", "gallerySize")
 
 
 class Devices:
@@ -1017,7 +1103,7 @@ class Devices:
             newer = {k: known.pop(k) for k in (
                 "theme", "background", "borderSize", "gridWideCells", "gridSize", "gridShape",
                 "accentColor", "fullscreenOnTap", "keepAwake", "photoTime", "fadeTime", "photosAtOnce",
-                "gridSpeed", "accent", "transition", "defaultOnly") if k in known}
+                "gridSpeed", "accent", "transition", "defaultOnly", "gallery", "gallerySize") if k in known}
             if known.get("layout") == "quadview":
                 newer["layout"], known["layout"] = "quadview", "tripleview"
             for number, low, high in (("gridColumns", 1, 16), ("gridRows", 1, 16), ("gridChangeCount", 1, 10),
@@ -1384,6 +1470,13 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                     return self.json({"resizing": cache.resizing})
                 if parts == ["api", "Problem"]:
                     return self.json({"problem": library.problem(self.default_only(client)), "looking": library.looking()})
+                if parts == ["api", "Gallery"]:
+                    if not self.config_for(client)["gallery"]:
+                        return self.send(b"The gallery is turned off for this screen", "text/plain", 403)
+                    try:
+                        return self.json(library.browse(parse_qs(url.query).get("folder", [""])[0], self.default_only(client)))
+                    except ValueError as error:
+                        return self.send(str(error).encode(), "text/plain", 404)
                 if parts == ["api", "Asset"]:
                     if client:
                         devices.touch(client)

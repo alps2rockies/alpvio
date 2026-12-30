@@ -20,6 +20,7 @@ It is originally based on the [ImmichFrame](https://github.com/immichFrame/Immic
 - **Five layouts:** one photo, two, three or four side by side, or a grid of up to about 288 frames.
 - **Adjustable grid:** choose the size, the shape of the frames from 9:16 to 16:9, and the speed, from
   1 to 400 photos every 10 seconds. Photos can take two frames when that suits their shape.
+- **Gallery:** browse all your folders and photos, from a few large tiles to hundreds of small ones.
 - **Transitions:** fade, crossfade, slide, flip, scale in, or a random mix of them.
 - **Quick settings:** a menu on the slideshow itself, for changes to that screen only.
 - **Settings for each screen:** name your screens and give each its own look, or let them share one.
@@ -294,6 +295,22 @@ original file, so it can take a moment to get sharp.
 
 The "i" button at the top right shows the photo's folder and the one above it for 3 seconds.
 
+### Gallery
+
+Move the mouse or tap the slideshow, then press the gallery button left of the menu button. The slideshow waits
+while you look through your folders. The same button, or Escape, closes the gallery, and so do 5 minutes without
+any input.
+
+- **Folders** come first, each with a picture from it and the number of photos in it and further inside. Then
+  come the photos, by file name. Files that the app can't show, such as videos, are left out.
+- **To go back up,** press a name in the path at the top, the arrow beside it, or Backspace.
+- **A click or a tap** opens a photo in the [large view](#open-one-photo), with everything it can do there.
+- **To zoom,** pinch, hold Ctrl and turn the scroll wheel, or press − and +. Each screen remembers its size.
+- With [the shield](#quick-settings) on, only the default source is there. Sources that are turned off are not shown.
+
+The first visit to a folder is slower, because its small copies are made then. To hide the button, turn off
+"Show the gallery button" on the admin page, for all screens or for one.
+
 ### Back, pause and forward
 
 Move the mouse to the left, middle or right of the screen and click the symbol that appears. A click
@@ -407,6 +424,13 @@ The admin page is the easiest way to change settings. They are stored in `/confi
   gradually shorter, to 0.5 seconds at 400.
 - No frame changes more than 3 times a second, because flashing can be harmful. A grid of 13 photos or
   fewer therefore has a lower speed limit. A slow server, network or screen also shows fewer.
+
+### Gallery settings
+
+| Setting | Default | Values |
+| --- | --- | --- |
+| `gallery` | `true` | Shows the button for the [gallery](#gallery) |
+| `gallerySize` | `8` | 2 to 24, the number of photos along the longer side of the screen. Small screens show fewer, so that a photo is at least 60 pixels wide |
 
 ### Transitions
 

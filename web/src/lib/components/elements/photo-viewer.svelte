@@ -10,7 +10,7 @@
 	import { configStore } from '$lib/stores/config.store';
 	import { authSecretStore, clientIdentifierStore } from '$lib/stores/persist.store';
 	import { shieldPending } from '$lib/stores/shield.store';
-	import { removedPhotos, viewedPhoto, type ViewedPhoto } from '$lib/stores/viewer.store';
+	import { galleryOpen, removedPhotos, viewedPhoto, type ViewedPhoto } from '$lib/stores/viewer.store';
 
 	const LONG_PRESS_MS = 500;
 	const LONG_PRESS_MOVE = 10; // in pixels. More is not a press but a swipe.
@@ -45,7 +45,8 @@
 		document
 			.elementsFromPoint(x, y)
 			.map((element) => element.closest<HTMLElement>('[data-photo]'))
-			.find((element) => element);
+			// Not one of the slideshow under the gallery
+			.find((element) => element && (!$galleryOpen || element.closest('#gallery')));
 
 	// Finds the photo at a point, also under the symbols. On a border it takes one beside it, because
 	// the pause symbol is often right on one.
@@ -57,7 +58,7 @@
 		if (!place || !image?.naturalWidth) return;
 		const ratio = image.naturalWidth / image.naturalHeight;
 		let from = place.getBoundingClientRect();
-		if (!$configStore.imageFill) {
+		if (!$configStore.imageFill && !$galleryOpen) {
 			const w = Math.min(from.width, from.height * ratio);
 			const h = w / ratio;
 			from = new DOMRect(from.x + (from.width - w) / 2, from.y + (from.height - h) / 2, w, h);
@@ -764,17 +765,28 @@
 		inputAt = at;
 	}
 
-	// With a mouse, one click opens the photo. Those on a symbol or in a menu are not for this.
+	// With a mouse, one click opens the photo, and in the gallery a tap too. Those on a symbol or in a menu are not for this.
 	function onPhotoClick(event: MouseEvent) {
-		if (!press.opens || press.type === 'touch' || $viewedPhoto || movedFarFrom(event)) return;
+		if (!press.opens || (press.type === 'touch' && !$galleryOpen) || $viewedPhoto || movedFarFrom(event)) return;
 		press.opens = false;
 		if ((event.target as Element).closest('button, a, input, [data-quick-settings]')) return;
 		const photo = photoAt(event.clientX, event.clientY);
 		if (photo) open(photo);
 	}
 
+	// A photo in the gallery that was chosen with the keyboard
+	function openFocused(event: KeyboardEvent) {
+		const tile = document.activeElement?.closest('#gallery [data-photo]');
+		if (event.key !== 'Enter' || !tile) return;
+		const { left, top, width, height } = tile.getBoundingClientRect();
+		const photo = photoAt(left + width / 2, top + height / 2);
+		if (!photo) return;
+		event.preventDefault();
+		open(photo);
+	}
+
 	function onKey(event: KeyboardEvent) {
-		if (!$viewedPhoto) return;
+		if (!$viewedPhoto) return openFocused(event);
 		if (event.key === 'Escape') close();
 		else if (event.key === 'ArrowRight') go('next');
 		else if (event.key === 'ArrowLeft') go('previous');
