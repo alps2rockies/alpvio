@@ -14,9 +14,29 @@ export const FRAME_SHAPES = [
 ];
 export const GRID_SIZES = Array.from({ length: 22 }, (_, i) => i + 1);
 const MAX_CELLS = 288;
+const LARGEST_MOVING = 9; // more photos than this shows are too much to move at once. Also in admin.html.
 
 export const frameShape = (settings: ClientSettingsDto) =>
 	FRAME_SHAPES.find((x) => x.value === settings.gridShape) ?? FRAME_SHAPES[6];
+
+/** Whether zoom and pan work: in every layout, but only in grids with large photos. */
+export const canMove = (settings: ClientSettingsDto) =>
+	settings.layout !== 'grid' || (settings.gridSize ?? 5) <= LARGEST_MOVING;
+
+/** Where a photo in the grid starts and ends its slow movement, or nothing if it stays still. */
+export function gridMovement(settings: ClientSettingsDto, zoomIn: boolean, direction: number) {
+	const zoom = !!settings.imageZoom;
+	const pan = !!settings.imagePan;
+	if (!canMove(settings) || !(zoom || pan)) return;
+	// A photo that pans is always a little larger than its frame, so that no edge comes into it
+	const small = pan ? (zoom ? 1.15 : 1.12) : 1;
+	const large = zoom ? small + 0.2 : small;
+	const [x, y] = pan ? [[5, 0], [-5, 0], [0, 5], [0, -5]][direction] : [0, 0];
+	return {
+		from: `translate(${x}%, ${y}%) scale(${zoomIn ? small : large})`,
+		to: `translate(${-x}%, ${-y}%) scale(${zoomIn ? large : small})`
+	};
+}
 
 /**
  * The grid for a window. `gridSize` is the number of square frames along its longer side. Other
