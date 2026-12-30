@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import type { ClientSettingsDto } from '$lib/immichFrameApi';
-	import { slideshowWaits } from '$lib/stores/viewer.store';
+	import { slideshowWaits, wheelTaken } from '$lib/stores/viewer.store';
 	import { MAC_NOTCH, pinchTarget, stepTarget } from '$lib/constants/pinch';
 
 	interface Props {
@@ -77,7 +77,7 @@
 	let wheelTimer: number | undefined;
 
 	function onWheel(event: WheelEvent) {
-		if (event.ctrlKey || event.shiftKey || inMenu(event) || $slideshowWaits || !event.deltaY) return;
+		if (event.ctrlKey || event.shiftKey || inMenu(event) || $slideshowWaits || $wheelTaken || !event.deltaY) return;
 		const now = wheelNotches(event);
 		window.clearTimeout(wheelTimer);
 		wheelTimer = window.setTimeout(onWheelEnd, WHEEL_END_MS);

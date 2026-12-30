@@ -6,11 +6,12 @@ import { get } from 'svelte/store';
 /*
  * Each folder of the gallery on the way to the one that is open has an entry in the history of the
  * browser, and so does a photo that is open there. So all ways to go back lead one step up: the button
- * of the browser, the one on a mouse, and the gesture on Android.
+ * of the browser, the one on a mouse, and the gesture on Android. At the top, they stay there.
  */
 export interface GalleryState {
 	gallery?: number; // entries that belong to the gallery, up to this one
 	folder?: string;
+	start?: string; // the favorite folder that the way to it begins with
 	photo?: boolean;
 }
 
@@ -24,16 +25,20 @@ const inTurn = (step: () => unknown) => (steps = steps.then(step));
 export const push = (state: GalleryState) =>
 	inTurn(() => pushState('', { gallery: (galleryState().gallery ?? 0) + 1, ...state } as App.PageState));
 
-function pop(entries: number) {
-	if (entries < 1) return;
+const pop = (entries: number) => (entries < 1 ? undefined : travel(-entries));
+
+function travel(entries: number) {
 	return new Promise((resolve) => {
 		window.addEventListener('popstate', () => window.setTimeout(resolve), { once: true });
 		window.setTimeout(resolve, POP_MS);
-		history.go(-entries);
+		history.go(entries);
 	});
 }
 
 export const goBackTo = (entry: number) => inTurn(() => pop((galleryState().gallery ?? 0) - entry));
+
+/** Undoes a step back that has left the first entry of the gallery. A new entry could be skipped by the browser. */
+export const stayInGallery = () => inTurn(() => (galleryState().gallery ? undefined : travel(1)));
 
 /** Calls it after each step back or forward, once the new state is known */
 export function onStep(action: () => void) {
@@ -52,7 +57,7 @@ export function followGallery() {
 		viewedPhoto.subscribe((photo) => {
 			if (!!photo === hadPhoto) return;
 			hadPhoto = !!photo;
-			if (photo && get(galleryOpen)) push({ folder: galleryState().folder, photo: true });
+			if (photo && get(galleryOpen)) push({ folder: galleryState().folder, start: galleryState().start, photo: true });
 			else if (!photo) inTurn(() => (galleryState().photo ? pop(1) : undefined));
 		})
 	];

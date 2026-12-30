@@ -31,6 +31,7 @@
 		'gallery',
 		'gallerySize',
 		'galleryNames',
+		'favoritesFlat',
 		'fadeTime',
 		'transition',
 		'imageZoom',

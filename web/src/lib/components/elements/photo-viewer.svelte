@@ -1,17 +1,17 @@
 <script lang="ts">
 	import * as api from '$lib/index';
 	import { onMount, untrack } from 'svelte';
-	import { mdiChevronLeft, mdiChevronRight, mdiInformationVariant, mdiTrashCanOutline } from '@mdi/js';
+	import { mdiChevronLeft, mdiChevronRight, mdiHeart, mdiHeartOutline, mdiInformationVariant, mdiTrashCanOutline } from '@mdi/js';
 	import DeletedPhotos from './deleted-photos.svelte';
 	import Icon from './icon.svelte';
 	import { cubicOut } from 'svelte/easing';
 	import { fade } from 'svelte/transition';
 	import { galleryState, onStep } from '$lib/hooks/galleryHistory';
-	import { MAC_NOTCH } from '$lib/constants/pinch';
+	import { MAC_NOTCH, WHEEL_CLOSES, WHEEL_PAUSE_MS, WHEEL_ROW_MS } from '$lib/constants/pinch';
 	import { configStore } from '$lib/stores/config.store';
 	import { authSecretStore, clientIdentifierStore } from '$lib/stores/persist.store';
 	import { shieldPending } from '$lib/stores/shield.store';
-	import { galleryOpen, removedPhotos, viewedPhoto, type ViewedPhoto } from '$lib/stores/viewer.store';
+	import { galleryOpen, heartChanged, inFavorites, removedPhotos, viewedPhoto, wheelTaken, type ViewedPhoto } from '$lib/stores/viewer.store';
 
 	const LONG_PRESS_MS = 500;
 	const LONG_PRESS_MOVE = 10; // in pixels. More is not a press but a swipe.
@@ -107,6 +107,25 @@
 	let preview: Preview | undefined = $state.raw(); // a small copy, over the photo that is open
 	let position = $state(''); // such as 37 of 412
 
+	const lookAround = (id: string) => api.getPhotoAround(id, $galleryOpen && $inFavorites);
+
+	let favorite: boolean | undefined = $state(); // once it is known
+
+	async function toggleHeart() {
+		const photo = $viewedPhoto;
+		if (!photo || favorite === undefined || invisible) return;
+		const on = !favorite;
+		favorite = on;
+		try {
+			await api.markFavorites([], [photo.id], on);
+			$heartChanged = { photo: photo.id, on };
+		} catch (err) {
+			if ($viewedPhoto !== photo) return;
+			favorite = !on;
+			say((err as Error).message);
+		}
+	}
+
 	let canDelete = $state(false);
 	let message = $state('');
 	let messageTimer: number | undefined;
@@ -125,10 +144,12 @@
 		$viewedPhoto = photo;
 		appeared();
 		if (isTouchDevice) showControls();
-		around = api.getPhotoAround(photo.id);
+		favorite = undefined;
+		around = lookAround(photo.id);
 		around.then(
 			({ next, ...names }) => {
 				if ($viewedPhoto !== photo) return;
+				favorite = names.favorite;
 				others = !!next;
 				({ folder, parent } = names);
 			},
@@ -265,10 +286,12 @@
 				show(copy);
 				appeared();
 				loadLarge(photo);
-				around = api.getPhotoAround(id);
+				favorite = undefined;
+				around = lookAround(id);
 				around.then(
 					({ next, previous, ...names }) => {
 						if ($viewedPhoto !== photo) return;
+						favorite = names.favorite;
 						others = !!next;
 						({ folder, parent } = names);
 						keepOnly([next, previous]);
@@ -281,7 +304,7 @@
 			} catch (err) {
 				console.warn(err);
 				loaded.delete(id);
-				const after = await api.getPhotoAround(id).catch(() => undefined);
+				const after = await lookAround(id).catch(() => undefined);
 				if (!still()) return true;
 				id = after?.[way] ?? '';
 			}
@@ -503,6 +526,47 @@
 		original = undefined;
 	}
 
+	// At normal size, a few clicks of the wheel in a row close the photo. Those that zoom out don't count,
+	// nor what a touchpad still sends after them.
+	let wheelAt = -Infinity;
+	let wheelOut = 0; // clicks so far
+	let zoomingOut = false;
+
+	function closesByWheel(pixels: number) {
+		const pause = performance.now() - wheelAt;
+		wheelAt = performance.now();
+		if (zoom > 1) zoomingOut = true;
+		else if (pause > WHEEL_PAUSE_MS) zoomingOut = false;
+		if (zoomingOut || pixels < 0 || pause > WHEEL_ROW_MS) wheelOut = 0;
+		if (zoomingOut || pixels < 0) return false;
+		// Browsers report 80 to 120 pixels for a click, and several at once when it turns fast
+		wheelOut += pixels < 50 ? pixels / 100 : Math.max(1, Math.round(pixels / 110));
+		if (wheelOut < WHEEL_CLOSES) return false;
+		wheelOut = 0;
+		catchWheel();
+		return true;
+	}
+
+	// The rest of the same turn is not for the gallery or the slideshow behind it
+	function catchWheel() {
+		let timer: number;
+		const wait = () => {
+			window.clearTimeout(timer);
+			timer = window.setTimeout(() => {
+				$wheelTaken = false;
+				window.removeEventListener('wheel', caught, true);
+			}, WHEEL_PAUSE_MS);
+		};
+		const caught = (event: WheelEvent) => {
+			event.preventDefault();
+			event.stopPropagation();
+			wait();
+		};
+		$wheelTaken = true;
+		window.addEventListener('wheel', caught, { capture: true, passive: false });
+		wait();
+	}
+
 	// Pinching on a touchpad arrives as the wheel with Control, in small steps
 	function onWheel(event: WheelEvent) {
 		event.preventDefault();
@@ -510,6 +574,7 @@
 		if (event.deltaMode !== WheelEvent.DOM_DELTA_PIXEL) pixels *= 33;
 		else if (pixels % MAC_NOTCH === 0) pixels = Math.sign(pixels) * Math.max(100, Math.abs(pixels));
 		if (!pixels || invisible) return;
+		if (closesByWheel(event.ctrlKey && Math.abs(pixels) < 50 ? pixels * 5 : pixels)) return close();
 		const step = Math.max(-0.4, Math.min(0.4, -pixels * (event.ctrlKey ? 0.01 : 0.002)));
 		const at = { x: event.clientX, y: event.clientY };
 		zoomTo(zoom * Math.exp(step), at, at);
@@ -679,7 +744,7 @@
 		}, CONTROLS_MS);
 	}
 
-	// They don't take the focus, so that the space bar stays for the shield
+	// They don't take the focus, so that the space bar stays for the next photo
 	const keepFocus = (event: MouseEvent) => event.preventDefault();
 
 	function use(event: MouseEvent, action?: () => void) {
@@ -797,7 +862,12 @@
 
 	function onKey(event: KeyboardEvent) {
 		if (!$viewedPhoto) return openFocused(event);
-		if (event.key === 'Escape') close();
+		if (event.key === ' ') {
+			const at = event.target as Element | null;
+			if (at?.closest?.('[data-quick-settings]')) return;
+			if (at?.closest?.('#photo-viewer button')) return event.stopPropagation(); // it presses that button
+			go('next');
+		} else if (event.key === 'Escape') close();
 		else if (event.key === 'ArrowRight') go('next');
 		else if (event.key === 'ArrowLeft') go('previous');
 		else if (event.key === 'Delete') {
@@ -863,6 +933,25 @@
 		>
 			<Icon {path} size="2.2rem" ariaHidden />
 		</span>
+	</button>
+{/snippet}
+
+{#snippet round(id: string, label: string, path: string, action: () => void, pressed?: boolean)}
+	<button
+		type="button"
+		{id}
+		tabindex="-1"
+		data-control={id}
+		data-shown
+		class="relative grid size-14 cursor-pointer place-items-center rounded-full inset-ring-2 inset-ring-frame-primary/50 bg-frame-secondary/50 text-frame-primary transition before:absolute hover:bg-frame-secondary/80 pointer-coarse:before:-inset-[0.175rem] {isTouchDevice
+			? 'opacity-60 active:opacity-100'
+			: ''}"
+		aria-label={label}
+		aria-pressed={pressed}
+		onmousedown={keepFocus}
+		onclick={(event) => use(event, action)}
+	>
+		<Icon {path} size="1.8rem" ariaHidden />
 	</button>
 {/snippet}
 
@@ -947,25 +1036,21 @@
 				<span class="truncate">{folder}</span>
 			</p>
 		{/if}
-		{#if canDelete && controls}
-			<!-- A click just beside the button does nothing -->
+		{#if (canDelete || favorite !== undefined) && controls}
+			<!-- A click just beside a button does nothing -->
 			<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-			<div data-control="trash" class="absolute bottom-2 left-1/2 -translate-x-1/2 p-4" onclick={(event) => use(event)} out:fade={leave}>
-				<button
-					type="button"
-					id="delete-photo"
-					tabindex="-1"
-					data-control="delete"
-					data-shown
-					class="relative grid size-14 cursor-pointer place-items-center rounded-full inset-ring-2 inset-ring-frame-primary/50 bg-frame-secondary/50 text-frame-primary transition before:absolute hover:bg-frame-secondary/80 pointer-coarse:before:-inset-[0.175rem] {isTouchDevice
-						? 'opacity-60 active:opacity-100'
-						: ''}"
-					aria-label="Delete this photo"
-					onmousedown={keepFocus}
-					onclick={(event) => use(event, remove)}
-				>
-					<Icon path={mdiTrashCanOutline} size="1.8rem" ariaHidden />
-				</button>
+			<div
+				data-control="bottom"
+				class="absolute bottom-2 left-1/2 flex -translate-x-1/2 gap-4 p-4"
+				onclick={(event) => use(event)}
+				out:fade={leave}
+			>
+				{#if favorite !== undefined}
+					{@render round('favorite-photo', favorite ? 'Remove from favorites' : 'Add to favorites', favorite ? mdiHeart : mdiHeartOutline, toggleHeart, favorite)}
+				{/if}
+				{#if canDelete}
+					{@render round('delete-photo', 'Delete this photo', mdiTrashCanOutline, remove)}
+				{/if}
 			</div>
 		{/if}
 		{#if message}

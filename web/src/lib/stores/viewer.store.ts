@@ -19,6 +19,12 @@ export const slideshowWaits = derived([viewedPhoto, galleryOpen], ([photo, galle
 // Whether the controls over the gallery show
 export const galleryBars = writable(true);
 
+// Whether the gallery shows the favorites, so that the large view goes through those
+export const inFavorites = writable(false);
+
+// A photo that was given a heart in the large view, or whose heart was taken away
+export const heartChanged = writable<{ photo: string; on: boolean } | undefined>(undefined);
+
 // The line at the bottom of the gallery with Undo or the progress is there
 export const undoLineShown = writable(false);
 
@@ -33,3 +39,6 @@ export const deletingMany = writable<Job | undefined>(undefined);
 
 // Ids of photos deleted here, which the slideshow must not show again
 export const removedPhotos = writable<ReadonlySet<string>>(new Set());
+
+// While the wheel that has closed a large photo still turns, which is not for the gallery or the grid behind it
+export const wheelTaken = writable(false);

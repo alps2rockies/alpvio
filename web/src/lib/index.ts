@@ -70,9 +70,23 @@ export const getDevice = (): Promise<{ name: string }> => deviceRequest();
 
 export interface GalleryFolder {
 	path: { id: string; name: string }[]; // from the top to this folder
-	folders: { id: string; name: string; count: number; cover: string }[]; // the cover is the id of a photo
-	photos: { id: string; name: string }[];
+	folders: GalleryItem<{ count: number; cover: string }>[]; // the cover is the id of a photo
+	photos: GalleryItem[];
+	total?: number; // of the photos in the favorites, which can be more than are listed
 }
+
+type GalleryItem<T = object> = T & {
+	id: string;
+	name: string;
+	favorite: boolean;
+	where?: string; // its path, in the favorites
+};
+
+export const FAVORITES = 'favorites'; // stands for the id of a folder
+
+/** Gives folders and photos a heart, or takes it away. This is the same on all screens. */
+export const markFavorites = (folders: string[], photos: string[], on: boolean): Promise<unknown> =>
+	deviceRequest(JSON.stringify({ folders, photos, on }), '/api/Favorites');
 
 /** Without an id, it is the top of the gallery */
 export const getGalleryFolder = (id: string): Promise<GalleryFolder> => deviceRequest(undefined, '/api/Gallery', { folder: id });
@@ -134,12 +148,14 @@ export interface PhotoAround {
 	version: string; // changes when the file does
 	folder: string; // only its name
 	parent: string; // the name of the folder above it, or empty at the top of a source
+	favorite: boolean;
 	destructive: boolean; // photos can be deleted, by those who are signed in
 }
 
-export const getPhotoAround = async (id: string): Promise<PhotoAround> => {
+/** Beside it in its folder, or in the list of favorites */
+export const getPhotoAround = async (id: string, favorites = false): Promise<PhotoAround> => {
 	const client = encodeURIComponent(get(clientIdentifierStore));
-	const res = await fetch(`/api/Asset/${encodeURIComponent(id)}/Beside?clientIdentifier=${client}`, {
+	const res = await fetch(`/api/Asset/${encodeURIComponent(id)}/Beside?clientIdentifier=${client}${favorites ? '&favorites=1' : ''}`, {
 		headers: { Authorization: 'Bearer ' + get(authSecretStore) }
 	});
 	if (!res.ok) throw new Error(await res.text());

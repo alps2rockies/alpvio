@@ -263,7 +263,7 @@ you mark a source as Default on the [admin page](#photos-and-image-cache). All o
 screen at once, and back can't return to them. If the default source has no photos, the screen says so
 instead of showing others. It works even if that source is turned off for the normal slideshow.
 
-The space bar, a right click on the slideshow, the back button on the side of a mouse (except in the gallery), three quick
+A right click on the slideshow, the back button on the side of a mouse (except in the gallery), three quick
 presses of Escape, or three quick taps in one place on a touch screen turn the shield on too. Its button in the menu
 turns it off, and so does holding Ctrl, Shift and the left mouse button for 1 second. While no source is marked as Default, the right click and the back button do what they usually
 do in the browser.
@@ -301,7 +301,8 @@ In the grid and in split, triple and quad view, click a photo, or press and hold
 opens in full over the slideshow, which waits. Another click, a tap or Escape closes it. After 30 seconds
 without any input, it closes by itself.
 
-The left and right arrow keys, or swiping sideways, go through the photos in the same folder by file name. To
+The left and right arrow keys, or swiping sideways, go through the photos in the same folder by file name, or through
+the [favorites](#favorites) if you opened it there. To
 pass several photos at once on a touch screen, drag sideways and keep your finger down. A label shows where you
 are in the folder.
 You can also use the arrows. They show when you move the mouse. On a touch screen, all buttons show for 2
@@ -309,7 +310,8 @@ seconds, and a tap on the photo brings them back. While they show, a tap closes 
 photo always closes it.
 
 To look closer, turn the scroll wheel or pinch, up to 8 times. Then drag to move around. At normal
-size, pinching the fingers together closes the photo. Zooming loads your
+size, pinching the fingers together closes the photo, and so do four clicks of the scroll wheel in a row, turning
+out. After zooming out to normal size, wait a moment first. Zooming loads your
 original file, so it can take a moment to get sharp.
 
 The "i" button at the top right shows the photo's folder and the one above it for 3 seconds.
@@ -317,22 +319,23 @@ The "i" button at the top right shows the photo's folder and the one above it fo
 ### Gallery
 
 Move the mouse or tap the slideshow, then press the gallery button left of the menu button. The slideshow waits
-while you look through your folders. The picture frame in the same place goes back to the slideshow, and so do Escape
-and 5 minutes without any input.
+while you look through your folders. The picture frame in the same place goes back to the slideshow, and so do
+10 minutes without any input.
 
 - **Folders** come first, each with a picture from it and the number of photos in it and further inside. Then
   come the photos, by file name. Files that the app can't show, such as videos, are left out.
 - **To go back up,** use the back button of your mouse, the browser or Android, press a name in the path at the
-  top, or press the arrow beside it. Back closes an open photo first, and at the top it closes the gallery.
+  top, or press the arrow beside it. Back closes an open photo first, and at the top it does nothing.
 - **A click or a tap** opens a photo in the [large view](#open-one-photo), with everything it can do there.
 - **To zoom,** pinch, hold Ctrl and turn the scroll wheel, or use the slider at the bottom right. Each screen remembers
   its size.
-- **The "i" button** after the path shows or hides the names of folders and photos.
+- **The "i" button** beside the slider shows or hides the names of folders and photos.
 - **The controls** are over the photos. With a mouse, they go away 1.6 seconds after you stop moving it, and
   the bar at the top only shows when you move near the top. On a touch screen,
   they go away when you scroll down, and come back when you scroll up or tap an empty spot. They stay while something
   is selected.
 - **To delete,** see [Delete photos](#delete-photos).
+- **To keep the best ones together,** see [Favorites](#favorites).
 - With [the shield](#quick-settings) on, only the default source is there. Sources that are turned off are not shown.
 
 The first visit to a folder is slower, because its small copies are made then. While the server makes copies, a small
@@ -356,6 +359,25 @@ cache is full, and doesn't push out older copies.
 To hide the button, turn off
 "Show the gallery button" on the admin page, for all screens or for one.
 
+### Favorites
+
+Give photos and folders a heart to find them again. Any screen with the access token can do this, and all screens share
+the same favorites.
+
+- **With a mouse,** point at a photo or folder in the gallery and press the heart. Those that have one show it filled.
+- **On an open photo,** press the heart at the bottom. This is also the way on phones and tablets.
+- **Several at once:** select them in the gallery and press the heart at the top right. If all of them already have one,
+  it takes the hearts away.
+
+The heart in the path at the top of the gallery shows only your favorites, folders first. The arrows on an open photo
+then go through the favorites. **All photos** takes the folders apart: it shows every photo with a heart and all photos
+inside of folders with one, each only once, by folder and file name. It lists at most 50,000. Each screen remembers which
+of the two it showed. With [the shield](#quick-settings) on, there are only favorites from the default source.
+
+A heart belongs to the name and folder of a photo. If you move or rename it outside of Alpvio, it loses its heart.
+Deleting it in Alpvio and putting it back keeps it. Your photo folders aren't changed: the list is in
+`favorites.json` in your `/config` folder.
+
 ### Back, pause and forward
 
 Move the mouse to the left, middle or right of the screen and click the symbol that appears. A click
@@ -367,8 +389,9 @@ The grid has no symbols. On a touch screen, swipe left to change all photos at o
 before, up to 10 pages. The photos have to load first, which can take a while in a large grid with an empty image cache.
 The grid can only be paused with a keyboard.
 
-On a keyboard, the left and right arrows do the same as the symbols or swiping, and the up and down arrows pause
-and resume.
+On a keyboard, the left and right arrows do the same as the symbols or swiping, and the up and down arrows and
+the space bar pause and resume. On a large photo, the space bar goes to the next one, and in the gallery it scrolls down
+a page.
 
 ### Admin page
 
@@ -443,6 +466,7 @@ The admin page is the easiest way to change settings. They are stored in `/confi
 | `devices.json` | The screens, with their names and own settings |
 | `sessions.json` | Admin sign-ins, stored as hashes and not as passwords |
 | `deleted.json`, `deleted-together/` | The list of deleted photos that can be put back |
+| `favorites.json` | The photos and folders with a heart |
 | `cache/` | Resized copies of photos. It is safe to delete them |
 
 ### Layout and timing
@@ -479,6 +503,7 @@ The admin page is the easiest way to change settings. They are stored in `/confi
 | `gallery` | `true` | Shows the button for the [gallery](#gallery) |
 | `gallerySize` | `8` | 2 to 24, the number of photos along the longer side of the screen. Small screens show fewer: phones at most 5 along their shorter side, others as many as are at least 98 pixels wide |
 | `galleryNames` | `true` | Shows the names of folders and photos in the gallery |
+| `favoritesFlat` | `false` | Shows all photos in the [favorites](#favorites), without their folders |
 
 ### Transitions
 

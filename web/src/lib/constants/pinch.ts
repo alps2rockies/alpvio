@@ -12,6 +12,12 @@ export const layouts = [
 
 export const MAC_NOTCH = 4.000244140625; // Chrome on a Mac sends a multiple of this for a mouse wheel
 
+/** Clicks of the wheel out that close a large photo at normal size, the longest time between two of them, and the
+ * pause that ends a turn of the wheel */
+export const WHEEL_CLOSES = 4;
+export const WHEEL_ROW_MS = 1000;
+export const WHEEL_PAUSE_MS = 400;
+
 const STEP = Math.log(1.22); // how much closer or further apart the fingers are for one step
 
 interface Step {

@@ -340,7 +340,7 @@
 		};
 	});
 
-	// Buttons don't take the focus, so that the space bar stays for the shield
+	// Buttons don't take the focus, so that the space bar stays for the photos
 	const keepFocus = (event: MouseEvent) => event.preventDefault();
 </script>
 

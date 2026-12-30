@@ -315,7 +315,7 @@
 		});
 	}
 
-	// The space bar, a right click, the back button of a mouse, three taps and three quick presses of Escape only turn it on, so that no accident can bring the other photos back
+	// A right click, the back button of a mouse, three taps and three quick presses of Escape only turn it on, so that no accident can bring the other photos back
 	let shieldFlash: 'on' | 'off' | undefined = $state();
 	let flashTimer: number | undefined;
 
@@ -331,14 +331,6 @@
 	}
 
 	const shieldReady = () => !!$configStore.defaultSource || shield;
-
-	function onSpace(event: KeyboardEvent) {
-		if (event.key !== ' ' || event.ctrlKey || event.altKey || event.metaKey || !shieldReady()) return;
-		// Space belongs to the menu's own controls, and to the field for the access token
-		if ((event.target as Element | null)?.closest?.('[data-quick-settings], input, button:not([data-control])')) return;
-		event.preventDefault();
-		if (!event.repeat) shieldOn();
-	}
 
 	// Each press also does what it always does, such as closing a photo
 	let escapes = 0;
@@ -521,7 +513,6 @@
 		window.addEventListener('keyup', onOffKey, true);
 		window.addEventListener('blur', stopOffPress);
 		window.addEventListener('click', onClick, true);
-		window.addEventListener('keydown', onSpace);
 		window.addEventListener('contextmenu', onContextMenu);
 		window.addEventListener('mousedown', onMouseDown, true);
 		if ($shieldPending) saveShield(); // the address asks for it
@@ -554,7 +545,6 @@
 			window.removeEventListener('blur', stopOffPress);
 			stopOffPress();
 			window.removeEventListener('click', onClick, true);
-			window.removeEventListener('keydown', onSpace);
 			window.removeEventListener('contextmenu', onContextMenu);
 			window.removeEventListener('mousedown', onMouseDown, true);
 			backEvents.forEach((name) => window.removeEventListener(name, onBackButton, true));
