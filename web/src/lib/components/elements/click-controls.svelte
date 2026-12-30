@@ -94,7 +94,10 @@
 		onclick={() => use(place, action)}
 	>
 		<span
-			class="grid size-14 place-items-center rounded-full bg-frame-secondary/50 text-frame-primary transition group-hover:bg-frame-secondary/80 {loading ===
+			class="grid size-14 place-items-center rounded-full bg-frame-secondary/50 text-frame-primary transition group-hover:bg-frame-secondary/80 {place ===
+			'middle'
+				? ''
+				: 'inset-ring-2 inset-ring-frame-primary/50'} {loading ===
 			place
 				? 'animate-pulse'
 				: visible

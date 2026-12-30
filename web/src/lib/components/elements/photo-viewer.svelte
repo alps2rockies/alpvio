@@ -831,7 +831,7 @@
 		onclick={(event) => use(event, () => go(way))}
 	>
 		<span
-			class="grid size-14 place-items-center rounded-full bg-frame-secondary/50 text-frame-primary transition group-hover:bg-frame-secondary/80 {isTouchDevice
+			class="grid size-14 place-items-center rounded-full inset-ring-2 inset-ring-frame-primary/50 bg-frame-secondary/50 text-frame-primary transition group-hover:bg-frame-secondary/80 {isTouchDevice
 				? 'opacity-60 group-active:opacity-100'
 				: ''}"
 		>
