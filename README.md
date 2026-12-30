@@ -389,7 +389,7 @@ The admin page is the easiest way to change settings. They are stored in `/confi
 | `photoTime` | `20` | How long photos stay, 1 to 3600 seconds. Not used in the grid |
 | `fadeTime` | `1` | Length of the transition, 0 to 5 seconds, but at most 70% of `photoTime`. Not used in the grid |
 | `transition` | `fade` | `fade`, `crossfade`, `slide`, `flip`, `scale` or `random`. See [Transitions](#transitions) |
-| `imageZoom`, `imagePan` | `true`, `false` | Slow movement while a photo is shown. Not used in the grid |
+| `imageZoom`, `imagePan` | `true`, `false` | Slow movement while a photo is shown. In the grid, zoom is 20% and pan 10% of the frame up to `gridSize` 10, and 25% and 15% from 11 to 16. In larger grids photos stay still, because moving more at once is too much for many devices |
 | `imageFill` | `false` | `true` crops photos to fill their space |
 
 ### Grid

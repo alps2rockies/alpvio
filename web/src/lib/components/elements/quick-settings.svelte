@@ -17,7 +17,7 @@
 	import Pinch from './pinch.svelte';
 	import StepSlider from './step-slider.svelte';
 	import { configStore } from '$lib/stores/config.store';
-	import { FRAME_SHAPES, frameShape, GRID_SIZES } from '$lib/constants/grid';
+	import { canMove, FRAME_SHAPES, frameShape, GRID_SIZES } from '$lib/constants/grid';
 	import { layouts } from '$lib/constants/pinch';
 	import { transitions } from '$lib/constants/transitions';
 	import { gridSpeeds, gridTiming, photoTime, slideFade } from '$lib/constants/timing';
@@ -504,12 +504,13 @@
 	});
 </script>
 
-{#snippet checkbox(key: 'imageZoom' | 'imagePan' | 'imageFill', text: string)}
-	<label class="flex items-center gap-3">
+{#snippet checkbox(key: 'imageZoom' | 'imagePan' | 'imageFill', text: string, disabled = false)}
+	<label class="flex items-center gap-3" class:opacity-50={disabled}>
 		<input
 			class="size-5"
 			type="checkbox"
 			checked={values[key]}
+			{disabled}
 			onchange={(event) => change({ [key]: event.currentTarget.checked })}
 		/>
 		{text}
@@ -728,12 +729,16 @@
 			{/if}
 			<div class="flex items-center gap-3">
 				<div class="flex min-w-0 flex-auto flex-col gap-3">
-					{#if !isGrid}
+					<div>
 						<div class="grid grid-cols-2 gap-3">
-							{@render checkbox('imageZoom', 'Zoom')}
-							{@render checkbox('imagePan', 'Pan')}
+							{@render checkbox('imageZoom', 'Zoom', !canMove(values))}
+							{@render checkbox('imagePan', 'Pan', !canMove(values))}
 						</div>
-					{:else}
+						{#if !canMove(values)}
+							<p class="mt-1 text-sm opacity-75">Off at grid size 17 and up</p>
+						{/if}
+					</div>
+					{#if isGrid}
 						<label class="flex items-center gap-3">
 							<input
 								class="size-5"

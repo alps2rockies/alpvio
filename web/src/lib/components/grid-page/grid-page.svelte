@@ -3,7 +3,7 @@
 	import { onMount, untrack } from 'svelte';
 	import { configStore } from '$lib/stores/config.store';
 	import { isTallAsset, isWideAsset } from '$lib/constants/asset-type';
-	import { gridLayout } from '$lib/constants/grid';
+	import { gridLayout, gridMovement } from '$lib/constants/grid';
 	import { enter, leave, pickKind, type Kind } from '$lib/constants/transitions';
 	import { gridTiming } from '$lib/constants/timing';
 	import { gridPhotoCount } from '$lib/stores/grid.store';
@@ -34,6 +34,8 @@
 		span: 1 | 2;
 		photo: Photo;
 		kind: Kind;
+		zoomIn: boolean;
+		direction: number; // of its slow movement, from 0 to 3
 	}
 
 	// A photo that was on screen before, and where
@@ -259,7 +261,13 @@
 		for (const { id } of removed) leaving.set(id, kind);
 		tiles = [
 			...tiles.filter((tile) => !removed.includes(tile)),
-			...added.map((tile) => ({ ...tile, id: nextId++, kind }))
+			...added.map((tile) => ({
+				...tile,
+				id: nextId++,
+				kind,
+				zoomIn: Math.random() < 0.5,
+				direction: Math.floor(Math.random() * 4)
+			}))
 		];
 		const now = performance.now();
 		for (const cell of covered) {
@@ -709,7 +717,8 @@
 				grid-template-rows: repeat({rows}, minmax(0, 1fr));"
 		>
 			{#key version}
-			{#each tiles as { id, cell, span, photo, kind } (id)}
+			{#each tiles as { id, cell, span, photo, kind, zoomIn, direction } (id)}
+				{@const movement = gridMovement($configStore, zoomIn, direction)}
 				<!-- A newer photo is stacked above the one it replaces, which stays until the transition ends -->
 				<!-- The outer one keeps moving photos inside their place -->
 				<div
@@ -729,6 +738,10 @@
 					>
 						<img
 							class="h-full w-full {$configStore.imageFill ? 'object-cover' : 'object-contain'}"
+							class:moving={movement}
+							class:still={status === ProgressBarStatus.Paused || !!$viewedPhoto}
+							style:--from={movement?.from}
+							style:--to={movement?.to}
 							src={photo.url}
 							alt={photo.asset.originalFileName}
 						/>
@@ -753,3 +766,21 @@
 		{/if}
 	{/if}
 </section>
+
+<style>
+	/* Back and forth, because how long a photo stays isn't known when it appears */
+	.moving {
+		animation: move 20s ease-in-out infinite alternate;
+	}
+	.still {
+		animation-play-state: paused;
+	}
+	@keyframes move {
+		from {
+			transform: var(--from);
+		}
+		to {
+			transform: var(--to);
+		}
+	}
+</style>

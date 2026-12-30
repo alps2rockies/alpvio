@@ -865,7 +865,8 @@ PATTERNS = {
 OPTIONAL = ("baseFontSize",)
 OLD_ACCENTS = {"red": "blue", "green": "blue"}
 RETIRED = ("primaryColor", "secondaryColor",  # replaced by the day and night looks
-           "showProgressBar", "showPhotoDate", "photoDateFormat")  # the bar and the date are gone
+           "showProgressBar", "showPhotoDate", "photoDateFormat",  # the bar and the date are gone
+           "gridZoom", "gridPan")  # one beta had these for the grid
 
 
 def is_name_list(value):
@@ -1479,7 +1480,7 @@ def main():
             shared = convert(user)
             for item in devices.items.values():
                 own = convert({**user, **item["settings"]})
-                item["settings"].update({k: v for k, v in own.items() if v != shared[k]})
+                item["settings"].update({k: v for k, v in own.items() if v != shared[k] and k not in item["settings"]})
             devices.save()
             user.update(shared)
             moved[new] = user[new]
