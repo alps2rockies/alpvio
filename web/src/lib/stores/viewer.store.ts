@@ -10,6 +10,9 @@ export interface ViewedPhoto {
 // The photo that is open over the slideshow, which waits meanwhile
 export const viewedPhoto = writable<ViewedPhoto | undefined>(undefined);
 
+// Closes it from elsewhere. The large view sets this.
+export const viewer = { close: () => {} };
+
 // Whether the quick settings button shows. The symbol for deleted photos shows with it.
 export const menuButtonShown = writable(false);
 

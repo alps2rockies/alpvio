@@ -244,11 +244,14 @@ you mark a source as Default on the [admin page](#photos-and-image-cache). All o
 screen at once, and back can't return to them. If the default source has no photos, the screen says so
 instead of showing others. It works even if that source is turned off for the normal slideshow.
 
-The space bar, a right click on the slideshow, the back button on the side of a mouse, or a double tap on a
-touch screen turns the shield on too. Only its button in the menu turns it off. While no source is marked as
-Default, the right click and the back button do what they usually do in the browser.
+The space bar, a right click on the slideshow, the back button on the side of a mouse, a double click, or a
+double tap on a touch screen turns the shield on too. Only its button in the menu turns it off. While no source
+is marked as Default, the right click and the back button do what they usually do in the browser.
 
-A double click on the opening picture does the same. To always open a screen with the shield on, use this address:
+A double click works on the opening picture, in the slideshow and in the large view of a photo, and always
+ends at the slideshow. Quick clicks on a symbol, such as an arrow, don't count.
+
+To always open a screen with the shield on, use this address:
 
     http://<server-ip>:8090/shield
 
