@@ -909,7 +909,7 @@
 					tabindex="-1"
 					data-control="folder"
 					data-shown
-					class="relative grid size-[2.1rem] cursor-pointer place-items-center rounded-lg inset-ring-2 inset-ring-frame-primary/50 bg-frame-secondary/50 text-frame-primary before:absolute before:-inset-[0.45rem] hover:bg-frame-secondary/80 pointer-coarse:before:-inset-[0.6rem]"
+					class="relative grid size-[2.1rem] cursor-pointer place-items-center rounded-lg bg-frame-secondary/50 text-frame-primary before:absolute before:-inset-[0.45rem] hover:bg-frame-secondary/80 pointer-coarse:before:-inset-[0.6rem]"
 					aria-label="Show the folder names"
 					aria-pressed={nameShown}
 					onmousedown={keepFocus}
@@ -957,7 +957,9 @@
 					tabindex="-1"
 					data-control="delete"
 					data-shown
-					class="relative grid size-14 cursor-pointer place-items-center rounded-full inset-ring-2 inset-ring-frame-primary/50 bg-frame-panel/80 text-frame-panel-text before:absolute pointer-coarse:before:-inset-[0.175rem]"
+					class="relative grid size-14 cursor-pointer place-items-center rounded-full inset-ring-2 inset-ring-frame-primary/50 bg-frame-secondary/50 text-frame-primary transition before:absolute hover:bg-frame-secondary/80 pointer-coarse:before:-inset-[0.175rem] {isTouchDevice
+						? 'opacity-60 active:opacity-100'
+						: ''}"
 					aria-label="Delete this photo"
 					onmousedown={keepFocus}
 					onclick={(event) => use(event, remove)}

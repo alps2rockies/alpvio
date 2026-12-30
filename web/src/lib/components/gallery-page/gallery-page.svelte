@@ -25,8 +25,7 @@
 	const RETRY_MS = 3000; // while the server is still looking for photos
 	const SAVE_MS = 500;
 	const MIN_NAMED = 60; // smaller photos have no room for their name, in pixels
-	const MIN_FOLDER_NAMED = 90;
-	const MIN_FOLDER_ICON = 120;
+	const MIN_FOLDER_ICON = 90;
 	const MIN_TOUCH_TRASH = 90; // or a finger could hit it when it should open the photo
 	const BARS_MS = 1600; // without any movement of the mouse, the controls go away
 	const TOP_AREA = 5.5; // where the mouse shows the bar at the top, in rem
@@ -626,10 +625,10 @@
 					<img alt="" draggable="false" />
 					<span class="name">
 						{#if tile >= MIN_FOLDER_ICON}
-							<Icon path={mdiFolderOutline} size="1.1rem" class="flex-none" ariaHidden />
+							<Icon path={mdiFolderOutline} size="0.75rem" class="flex-none" ariaHidden />
 						{/if}
-						<span class="min-w-0 flex-auto truncate">{names && tile >= MIN_FOLDER_NAMED ? name : ''}</span>
-						<span class="flex-none opacity-80">{count.toLocaleString()}</span>
+						<span class="min-w-0 flex-auto truncate">{names ? name : ''}</span>
+						<span class="flex-none">{count.toLocaleString()}</span>
 					</span>
 				</button>
 				{#if signedIn}{@render checkbox(id, name)}{/if}
@@ -822,9 +821,10 @@
 		max-width: calc(100vw - 2rem);
 		padding: 0.15rem 0.6rem;
 		border-radius: 0.4rem;
-		background: color-mix(in srgb, var(--panel-color) 85%, transparent);
+		background: color-mix(in srgb, var(--panel-color) 45%, transparent);
 		color: var(--panel-text-color);
-		font-size: 0.75rem;
+		font-size: 0.64rem;
+		text-shadow: 0 0 3px var(--panel-color);
 		pointer-events: none;
 		transform: translateX(-50%);
 		transition: top 0.2s;
@@ -853,8 +853,16 @@
 		align-items: center;
 		height: 2.75rem;
 		padding: 0 1rem;
+		isolation: isolate;
+	}
+	/* Close around the slider, while a finger can also press beside it */
+	.zoom::before {
+		position: absolute;
+		z-index: -1;
+		inset: 0.65rem 0.5rem;
 		border-radius: 0.75rem;
 		background: color-mix(in srgb, var(--secondary-color) 70%, transparent);
+		content: '';
 	}
 	/* Above the lines, where there is no room beside them */
 	@media (max-width: 900px) {
@@ -937,11 +945,11 @@
 			opacity: 1;
 		}
 		/* A tap goes to the photo until it shows */
-		.of-photo:not(:focus-visible) {
+		.trash:not(:focus-visible) {
 			opacity: 0;
 			pointer-events: none;
 		}
-		.cell:hover .of-photo {
+		.cell:hover .trash {
 			opacity: 1;
 			pointer-events: auto;
 		}
@@ -1009,15 +1017,13 @@
 		display: flex;
 		align-items: center;
 		gap: 0.35rem;
-		padding: 1.4rem 0.5rem 0.4rem;
+		padding: 1rem 0.35rem 0.25rem;
 		background: linear-gradient(transparent, rgb(0 0 0 / 75%));
-		color: #fff;
-		font-size: 0.85rem;
+		color: rgb(255 255 255 / 80%);
+		font-size: 0.57rem;
 		text-align: left;
 	}
 	.name.photo {
-		padding: 1rem 0.35rem 0.25rem;
-		font-size: 0.7rem;
 		pointer-events: none;
 	}
 	/* A selection gets its own line */

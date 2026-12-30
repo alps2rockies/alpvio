@@ -16,7 +16,7 @@
 	import LoadingElement from '../elements/LoadingElement.svelte';
 	import { playSplash } from '$lib/splash';
 	import CacheMessage from '../elements/cache-message.svelte';
-	import ClickControls from '../elements/click-controls.svelte';
+	import GridControls from './grid-controls.svelte';
 	import { ProgressBarStatus } from '../elements/progress-bar.types';
 
 	// A photo ready to display: its image is already downloaded and decoded
@@ -705,7 +705,7 @@
 
 <svelte:window {onresize} />
 
-<section class="fixed grid h-dvh-safe w-screen bg-frame-secondary" class:cursor-none={!cursorVisible}>
+<section class="fixed grid h-dvh-safe w-screen touch-none bg-frame-secondary" class:cursor-none={!cursorVisible}>
 	{#if failed}
 		<ErrorElement {authError} message={authError ? '' : 'No photos could be loaded.'} />
 	{:else}
@@ -756,13 +756,7 @@
 		<CacheMessage {waiting} />
 		<KeyboardShortcuts {next} {back} pause={togglePause} />
 		{#if !loading && !$slideshowWaits}
-			<ClickControls
-				{next}
-				{back}
-				pause={togglePause}
-				paused={status === ProgressBarStatus.Paused}
-				loading={turnLoading}
-			/>
+			<GridControls {next} {back} paused={status === ProgressBarStatus.Paused} />
 		{/if}
 	{/if}
 </section>

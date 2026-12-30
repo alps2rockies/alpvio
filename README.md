@@ -264,8 +264,8 @@ screen at once, and back can't return to them. If the default source has no phot
 instead of showing others. It works even if that source is turned off for the normal slideshow.
 
 The space bar, a right click on the slideshow, the back button on the side of a mouse (except in the gallery), three quick
-presses of Escape, or a double tap on a touch screen turns the shield on too. Only its button in the menu
-turns it off. While no source is marked as Default, the right click and the back button do what they usually
+presses of Escape, or three quick taps in one place on a touch screen turn the shield on too. Its button in the menu
+turns it off, and so does holding Ctrl, Shift and the left mouse button for 1 second. While no source is marked as Default, the right click and the back button do what they usually
 do in the browser.
 
 The three presses must each come within half a second of the one before. A single press still only closes
@@ -277,7 +277,7 @@ To always open a screen with the shield on, use this address:
 
     http://<server-ip>:8090/shield
 
-The shield then stays on for that screen, also at the normal address, until its button turns it off.
+The shield then stays on for that screen, also at the normal address, until you turn it off.
 
 With only one [photo folder](#photo-sources), there is no shield: its button, its shortcuts and the Default choice
 are hidden, and screens that had it turned on show all photos. A folder that is turned off counts too.
@@ -327,8 +327,7 @@ and 5 minutes without any input.
 - **A click or a tap** opens a photo in the [large view](#open-one-photo), with everything it can do there.
 - **To zoom,** pinch, hold Ctrl and turn the scroll wheel, or use the slider at the bottom right. Each screen remembers
   its size.
-- **The "i" button** after the path shows or hides the names of folders and photos. Very small folders
-  only show their number of photos.
+- **The "i" button** after the path shows or hides the names of folders and photos.
 - **The controls** are over the photos. With a mouse, they go away 1.6 seconds after you stop moving it, and
   the bar at the top only shows when you move near the top. On a touch screen,
   they go away when you scroll down, and come back when you scroll up or tap an empty spot. They stay while something
@@ -364,11 +363,12 @@ beside it opens the photo there. On a touch
 screen, tap once to show the symbols, then tap one. A small pause symbol stays while the slideshow is
 paused.
 
-In the grid, forward changes all photos at once, and back returns to the page before, up to 10 pages. The
-symbol pulses while the photos load, which can take a while in a large grid with an empty image cache.
+The grid has no symbols. On a touch screen, swipe left to change all photos at once, and right to return to the page
+before, up to 10 pages. The photos have to load first, which can take a while in a large grid with an empty image cache.
+The grid can only be paused with a keyboard.
 
-On a keyboard, the left and right arrows do the same as the symbols, and the up and down arrows pause and
-resume.
+On a keyboard, the left and right arrows do the same as the symbols or swiping, and the up and down arrows pause
+and resume.
 
 ### Admin page
 

@@ -9,6 +9,7 @@
 		mdiImageMultipleOutline,
 		mdiMenu,
 		mdiShieldCheck,
+		mdiShieldOffOutline,
 		mdiShieldOutline,
 		mdiThemeLightDark,
 		mdiWeatherNight,
@@ -32,8 +33,11 @@
 	const SAVE_DELAY_MS = 300;
 	const SHIELD_RETRY_MS = 3000;
 	const SHIELD_FLASH_MS = 1000;
-	const DOUBLE_TAP_MS = 350; // between the two taps, and the longest a tap can be
-	const DOUBLE_TAP_DISTANCE = 40;
+	const TAPS = 3; // in one place turn on the shield
+	const SHIELD_OFF_MS = 1000; // how long Ctrl, Shift and the left button turn it off
+	const HOLD_MOVE = 10; // in pixels
+	const NEXT_TAP_MS = 350; // between two taps, and the longest a tap can be
+	const NEXT_TAP_DISTANCE = 40;
 	const ESCAPES = 3; // that turn on the shield
 	const ESCAPE_MS = 500; // the longest time between two of them
 	const BUTTON_HIDE_MS = 2000;
@@ -311,15 +315,19 @@
 		});
 	}
 
-	// The space bar, a right click, the back button of a mouse, a double tap and three quick presses of Escape only turn it on, so that no accident can bring the other photos back
-	let shieldFlash = $state(false);
+	// The space bar, a right click, the back button of a mouse, three taps and three quick presses of Escape only turn it on, so that no accident can bring the other photos back
+	let shieldFlash: 'on' | 'off' | undefined = $state();
 	let flashTimer: number | undefined;
 
 	function shieldOn() {
 		if (!shield) toggleShield();
-		shieldFlash = true;
+		flash('on');
+	}
+
+	function flash(what: 'on' | 'off') {
+		shieldFlash = what;
 		window.clearTimeout(flashTimer);
-		flashTimer = window.setTimeout(() => (shieldFlash = false), SHIELD_FLASH_MS);
+		flashTimer = window.setTimeout(() => (shieldFlash = undefined), SHIELD_FLASH_MS);
 	}
 
 	const shieldReady = () => !!$configStore.defaultSource || shield;
@@ -356,6 +364,7 @@
 	let rightPress = false;
 
 	function onContextMenu(event: MouseEvent) {
+		if (offPress) return event.preventDefault(); // on a Mac, Control and a click
 		const forShield = rightPress && !$viewedPhoto && shieldReady();
 		rightPress = false;
 		if (!forShield || (event.target as Element).closest('[data-quick-settings], input')) return;
@@ -378,7 +387,8 @@
 	let onSplash = false;
 
 	function onMouseDown(event: MouseEvent) {
-		if (event.button !== 0) return;
+		if (event.button !== 0 || byTouch) return;
+		if (offPress) return event.preventDefault(); // or Shift would select text
 		if (event.detail === 1) onSplash = !!document.getElementById('logo');
 		if (event.detail !== 2 || !onSplash || !shieldReady()) return;
 		onSplash = false;
@@ -394,25 +404,58 @@
 	}
 	let press: Tap | undefined; // a finger that is down now
 	let lastTap: Tap | undefined;
+	let taps = 0; // quickly and in one place
+	let byTouch = false; // the last press
 	let ignoreClick = false; // of the second tap, which can land on a symbol that the first one made appear
 
+	// Holding Ctrl, Shift and the left button turns the shield off, and does nothing else
+	let offPress: { x: number; y: number; timer: number } | undefined;
+
+	function onOffPress(event: PointerEvent) {
+		stopOffPress();
+		offPress = undefined;
+		const forShield = event.pointerType === 'mouse' && event.button === 0 && event.ctrlKey && event.shiftKey;
+		if (!forShield || !shield || !shieldReady()) return false;
+		if ((event.target as Element).closest('[data-quick-settings], input')) return false;
+		const timer = window.setTimeout(() => {
+			if (!shield) return;
+			toggleShield();
+			flash('off');
+		}, SHIELD_OFF_MS);
+		offPress = { x: event.clientX, y: event.clientY, timer };
+		return true;
+	}
+
+	const stopOffPress = () => window.clearTimeout(offPress?.timer);
+
+	function onOffMove(event: PointerEvent) {
+		if (offPress && Math.hypot(event.clientX - offPress.x, event.clientY - offPress.y) > HOLD_MOVE) stopOffPress();
+	}
+
+	function onOffKey(event: KeyboardEvent) {
+		if (event.key === 'Control' || event.key === 'Shift') stopOffPress();
+	}
+
 	const near = (a: Tap, b: Tap) =>
-		b.time - a.time < DOUBLE_TAP_MS && Math.hypot(a.x - b.x, a.y - b.y) < DOUBLE_TAP_DISTANCE;
+		b.time - a.time < NEXT_TAP_MS && Math.hypot(a.x - b.x, a.y - b.y) < NEXT_TAP_DISTANCE;
 	const tapAt = (event: PointerEvent): Tap => ({ x: event.clientX, y: event.clientY, time: event.timeStamp });
 
 	function onTapStart(event: PointerEvent) {
 		ignoreClick = false;
 		press = undefined;
+		byTouch = event.pointerType === 'touch';
+		rightPress = false;
+		if (onOffPress(event)) return (ignoreClick = true);
 		// On a Mac, Control and a click is a right click too
 		rightPress = event.pointerType !== 'touch' && (event.button === 2 || event.ctrlKey);
 		if (event.pointerType !== 'touch') return;
-		const second = !!lastTap && near(lastTap, tapAt(event));
+		const again = !!lastTap && near(lastTap, tapAt(event));
 		// Taps on a symbol that was already showing are for that symbol, however quick they are
 		const forOther =
 			!event.isPrimary ||
 			open ||
 			!!(event.target as Element).closest('[data-quick-settings]') ||
-			(!second && !!(event.target as Element).closest('[data-shown], input, button:not([data-control])'));
+			(!again && !!(event.target as Element).closest('[data-shown], input, button:not([data-control])'));
 		if (forOther) lastTap = undefined;
 		else press = tapAt(event);
 	}
@@ -420,12 +463,15 @@
 	function onTapEnd(event: PointerEvent) {
 		if (!press) return;
 		const tap = tapAt(event);
-		const second = !!lastTap && near(lastTap, press);
+		const again = !!lastTap && near(lastTap, press);
 		const valid = near(press, tap);
 		press = undefined;
 		lastTap = valid ? tap : undefined;
-		if (!valid || !second || !shieldReady()) return;
+		taps = again ? taps + 1 : 1;
+		if (!valid || !again || !shieldReady()) return;
 		ignoreClick = true;
+		if (taps < TAPS) return;
+		lastTap = undefined;
 		shieldOn();
 	}
 
@@ -470,6 +516,10 @@
 		window.addEventListener('pointerdown', onTapStart, true);
 		window.addEventListener('pointerup', onTapEnd, true);
 		window.addEventListener('pointercancel', onTapCancel, true);
+		window.addEventListener('pointermove', onOffMove, true);
+		window.addEventListener('pointerup', stopOffPress, true);
+		window.addEventListener('keyup', onOffKey, true);
+		window.addEventListener('blur', stopOffPress);
 		window.addEventListener('click', onClick, true);
 		window.addEventListener('keydown', onSpace);
 		window.addEventListener('contextmenu', onContextMenu);
@@ -498,6 +548,11 @@
 			window.removeEventListener('pointerdown', onTapStart, true);
 			window.removeEventListener('pointerup', onTapEnd, true);
 			window.removeEventListener('pointercancel', onTapCancel, true);
+			window.removeEventListener('pointermove', onOffMove, true);
+			window.removeEventListener('pointerup', stopOffPress, true);
+			window.removeEventListener('keyup', onOffKey, true);
+			window.removeEventListener('blur', stopOffPress);
+			stopOffPress();
 			window.removeEventListener('click', onClick, true);
 			window.removeEventListener('keydown', onSpace);
 			window.removeEventListener('contextmenu', onContextMenu);
@@ -532,7 +587,7 @@
 		id="shield-flash"
 		class="pointer-events-none fixed top-1/2 left-1/2 z-1200 grid size-28 -translate-1/2 place-items-center rounded-full bg-frame-secondary/60 text-frame-primary"
 	>
-		<Icon path={mdiShieldCheck} size="4.5rem" ariaHidden />
+		<Icon path={shieldFlash === 'on' ? mdiShieldCheck : mdiShieldOffOutline} size="4.5rem" ariaHidden />
 	</div>
 {:else if message && $shieldPending && !open}
 	<p
