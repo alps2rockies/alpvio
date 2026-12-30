@@ -22,6 +22,7 @@
 	// The line at the top
 	let last: { item: string; photo: string } | undefined; // the photo that was just deleted
 	let line: 'undo' | 'error' | undefined = $state();
+	export const isLineShown = () => !!line;
 	let error = $state('');
 	let working = $state(false);
 	let onLine = false;

@@ -189,7 +189,9 @@ class Library:
         else:  # vanished meanwhile, so what would be beside it
             at = sum(natural(os.path.basename(known[k])) < natural(os.path.basename(path)) for k in ids)
             before, after = (ids[at - 1], ids[at % len(ids)]) if ids else (key, key)
-        return {"previous": before if before != key else "", "next": after if after != key else "", "version": version_of(path)}
+        top = os.path.normpath(folder) == os.path.normpath(self.roots[source])
+        return {"previous": before if before != key else "", "next": after if after != key else "", "version": version_of(path),
+                "folder": source if top else os.path.basename(folder)}
 
     def delete(self, key, version, default_only):
         """Moves a photo to the trash folder. Returns its entry in the list of deleted photos.

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import * as api from '$lib/index';
 	import { onMount, untrack } from 'svelte';
-	import { mdiChevronLeft, mdiChevronRight, mdiTrashCanOutline } from '@mdi/js';
+	import { mdiChevronLeft, mdiChevronRight, mdiFolderOutline, mdiTrashCanOutline } from '@mdi/js';
 	import DeletedPhotos from './deleted-photos.svelte';
 	import Icon from './icon.svelte';
 	import { cubicOut } from 'svelte/easing';
@@ -21,6 +21,7 @@
 	const SETTLE_MS = 300; // a photo that has just appeared can't be deleted yet
 	const MESSAGE_MS = 6000;
 	const CONTROLS_MS = 2000; // like the symbols of the slideshow
+	const NAME_MS = 3000;
 	const IDLE_MS = 30000; // without any input, the slideshow goes on
 	const DOUBLE_CLICK_MS = 500;
 	const MAX_BORDER = 40; // between photos, in pixels
@@ -92,14 +93,22 @@
 		hidden = false;
 		shown = undefined;
 		failed = false;
-		busy = canDelete = controls = others = false;
+		busy = canDelete = controls = others = nameShown = putAway = false;
+		folder = '';
 		openedAt = performance.now();
 		onInput();
 		message = '';
 		$viewedPhoto = photo;
 		appeared();
 		around = api.getPhotoAround(photo.id);
-		around.then(({ next }) => $viewedPhoto === photo && (others = !!next), () => {});
+		around.then(
+			({ next, folder: name }) => {
+				if ($viewedPhoto !== photo) return;
+				others = !!next;
+				folder = name;
+			},
+			() => {}
+		);
 		loadLarge(photo);
 		api.canDeletePhotos().then((can) => {
 			if ($viewedPhoto) canDelete = can;
@@ -228,9 +237,10 @@
 				loadLarge(photo);
 				around = api.getPhotoAround(id);
 				around.then(
-					({ next, previous }) => {
+					({ next, previous, folder: name }) => {
 						if ($viewedPhoto !== photo) return;
 						others = !!next;
+						folder = name;
 						keepOnly([next, previous]);
 						if (next) loadBeside(next);
 						if (previous) loadBeside(previous);
@@ -466,10 +476,33 @@
 		if ($viewedPhoto) idleTimer = window.setTimeout(() => (busy ? onInput() : close()), IDLE_MS);
 	}
 
-	// The arrows and the trash button show while the mouse moves, or is on one of them
+	// The name of the folder that the photo is in
+	let folder = $state('');
+	let nameShown = $state(false);
+	let nameTimer: number | undefined;
+
+	function toggleName() {
+		window.clearTimeout(nameTimer);
+		nameShown = !nameShown;
+		if (nameShown) nameTimer = window.setTimeout(() => (nameShown = false), NAME_MS);
+	}
+
+	// The arrows and the other buttons show while the mouse moves, or is on one of them
 	let others = $state(false); // there are more photos in this folder
 	let controls = $state(false);
 	let controlsTimer: number | undefined;
+	// On touch screens they always show, unless a long press has put them away
+	let putAway = $state(false);
+	const buttons = $derived((controls || isTouchDevice) && !putAway);
+
+	function onLongPress() {
+		if (!$viewedPhoto || gestured || invisible) return;
+		putAway = !putAway;
+		nameShown = false;
+		// Lifting the finger is not a tap or a swipe then
+		gestured = true;
+		swipe = undefined;
+	}
 	let mouseAt = '';
 
 	function onPointerMove(event: PointerEvent) {
@@ -478,6 +511,7 @@
 		if (at === mouseAt) return; // see onMove
 		mouseAt = at;
 		controls = true;
+		putAway = false;
 		window.clearTimeout(controlsTimer);
 		const { clientX: x, clientY: y } = event;
 		controlsTimer = window.setTimeout(() => {
@@ -556,7 +590,13 @@
 		// A press that closes the large view or the quick menu does nothing else
 		const opens = event.isPrimary && !$viewedPhoto && !inMenu(event) && !document.getElementById('quick-settings');
 		press = { type, x, y, opens };
-		if (type !== 'touch' || !event.isPrimary || $viewedPhoto || inMenu(event)) return;
+		if (type !== 'touch' || !event.isPrimary || inMenu(event)) return;
+		if ($viewedPhoto) {
+			const target = event.target as Element;
+			if (target.closest('#photo-viewer') && !target.closest('[data-control]'))
+				pressTimer = window.setTimeout(onLongPress, LONG_PRESS_MS);
+			return;
+		}
 		pressTimer = window.setTimeout(() => {
 			const photo = photoAt(x, y);
 			if (photo) open(photo);
@@ -618,6 +658,7 @@
 			stopPress();
 			window.clearTimeout(messageTimer);
 			window.clearTimeout(controlsTimer);
+			window.clearTimeout(nameTimer);
 			close();
 		};
 	});
@@ -678,11 +719,44 @@
 			draggable="false"
 			in:grow={$viewedPhoto.from}
 		/>
-		{#if others && (controls || isTouchDevice)}
+		{#if others && buttons}
 			{@render arrow('previous', 'Previous photo in this folder', mdiChevronLeft, 'left-0')}
 			{@render arrow('next', 'Next photo in this folder', mdiChevronRight, 'right-0')}
 		{/if}
-		{#if canDelete && (controls || isTouchDevice)}
+		{#if folder && buttons}
+			<!-- As below -->
+			<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+			<div data-control="top" class="absolute top-0 right-0 p-4" onclick={(event) => use(event)}>
+				<button
+					type="button"
+					id="show-folder"
+					tabindex="-1"
+					data-control="folder"
+					data-shown
+					class="grid size-14 cursor-pointer place-items-center rounded-full bg-frame-panel/80 text-frame-panel-text"
+					aria-label="Show the folder name"
+					aria-pressed={nameShown}
+					onmousedown={keepFocus}
+					onclick={(event) => use(event, toggleName)}
+				>
+					<Icon path={mdiFolderOutline} size="1.8rem" ariaHidden />
+				</button>
+			</div>
+		{/if}
+		{#if nameShown && folder}
+			<!-- Below the line with Undo, while that shows -->
+			<p
+				id="folder-name"
+				role="status"
+				class="pointer-events-none absolute left-1/2 w-max max-w-[calc(100vw-12rem)] -translate-x-1/2 truncate rounded-lg bg-frame-panel/80 px-4 py-2 text-frame-panel-text {deletedPhotos?.isLineShown()
+					? 'top-20'
+					: 'top-6'}"
+				out:fade={{ duration: 500 }}
+			>
+				{folder}
+			</p>
+		{/if}
+		{#if canDelete && buttons}
 			<!-- A click just beside the button does nothing -->
 			<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 			<div data-control="trash" class="absolute bottom-2 left-1/2 -translate-x-1/2 p-4" onclick={(event) => use(event)}>
