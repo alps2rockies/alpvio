@@ -185,14 +185,16 @@ class Library:
         ids = [k for k in cached[1] if k in known]
         if key in ids:
             at = ids.index(key)
-            before, after = ids[at - 1], ids[(at + 1) % len(ids)]
-        else:  # vanished meanwhile, so what would be beside it
+        else:  # vanished meanwhile, so where it would be
             at = sum(natural(os.path.basename(known[k])) < natural(os.path.basename(path)) for k in ids)
-            before, after = (ids[at - 1], ids[at % len(ids)]) if ids else (key, key)
+            ids.insert(at, key)
+        steps = range(1, min(NEARBY, len(ids) - 1) + 1)
+        before, after = [ids[at - i] for i in steps], [ids[(at + i) % len(ids)] for i in steps]
         root = os.path.normpath(self.roots[source])
         # Nothing above a source is shown
         name, above = [source if x == root else os.path.basename(x) for x in (folder, os.path.dirname(folder))]
-        return {"previous": before if before != key else "", "next": after if after != key else "", "version": version_of(path),
+        return {"previous": before[0] if before else "", "next": after[0] if after else "", "version": version_of(path),
+                "before": before, "after": after, "position": at + 1, "count": len(ids),
                 "folder": name, "parent": "" if folder == root else above}
 
     def delete(self, key, version, default_only):
@@ -335,6 +337,7 @@ def version_of(path):
 
 
 LISTED = 50  # deleted photos that can be put back on the screen
+NEARBY = 20  # photos on each side that a screen gets to go through
 TIDY_AFTER = 10  # seconds after a delete, when its undo is over
 
 

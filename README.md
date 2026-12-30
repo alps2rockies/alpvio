@@ -276,7 +276,9 @@ In the grid and in split, triple and quad view, click a photo, or press and hold
 opens in full over the slideshow, which waits. Another click, a tap or Escape closes it. After 30 seconds
 without any input, it closes by itself.
 
-The left and right arrow keys, or swiping sideways, go through the photos in the same folder by file name.
+The left and right arrow keys, or swiping sideways, go through the photos in the same folder by file name. To
+pass several photos at once on a touch screen, drag sideways and keep your finger down. A label shows where you
+are in the folder.
 You can also use the arrows. They show when you move the mouse. On a touch screen, all buttons show for 2
 seconds, and a tap on the photo brings them back. While they show, a tap closes the photo. A tap outside the
 photo always closes it.

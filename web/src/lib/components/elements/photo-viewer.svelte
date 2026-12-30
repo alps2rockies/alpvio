@@ -16,6 +16,9 @@
 	const LONG_PRESS_MOVE = 10; // in pixels. More is not a press but a swipe.
 	const GROW_MS = 300;
 	const SWIPE_MIN = 50; // in pixels
+	const FLICK_MS = 300; // a swipe that takes longer goes through the photos while the finger moves
+	const STEPS = 8; // photos for a swipe across the whole screen
+	const PRELOAD = 3;
 	const MAX_ZOOM = 8;
 	const MIN_DISTANCE = 40; // of two fingers. Closer together, they would count for too much.
 	const SETTLE_MS = 300; // a photo that has just appeared can't be deleted yet
@@ -32,7 +35,7 @@
 
 	// As large as fits, without cropping
 	const box = $derived.by(() => {
-		const ratio = $viewedPhoto?.ratio ?? 1;
+		const ratio = preview?.ratio ?? $viewedPhoto?.ratio ?? 1;
 		const w = Math.min(width, height * ratio);
 		const h = w / ratio;
 		return { left: (width - w) / 2, top: (height - h) / 2, width: w, height: h };
@@ -84,6 +87,23 @@
 	let around: Promise<api.PhotoAround> | undefined; // the photos beside the one on screen
 	const loaded = new Map<string, Promise<Copy>>(); // the photos beside it, so that they show at once
 
+	// While a finger goes through the photos. The one that was open stays the open one until the finger is lifted.
+	interface Scrub {
+		photo: ViewedPhoto;
+		around?: api.PhotoAround;
+		offset: number; // photos from the one that was open
+		moved: boolean;
+		copies: Map<string, Promise<Preview>>;
+		stop: AbortController;
+	}
+	interface Preview {
+		url: string;
+		ratio: number;
+	}
+	let scrub: Scrub | undefined;
+	let preview: Preview | undefined = $state.raw(); // a small copy, over the photo that is open
+	let position = $state(''); // such as 37 of 412
+
 	let canDelete = $state(false);
 	let message = $state('');
 	let messageTimer: number | undefined;
@@ -92,6 +112,7 @@
 		closable = false;
 		hidden = false;
 		shown = undefined;
+		preview = undefined;
 		failed = false;
 		busy = canDelete = controls = others = nameShown = onControl = false;
 		folder = parent = '';
@@ -117,6 +138,7 @@
 	}
 
 	function close() {
+		stopScrub();
 		$viewedPhoto = undefined;
 		original?.abort();
 		original = undefined;
@@ -127,9 +149,9 @@
 		for (const copy of urls) copy.then((x) => x && window.setTimeout(() => URL.revokeObjectURL(x.url), 1000), () => {});
 	}
 
-	const request = (id: string, size = '', signal?: AbortSignal) => {
+	const request = (id: string, size = '', original?: AbortSignal, signal = original) => {
 		const url = api.getAssetStreamUrl(id, $clientIdentifierStore);
-		return fetch(signal ? url.replace(/\/Asset(?=\?|$)/, '/Original') : url + size, {
+		return fetch(original ? url.replace(/\/Asset(?=\?|$)/, '/Original') : url + size, {
 			headers: { Authorization: 'Bearer ' + $authSecretStore },
 			signal
 		});
@@ -140,12 +162,16 @@
 		const { version } = await api.getPhotoAround(id);
 		const res = await request(id, size, signal);
 		if (!res.ok) throw new Error(`Photo ${id}: status ${res.status}`);
-		const url = URL.createObjectURL(await res.blob());
+		return { version, ...(await decoded(await res.blob())) };
+	}
+
+	async function decoded(blob: Blob) {
+		const url = URL.createObjectURL(blob);
 		try {
 			const image = new Image();
 			image.src = url;
 			await image.decode();
-			return { url, version, ratio: image.naturalWidth / image.naturalHeight };
+			return { url, ratio: image.naturalWidth / image.naturalHeight };
 		} catch (err) {
 			URL.revokeObjectURL(url);
 			throw err;
@@ -274,6 +300,107 @@
 		}
 	}
 
+	function startScrub() {
+		const photo = $viewedPhoto;
+		if (!photo || !around || busy || invisible) return;
+		busy = true;
+		const current: Scrub = { photo, offset: 0, moved: false, copies: new Map(), stop: new AbortController() };
+		scrub = current;
+		around.then(
+			(data) => {
+				if (scrub !== current) return;
+				current.around = data;
+				controls = false;
+				scrubTo(0);
+			},
+			() => {
+				if (scrub === current) endScrub();
+			}
+		);
+	}
+
+	// A small folder starts over after its last photo. In a large one, the server gives only the nearest ones.
+	function idAt({ photo, around }: Scrub, offset: number) {
+		const { before, after, count } = around!;
+		if (after.length < count - 1) return offset < 0 ? before[-offset - 1] : offset ? after[offset - 1] : photo.id;
+		const at = ((offset % count) + count) % count;
+		return at ? after[at - 1] : photo.id;
+	}
+
+	function loadPreview({ copies, stop }: Scrub, id: string) {
+		if (!copies.has(id)) {
+			const copy = (async () => {
+				const res = await request(id, '&size=400', undefined, stop.signal);
+				if (!res.ok) throw new Error(`Photo ${id}: status ${res.status}`);
+				return decoded(await res.blob());
+			})();
+			copy.catch(() => {});
+			copies.set(id, copy);
+		}
+		return copies.get(id)!;
+	}
+
+	function scrubTo(wanted: number) {
+		const current = scrub;
+		if (!current?.around) return;
+		const { count, after, position: first } = current.around;
+		const most = after.length < count - 1 ? after.length : Infinity;
+		const offset = Math.max(-most, Math.min(most, wanted));
+		const way = Math.sign(offset - current.offset);
+		if (!way && position) return;
+		current.offset = offset;
+		if (offset) current.moved = true;
+		position = `${((((first - 1 + offset) % count) + count) % count) + 1} of ${count}`;
+		const id = idAt(current, offset);
+		if (id === current.photo.id) preview = undefined;
+		else
+			loadPreview(current, id).then(
+				(copy) => {
+					if (scrub === current && idAt(current, current.offset) === id) preview = copy;
+				},
+				() => {}
+			);
+		for (let i = 1; i <= PRELOAD; i++) {
+			for (const next of way ? [offset + way * i] : [offset + i, offset - i]) {
+				if (Math.abs(next) > most) continue;
+				const nextId = idAt(current, next);
+				if (nextId !== current.photo.id) loadPreview(current, nextId);
+			}
+		}
+	}
+
+	/** Forgets it. The small copy stays on screen until there is a better one. */
+	function stopScrub() {
+		const current = scrub;
+		scrub = undefined;
+		position = '';
+		if (!current) return;
+		busy = false;
+		current.stop.abort();
+		for (const copy of current.copies.values()) {
+			copy.then(({ url }) => window.setTimeout(() => URL.revokeObjectURL(url), url === preview?.url ? IDLE_MS : 0), () => {});
+		}
+	}
+
+	/** Stays at the photo that the finger has reached */
+	async function endScrub() {
+		const current = scrub;
+		stopScrub();
+		if (!current) return;
+		const id = current.around && idAt(current, current.offset);
+		if (!id || id === current.photo.id || $viewedPhoto !== current.photo || invisible) {
+			preview = undefined;
+			return;
+		}
+		busy = true;
+		try {
+			if (!(await goTo(id, current.offset < 0 ? 'previous' : 'next'))) say('No other photo in this folder can be shown.');
+		} finally {
+			busy = false;
+			preview = undefined;
+		}
+	}
+
 	// Only the photo that is on screen, and never one that has just appeared
 	const isDeletable = () => canDelete && !busy && !invisible && performance.now() - shownAt > SETTLE_MS;
 
@@ -399,6 +526,7 @@
 	const fingers = new Map<number, Point>(); // or the mouse, while its button is down
 	let start = { distance: 0, middle: { x: 0, y: 0 }, zoom: 1, x: 0, y: 0 };
 	let swipe: Point | undefined;
+	let pressedAt = 0;
 	let controlsAtPress = false; // whether the buttons showed when it went down
 	let gestured = false; // since the first finger went down, so its end is not a tap on anything
 
@@ -429,10 +557,14 @@
 		if (event.button) return;
 		const at = { x: event.clientX, y: event.clientY };
 		fingers.set(event.pointerId, at);
-		if (event.isPrimary) swipe = at;
+		if (event.isPrimary) {
+			swipe = at;
+			pressedAt = event.timeStamp;
+		}
 		if (fingers.size > 1) {
 			gestured = true;
 			swipe = undefined;
+			endScrub();
 		}
 		startGesture();
 	}
@@ -450,6 +582,11 @@
 			if (event.pointerType === 'mouse' && !dragging) (event.currentTarget as Element).setPointerCapture(event.pointerId);
 			dragging = true;
 			pan = limited(start.x + middle.x - start.middle.x, start.y + middle.y - start.middle.y);
+		} else if (swipe && event.pointerType === 'touch') {
+			const x = at.x - swipe.x;
+			const sideways = Math.abs(x) > 2 * Math.abs(at.y - swipe.y);
+			if (!scrub && sideways && event.timeStamp - pressedAt > FLICK_MS) startScrub();
+			if (scrub) scrubTo(Math.trunc((-x * STEPS) / width));
 		}
 	}
 
@@ -457,11 +594,14 @@
 		event.stopPropagation();
 		if (event.isPrimary && onControl) {
 			onControl = false;
-			showControls();
+			if (!scrub) showControls();
 		}
 		if (!fingers.delete(event.pointerId)) return;
 		dragging = false;
 		startGesture();
+		const scrubbed = scrub?.moved;
+		endScrub();
+		if (scrubbed) swipe = undefined;
 		if (!swipe || event.type === 'pointercancel') return;
 		const x = event.clientX - swipe.x;
 		const y = event.clientY - swipe.y;
@@ -544,6 +684,9 @@
 	let hidden = $state(false);
 	const invisible = $derived(hidden || $shieldPending !== undefined);
 	let shieldBefore = '';
+	$effect(() => {
+		if (invisible) untrack(endScrub);
+	});
 	$effect.pre(() => {
 		const shield = $configStore.defaultOnly ? `on ${$configStore.defaultSource}` : '';
 		const pending = $shieldPending !== undefined;
@@ -721,7 +864,7 @@
 		<img
 			class="absolute max-w-none object-cover transition-opacity select-none {deleting ? 'opacity-40' : ''}"
 			style="left: {box.left}px; top: {box.top}px; width: {box.width}px; height: {box.height}px; transform: translate({place.x}px, {place.y}px) scale({zoom});"
-			src={shown?.url ?? $viewedPhoto.src}
+			src={preview?.url ?? shown?.url ?? $viewedPhoto.src}
 			alt=""
 			draggable="false"
 			in:grow={$viewedPhoto.from}
@@ -750,7 +893,17 @@
 				</button>
 			</div>
 		{/if}
-		{#if nameShown && folder}
+		{#if position}
+			<p
+				id="photo-position"
+				role="status"
+				class="pointer-events-none absolute left-1/2 w-max -translate-x-1/2 rounded-lg bg-frame-panel/80 px-3 py-1 text-frame-panel-text {deletedPhotos?.isLineShown()
+					? 'top-20'
+					: 'top-3'}"
+			>
+				{position}
+			</p>
+		{:else if nameShown && folder}
 			<!-- Below the line with Undo, while that shows -->
 			<p
 				id="folder-name"
