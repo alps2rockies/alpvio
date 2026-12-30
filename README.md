@@ -211,6 +211,21 @@ and settings.
 
 Both can be turned off on the admin page. Computers and TVs ignore them.
 
+#### Install it on an Android tablet
+
+Installed as an app, the slideshow opens in full screen without Chrome's address bar and without a tap.
+
+1. Open the slideshow over HTTPS, for example through a reverse proxy, with a certificate the tablet trusts.
+   Tap the icon left of the address: it has to say that the connection is secure. If not, Chrome says "This app
+   cannot be installed" and only makes a shortcut.
+2. In a normal Chrome tab, not an Incognito one, open the menu, choose **Add to Home screen** and then
+   **Install**. Do this on the slideshow, because the admin page can't be installed. Remove any older icon first.
+3. If a strip stays at the top until the first tap, open `chrome://flags/#web-app-short-edges-cutout-mode` in
+   Chrome, choose **Enabled** and then **Relaunch**. Close the slideshow and open it twice. This is an
+   experimental setting of Chrome, so it may change.
+
+The app opens the normal address, also if you installed it from `/shield`. A shield that was on stays on.
+
 ## Everyday use
 
 ### Quick settings
