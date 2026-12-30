@@ -7,6 +7,7 @@
 	import PhotoViewer from '$lib/components/elements/photo-viewer.svelte';
 	import TouchScreen from '$lib/components/elements/touch-screen.svelte';
 	import QuickSettings from '$lib/components/elements/quick-settings.svelte';
+	import TokenWarning from '$lib/components/elements/token-warning.svelte';
 	import { configStore } from '$lib/stores/config.store';
 	import { shieldPending } from '$lib/stores/shield.store';
 	import { clientIdentifierStore } from '$lib/stores/persist.store';
@@ -82,3 +83,6 @@
 <QuickSettings />
 <PhotoViewer />
 <TouchScreen />
+{#if $configStore.tokenMissing}
+	<TokenWarning />
+{/if}

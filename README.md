@@ -178,8 +178,9 @@ Open this address once on each screen, with your server's IP address and your to
 
     http://<server-ip>:8090/?authsecret=YOUR_TOKEN
 
-The browser remembers the token. After that, `http://<server-ip>:8090` is enough. To revoke access,
-change the token and recreate the container.
+The browser remembers the token. After that, `http://<server-ip>:8090` is enough. While no token is set, each
+screen shows a warning for 2 seconds when it opens. To revoke access, change the token and recreate the
+container.
 
 This is plain HTTP. For access from outside your network, use a VPN or an HTTPS reverse proxy.
 
@@ -230,6 +231,12 @@ instead of showing others. It works even if that source is turned off for the no
 The space bar, a right click on the slideshow, the back button on the side of a mouse, or a double tap on a
 touch screen turns the shield on too. Only its button in the menu turns it off. While no source is marked as
 Default, the right click and the back button do what they usually do in the browser.
+
+A double click on the opening picture does the same. To always open a screen with the shield on, use this address:
+
+    http://<server-ip>:8090/shield
+
+The shield then stays on for that screen, also at the normal address, until its button turns it off.
 
 With only one [photo folder](#photo-sources), there is no shield: its button, its shortcuts and the Default choice
 are hidden, and screens that had it turned on show all photos. A folder that is turned off counts too.

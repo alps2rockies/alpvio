@@ -1195,7 +1195,7 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
             shown = {k: v for k, v in {**settings, **own}.items() if k not in (*SERVER_ONLY, *OLD_GRID, *OLD_TIMING, "accentColor")}
             # Tells screens when the default source changes. Not its name, because this needs no token.
             name = settings["defaultSource"] if library.has_shield() else ""
-            return {**shown, "defaultOnly": self.default_only(client),
+            return {**shown, "defaultOnly": self.default_only(client), "tokenMissing": not token,
                     "defaultSource": name and hmac.new(token.encode(), name.encode("utf-8", "surrogateescape"), "sha256").hexdigest()[:8]}
 
         def default_only(self, client):
@@ -1223,6 +1223,8 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
             blocked = [key for key in changes if key not in QUICK_SETTINGS]
             if blocked:
                 raise ValueError(f"Only the admin page can change {blocked[0]}")
+            if not library.has_shield():
+                changes.pop("defaultOnly", None)
             devices.update(client, changes)
             self.json(self.config_for(client))
 

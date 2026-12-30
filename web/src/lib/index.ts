@@ -52,6 +52,8 @@ export const setBearer = () => {
 	defaults.headers['Authorization'] = 'Bearer ' + get(authSecretStore);
 };
 
+export class TokenNeeded extends Error {}
+
 const deviceRequest = async (body?: string, path = '/api/Device') => {
 	const client = encodeURIComponent(get(clientIdentifierStore));
 	const res = await fetch(`${path}?clientIdentifier=${client}`, {
@@ -59,7 +61,7 @@ const deviceRequest = async (body?: string, path = '/api/Device') => {
 		headers: { Authorization: 'Bearer ' + get(authSecretStore), 'Content-Type': 'application/json' },
 		body
 	});
-	if (res.status === 401) throw new Error('This screen needs the access token.');
+	if (res.status === 401) throw new TokenNeeded('This screen needs the access token.');
 	if (!res.ok) throw new Error(await res.text());
 	return res.json();
 };

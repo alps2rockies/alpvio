@@ -292,6 +292,8 @@
 				$shieldPending = undefined;
 			} catch (err) {
 				if ($shieldPending !== wanted) return;
+				// Without the token there are no photos either, and the page asks for it
+				if (err instanceof api.TokenNeeded) return ($shieldPending = undefined);
 				message = `Not saved. ${(err as Error).message}`;
 				if (!wanted) return ($shieldPending = undefined);
 				message += ' No photos are shown until it is.';
@@ -339,6 +341,19 @@
 		if (event.button !== BACK_BUTTON || !shieldReady()) return;
 		event.preventDefault();
 		if (event.type === 'mousedown') shieldOn();
+	}
+
+	// A double click that starts on the opening picture. At the second press, before it can open a photo.
+	let onSplash = false;
+
+	function onMouseDown(event: MouseEvent) {
+		if (event.button !== 0) return;
+		if (event.detail === 1) onSplash = !!document.getElementById('logo');
+		if (event.detail !== 2 || !onSplash || !shieldReady()) return;
+		onSplash = false;
+		if ((event.target as Element).closest('[data-quick-settings], input')) return;
+		ignoreClick = true;
+		shieldOn();
 	}
 
 	interface Tap {
@@ -422,6 +437,8 @@
 		window.addEventListener('click', onClick, true);
 		window.addEventListener('keydown', onSpace);
 		window.addEventListener('contextmenu', onContextMenu);
+		window.addEventListener('mousedown', onMouseDown, true);
+		if ($shieldPending) saveShield(); // the address asks for it
 		const backEvents = ['mousedown', 'mouseup', 'auxclick'] as const;
 		backEvents.forEach((name) => window.addEventListener(name, onBackButton, true));
 		const onFullscreen = () => (isFullscreen = !!document.fullscreenElement);
@@ -443,6 +460,7 @@
 			window.removeEventListener('click', onClick, true);
 			window.removeEventListener('keydown', onSpace);
 			window.removeEventListener('contextmenu', onContextMenu);
+			window.removeEventListener('mousedown', onMouseDown, true);
 			backEvents.forEach((name) => window.removeEventListener(name, onBackButton, true));
 			window.removeEventListener('keydown', onKeyDown);
 			document.removeEventListener('fullscreenchange', onFullscreen);
