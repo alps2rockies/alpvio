@@ -18,13 +18,14 @@
 	import Pinch from './pinch.svelte';
 	import StepSlider from './step-slider.svelte';
 	import { configStore } from '$lib/stores/config.store';
+	import { pictureFrame } from '$lib/constants/icons';
 	import { canMove, FRAME_SHAPES, frameShape, GRID_SIZES } from '$lib/constants/grid';
 	import { layouts } from '$lib/constants/pinch';
 	import { transitions } from '$lib/constants/transitions';
 	import { gridSpeeds, gridTiming, photoTime, slideFade } from '$lib/constants/timing';
 	import { shieldPending } from '$lib/stores/shield.store';
 	import { gridPhotoCount } from '$lib/stores/grid.store';
-	import { galleryOpen, menuButtonShown, viewedPhoto } from '$lib/stores/viewer.store';
+	import { galleryBars, galleryOpen, menuButtonShown, viewedPhoto } from '$lib/stores/viewer.store';
 	import { backgrounds } from '$lib/hooks/useTheme';
 	import { watchMouse } from '$lib/hooks/mouseOver';
 
@@ -56,7 +57,7 @@
 	let panel: HTMLElement | undefined = $state();
 	let open = $state(false);
 	let buttonVisible = $state(false);
-	const buttonsShown = $derived(buttonVisible || open || $galleryOpen); // always over the gallery
+	const buttonsShown = $derived(open || ($galleryOpen ? $galleryBars : buttonVisible));
 	$effect(() => menuButtonShown.set(buttonsShown));
 	let screenName = $state('');
 	let message = $state('');
@@ -565,7 +566,7 @@
 				title={$galleryOpen ? 'Back to the slideshow' : 'Gallery'}
 				onclick={toggleGallery}
 			>
-				<Icon path={$galleryOpen ? mdiClose : mdiImageMultipleOutline} size="1.4rem" ariaHidden />
+				<Icon path={$galleryOpen ? pictureFrame : mdiImageMultipleOutline} size="1.4rem" ariaHidden />
 			</button>
 		{/if}
 	{/if}

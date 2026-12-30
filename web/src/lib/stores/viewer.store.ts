@@ -16,6 +16,15 @@ export const galleryOpen = writable(false);
 
 export const slideshowWaits = derived([viewedPhoto, galleryOpen], ([photo, gallery]) => !!photo || gallery);
 
+// Whether the controls over the gallery show
+export const galleryBars = writable(true);
+
+// The line at the bottom of the gallery with Undo or the progress is there
+export const undoLineShown = writable(false);
+
+// A photo that was just deleted with the trash can on its tile
+export const photoDeleted = writable<{ item: string; photo: string; count: number } | undefined>(undefined);
+
 // Whether the quick settings button shows. The symbol for deleted photos shows with it.
 export const menuButtonShown = writable(false);
 

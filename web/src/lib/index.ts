@@ -157,18 +157,21 @@ const adminRequest = (path: string, body?: string) => {
 	});
 };
 
-export const canDeletePhotos = async () => {
+/** Whether this browser is signed in to the admin page, and whether photos can be deleted here */
+export const getRights = async (): Promise<{ signedIn: boolean; canDelete: boolean }> => {
 	try {
 		const res = await adminRequest('destructive');
-		return !!res?.ok && (await res.json()).on;
+		return { signedIn: !!res?.ok, canDelete: !!res?.ok && (await res.json()).on };
 	} catch {
-		return false;
+		return { signedIn: false, canDelete: false };
 	}
 };
 
+export const canDeletePhotos = async () => (await getRights()).canDelete;
+
 const checkedAdminRequest = async (path: string, body?: object) => {
 	const res = await adminRequest(path, body && JSON.stringify({ ...body, client: get(clientIdentifierStore) }));
-	if (!res || res.status === 401) throw new Error('To delete photos, sign in at the admin page in this browser.');
+	if (!res || res.status === 401) throw new Error('Sign in at the admin page in this browser first.');
 	if (!res.ok) throw new Error(await res.text());
 	return res;
 };
@@ -192,7 +195,7 @@ export const planDelete = async (folders: string[], photos: string[]): Promise<D
 // Work on many files, which goes on in the server
 export interface Job {
 	id: string;
-	kind: 'delete' | 'undelete';
+	kind: 'delete' | 'undelete' | 'index';
 	total: number;
 	done: number;
 	failed: number;
@@ -204,7 +207,13 @@ export interface Job {
 }
 
 export const deleteMany = async (plan: string): Promise<Job> => (await checkedAdminRequest('delete-many', { plan })).json();
-export const getJob = async (): Promise<Job> => (await checkedAdminRequest('job' + forClient())).json();
+export const getJob = async (kind = 'files'): Promise<Job> =>
+	(await checkedAdminRequest(`job${forClient()}&kind=${kind}`)).json();
+
+/** Makes the resized copies of all photos in these folders and further inside, and of these photos */
+export const startIndex = async (folders: string[], photos: string[], large: boolean): Promise<Job> =>
+	(await checkedAdminRequest('index', { folders, photos, large })).json();
+
 export const stopJob = (id: string) => checkedAdminRequest('job/stop', { id });
 
 export interface DeletedPhoto {

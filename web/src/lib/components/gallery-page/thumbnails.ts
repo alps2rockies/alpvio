@@ -24,8 +24,6 @@ export class Thumbnails {
 	private running = 0;
 	private ended = false;
 
-	constructor(private onwaiting: (waiting: boolean) => void) {}
-
 	/** Returns the function that says that it isn't needed anymore */
 	want(id: string, size: number, isVisible: () => boolean, done: Wanted['done']) {
 		const key = `${id} ${size}`;
@@ -46,7 +44,6 @@ export class Thumbnails {
 			const left = this.used.get(key)! - 1;
 			if (left) this.used.set(key, left);
 			else this.used.delete(key);
-			this.tell();
 		};
 	}
 
@@ -60,7 +57,6 @@ export class Thumbnails {
 				this.next();
 			});
 		}
-		this.tell();
 	}
 
 	private async load(wanted: Wanted) {
@@ -91,10 +87,6 @@ export class Thumbnails {
 			URL.revokeObjectURL(url);
 			this.urls.delete(key);
 		}
-	}
-
-	private tell() {
-		if (!this.ended) this.onwaiting(this.running + this.queue.length > 0);
 	}
 
 	end() {

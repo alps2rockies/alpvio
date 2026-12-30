@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { DeletePlan } from '$lib/index';
-	import { onMount } from 'svelte';
+	import Question from './question.svelte';
 
 	interface Props {
 		title: string;
@@ -13,29 +13,15 @@
 	}
 	let { title, plan, problem, oncancel, ondelete }: Props = $props();
 
-	let dialog: HTMLDialogElement;
 	let started = $state(false);
 	$effect(() => {
 		if (problem) started = false;
 	});
 
 	const some = (number: number, name: string) => `${number.toLocaleString()} ${name}${number === 1 ? '' : 's'}`;
-
-	onMount(() => dialog.showModal());
 </script>
 
-<!-- Clicks and keys in here are not for the slideshow -->
-<dialog
-	bind:this={dialog}
-	id="delete-question"
-	data-quick-settings
-	aria-labelledby="delete-title"
-	oncancel={(event) => {
-		event.preventDefault();
-		oncancel();
-	}}
->
-	<h2 id="delete-title" class="text-lg font-semibold wrap-anywhere">{title}</h2>
+<Question id="delete-question" {title} {oncancel}>
 	{#if problem}
 		<p role="alert">{problem}</p>
 	{:else if !plan}
@@ -75,54 +61,4 @@
 			</button>
 		{/if}
 	</div>
-</dialog>
-
-<style>
-	dialog {
-		width: 30rem;
-		max-width: calc(100vw - 2rem);
-		max-height: 85dvh;
-		margin: auto;
-		padding: 1.25rem;
-		overflow-y: auto;
-		border-radius: 0.75rem;
-		background: var(--panel-color);
-		color: var(--panel-text-color);
-	}
-	dialog::backdrop {
-		background: rgb(0 0 0 / 60%);
-	}
-	p {
-		margin-top: 0.75rem;
-	}
-	ul {
-		max-height: 11rem;
-		margin-top: 0.5rem;
-		padding: 0.5rem 0.75rem;
-		overflow-y: auto;
-		border-radius: 0.5rem;
-		background: var(--panel-field-color);
-		font-size: 0.85rem;
-		overflow-wrap: anywhere;
-	}
-	.buttons {
-		display: flex;
-		justify-content: flex-end;
-		gap: 0.75rem;
-		margin-top: 1.25rem;
-	}
-	button {
-		padding: 0.5rem 1rem;
-		border-radius: 0.5rem;
-		cursor: pointer;
-		background: color-mix(in srgb, currentColor 14%, transparent);
-	}
-	.delete {
-		background: #b91c1c;
-		color: #fff;
-	}
-	button:disabled {
-		cursor: default;
-		opacity: 0.5;
-	}
-</style>
+</Question>

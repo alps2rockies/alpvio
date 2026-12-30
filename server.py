@@ -53,7 +53,7 @@ class Library:
         self.neighbors = OrderedDict()  # folder: (time of the scan, sorted ids), for the last few
         self.deleting = threading.Lock()  # one at a time
         self.plans = OrderedDict()  # id: what a screen asked about, until it is deleted. Only the last few.
-        self.job = {}  # the last or current work on many files, see start_job
+        self.jobs = {}  # the last or current work on many files, see start_job
         self.lock = threading.Lock()  # for the photos and lists
         self.scanning = threading.Lock()  # held during a scan, which can take minutes
 
@@ -370,12 +370,19 @@ class Library:
     def cant_plan(error):
         raise ValueError(f"The folder {readable(os.path.basename(error.filename))} can't be read, so nothing was deleted")
 
+    @property
+    def job(self):
+        """The last or current deleting or putting back"""
+        return self.jobs.get("files", {})
+
     def start_job(self, kind, total, work):
-        """Runs `work` in the background, because many files take a while. Only one at a time."""
+        """Runs `work` in the background, because many files take a while. Only one at a time, and one for indexing."""
         with self.lock:
-            if self.job.get("running"):
-                raise ValueError("Other photos are still being deleted or put back. Try again when that is done.")
-            job = self.job = {"id": secrets.token_hex(8), "kind": kind, "total": total, "done": 0, "failed": 0, "reason": "",
+            slot = "index" if kind == "index" else "files"
+            if self.jobs.get(slot, {}).get("running"):
+                raise ValueError("Other folders are still being indexed. Stop that first, or wait until it is done." if kind == "index" else
+                                 "Other photos are still being deleted or put back. Try again when that is done.")
+            job = self.jobs[slot] = {"id": secrets.token_hex(8), "kind": kind, "total": total, "done": 0, "failed": 0, "reason": "",
                               "running": True, "stop": False, "item": "", "photos": []}
 
         def run():
@@ -388,6 +395,52 @@ class Library:
                 job["running"] = False
         threading.Thread(target=run, daemon=True).start()
         return job
+
+    def index(self, folders, photos, default_only, workers, make):
+        """Calls `make` for all photos in these folders and further inside, a few at once."""
+        paths = {}  # each only once
+        with self.lock:
+            names = [self.default] if default_only else [x for x in self.sources if x not in self.off]
+            for key in folders:
+                source = next((x for x in names if self.folders_in.get(x) and key in self.tree(x).folders), None)
+                if source is None:
+                    raise ValueError("That folder isn't there anymore")
+                inside, found = self.tree(source).folders[key], self.sources[source]
+                for folder, ids in self.folders_in[source].items():
+                    if not inside or folder == inside or folder.startswith(inside + "/"):
+                        paths.update((k, found[k]) for k in ids)
+            for key in photos:
+                path = next((self.sources[x][key] for x in names if key in self.sources.get(x, ())), None)
+                if path:  # or it was deleted meanwhile
+                    paths[key] = path
+        left, taking = iter(sorted(paths.values())), threading.Lock()  # in this order, a disk has less to search
+
+        def work(job):
+            def worker():
+                while not job["stop"]:
+                    with taking:
+                        path = next(left, None)
+                    if path is None:
+                        return
+                    try:
+                        make(Path(path))
+                        good, reason = True, ""
+                    except NoSpace as error:
+                        job["stop"], job["reason"] = True, str(error)
+                        return
+                    except Exception as error:
+                        print(f"Could not index {path}: {error}")
+                        good, reason = False, "Some photos can't be read; see the server log"
+                    with taking:
+                        job["done" if good else "failed"] += 1
+                        job["reason"] = job["reason"] or reason
+            threads = [threading.Thread(target=worker, daemon=True) for _ in range(workers)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+
+        return self.start_job("index", len(paths), work)
 
     def each(self, job, source, files, action):
         """Does it with one file after the other, and keeps the lists of photos up to date meanwhile."""
@@ -1037,6 +1090,7 @@ GRID_SIZES = (400, 800)  # longest edge of the copies for grids; the largest fra
 class Cache:
     """Resized photos on disk. Over the limit, those shown longest ago are deleted first."""
     NAME = re.compile(r"[0-9a-f]{64}\.jpg")  # never touches files the app didn't make
+    ROOM = 20e6  # in bytes, for the copies that are made at the same time
     TOUCH = 86400  # the time of last use is written once a day at most, to spare the disk
 
     def __init__(self, folder, limit):
@@ -1099,6 +1153,15 @@ class Cache:
             with self.lock:
                 self.forget(name)
             return None
+
+    def has(self, name):
+        with self.lock:
+            return name in self.items
+
+    def is_full(self):
+        """Whether the next copies would push out older ones"""
+        with self.lock:
+            return bool(self.limit) and self.size + self.ROOM > self.limit * 1e9
 
     def write(self, name, data):
         self.folder.mkdir(parents=True, exist_ok=True)
@@ -1163,18 +1226,48 @@ def render(path, max_size, cache):
         if getattr(img, "is_animated", False):
             return path.read_bytes(), mimetypes.guess_type(path.name)[0] or "image/gif"
         with cache.resizing_one():
-            img.draft("RGB", (max_size, max_size))
-            out = ImageOps.exif_transpose(img)
-            out.thumbnail((max_size, max_size))
-            if out.mode != "RGB":
-                rgba = out.convert("RGBA")
-                out = Image.new("RGB", rgba.size, "black")
-                out.paste(rgba, mask=rgba.getchannel("A"))
-            buffer = io.BytesIO()
-            out.save(buffer, "JPEG", quality=88)
-            data = buffer.getvalue()
+            data = as_jpeg(upright(img, max_size))
             cache.write(name, data)
     return data, "image/jpeg"
+
+
+def upright(img, max_size):
+    img.draft("RGB", (max_size, max_size))
+    out = ImageOps.exif_transpose(img)
+    out.thumbnail((max_size, max_size))
+    if out.mode != "RGB":
+        rgba = out.convert("RGBA")
+        out = Image.new("RGB", rgba.size, "black")
+        out.paste(rgba, mask=rgba.getchannel("A"))
+    return out
+
+
+def as_jpeg(image):
+    buffer = io.BytesIO()
+    image.save(buffer, "JPEG", quality=88)
+    return buffer.getvalue()
+
+
+def make_copies(path, sizes, cache, slots):
+    """Makes the copies that are missing, and reads the photo only once for that."""
+    info = path.stat()
+    names = {size: copy_name(path, f"{info.st_mtime_ns}-{info.st_size}", size) for size in sizes}
+    missing = sorted((size for size, name in names.items() if not cache.has(name)), reverse=True)
+    if not missing:
+        return
+    if cache.is_full():
+        raise NoSpace("The image cache is full. Set a larger Max cache size on the admin page to index more")
+    with slots, Image.open(path) as img:
+        if getattr(img, "is_animated", False):
+            return  # shown as it is
+        with cache.resizing_one():
+            out = upright(img, missing[0])
+            for size in missing:  # the largest first, and each smaller one from it
+                out.thumbnail((size, size))
+                try:
+                    cache.write(names[size], as_jpeg(out))
+                except OSError as error:
+                    raise NoSpace(f"The image cache can't be written: {error.strerror}")
 
 
 BOOLEANS = ("gallery", "galleryNames", "destructive", "defaultOnly", "fullscreenOnTap", "keepAwake", "gridWideCells", "imageZoom", "imagePan", "imageFill", "showAlbumName")
@@ -1599,8 +1692,25 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
             library.delete_many(body.get("plan"), shielded, self.after_delete)
             self.show_job(body["client"])
 
-        def show_job(self, client):
-            job = library.job
+        def index(self, body):
+            chosen = [body.get(k) for k in ("folders", "photos")]
+            if not all(isinstance(x, list) and all(isinstance(y, str) for y in x) for x in chosen) or not any(chosen):
+                raise ValueError("Expected folders and photos")
+            if not isinstance(body.get("client"), str):
+                raise ValueError("Expected a screen")
+            largest = settings["maxImageSize"]
+            sizes = {min(x, largest) for x in GRID_SIZES} | ({largest} if body.get("large") is True else set())
+
+            def make(path):
+                if settings["maxImageSize"] != largest:
+                    raise NoSpace("The Max image size was changed. Please index again")
+                make_copies(path, sizes, cache, slots)
+            # At most half, so that the screens don't have to wait
+            library.index(*chosen, self.default_only(body["client"]), max(1, settings["photosProcessed"] // 2), make)
+            self.show_job(body["client"], "index")
+
+        def show_job(self, client, slot="files"):
+            job = library.jobs.get(slot, {})
             # Only at the end, because there can be many
             self.json({**{k: v for k, v in job.items() if k not in ("photos", "stop")},
                        "photos": [] if job.get("running") else job.get("photos", []), "count": len(self.deleted(client))})
@@ -1696,9 +1806,13 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                 elif path in ("/api/admin/delete-many", "/api/admin/delete-many/plan"):
                     return self.delete_many(path, self.read_json(5_000_000))
                 elif path == "/api/admin/job/stop":
-                    if self.read_json().get("id") == library.job.get("id"):
-                        library.job["stop"] = True
+                    name = self.read_json().get("id")
+                    for job in list(library.jobs.values()):
+                        if job["id"] == name:
+                            job["stop"] = True
                     return self.json({})
+                elif path == "/api/admin/index":
+                    return self.index(self.read_json(5_000_000))
                 elif path == "/api/admin/undelete":
                     return self.undelete_photo(self.read_json())
                 elif path == "/api/admin/clear-deleted":
@@ -1737,7 +1851,9 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                         self.json({"on": settings["destructive"], "problem": trash.problem()})
                     return
                 if parts == ["api", "admin", "job"]:
-                    return self.show_job(client) if self.is_admin() else None
+                    if self.is_admin():
+                        self.show_job(client, "index" if "index" in parse_qs(url.query).get("kind", []) else "files")
+                    return
                 if parts[:3] == ["api", "admin", "deleted"] and len(parts) in (3, 4):
                     if self.is_admin():
                         self.show_deleted(parts[3] if len(parts) == 4 else "", client)

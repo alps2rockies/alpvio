@@ -721,7 +721,7 @@
 		};
 	}
 
-	const inMenu = (event: Event) => !!(event.target as Element | null)?.closest?.('[data-quick-settings]');
+	const inMenu = (event: Event) => !!(event.target as Element | null)?.closest?.('[data-quick-settings], [data-bar]');
 
 	// Only for a long press. In here, a right click opens the menu of the browser, as on any page.
 	function onContextMenu(event: MouseEvent) {
@@ -770,7 +770,7 @@
 	function onPhotoClick(event: MouseEvent) {
 		if (!press.opens || (press.type === 'touch' && !$galleryOpen) || $viewedPhoto || movedFarFrom(event)) return;
 		press.opens = false;
-		if ((event.target as Element).closest('button, a, input, [data-quick-settings]')) return;
+		if ((event.target as Element).closest('button, a, input, [data-quick-settings], [data-bar]')) return;
 		const photo = photoAt(event.clientX, event.clientY);
 		if (photo) open(photo);
 	}

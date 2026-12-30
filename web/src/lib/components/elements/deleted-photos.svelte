@@ -5,7 +5,7 @@
 	import Icon from './icon.svelte';
 	import { watchMouse } from '$lib/hooks/mouseOver';
 	import { shieldPending } from '$lib/stores/shield.store';
-	import { deletingMany, galleryOpen, menuButtonShown, removedPhotos, viewedPhoto } from '$lib/stores/viewer.store';
+	import { deletingMany, galleryOpen, menuButtonShown, photoDeleted, removedPhotos, undoLineShown, viewedPhoto } from '$lib/stores/viewer.store';
 
 	interface Props {
 		/** Shows a photo that was put back with Undo */
@@ -22,7 +22,7 @@
 	const FADE_MS = 2250; // the same as in the style below
 
 	// The line at the top
-	let last: { item: string; photo: string } | undefined; // the photo that was just deleted
+	let last: { item: string; photo: string; inGallery?: boolean } | undefined; // the photo that was just deleted
 	let line: 'undo' | 'error' | 'job' | undefined = $state();
 	let undoText = $state('');
 	let undoMs = UNDO_MS;
@@ -54,6 +54,20 @@
 		count = total;
 		if (open) load();
 	}
+
+	$effect(() => {
+		const now = $photoDeleted;
+		if (!now) return;
+		untrack(() => {
+			$photoDeleted = undefined;
+			deleted(now.item, now.photo, now.count);
+			last = { item: now.item, photo: now.photo, inGallery: true };
+			undoMs = UNDO_MANY_MS;
+			showLine('undo', undoMs);
+		});
+	});
+
+	$effect(() => undoLineShown.set(!!line));
 
 	const files = (number: number) => `${number.toLocaleString()} ${number === 1 ? 'file' : 'files'}`;
 
@@ -169,13 +183,13 @@
 
 	async function undo() {
 		if (!last || working) return;
-		const { item } = last;
+		const { item, inGallery } = last;
 		working = true;
 		window.clearTimeout(lineTimer);
 		try {
 			const photo = await putBack(item);
 			if (last.item === item) hideLine();
-			if (photo) onundo(photo);
+			if (photo && !inGallery) onundo(photo);
 		} catch (err) {
 			error = (err as Error).message;
 			showLine('error', ERROR_MS);

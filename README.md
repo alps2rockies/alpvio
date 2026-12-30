@@ -152,20 +152,23 @@ Then [open a photo](#open-one-photo) in a browser that is signed in to the admin
 key or the trash button. It shows when you move the mouse, and always on a touch screen. The photo is deleted
 without a question, and the next one of the folder follows.
 
-In the [gallery](#gallery), you can delete many at once:
+In the [gallery](#gallery), you can delete without opening a photo:
+
+- **One photo:** press the trash can at the top right of it. With a mouse, it shows when you point at the photo. There is
+  no question, but you can undo it for 10 seconds. On touch screens, very small photos don't have it.
 
 - **A folder:** press the trash can at the top right of its tile. The folders in it are deleted too. A whole photo
   source can't be deleted.
 - **Several photos and folders:** tick the box at the top left of each. With a mouse, it shows when you point at the
-  tile. Then press Delete at the top. Opening another folder clears the selection.
-- **A question comes first,** with the number of photos. If a folder has files that the app doesn't show, such as
+  tile. Then press Delete at the top right. Opening another folder clears the selection.
+- **A question comes first** for folders and selections, with the number of photos. If a folder has files that the app doesn't show, such as
   videos, the question lists their names. "Delete anyway" moves them as well, so that nothing is left.
 - **This can take a while,** because each file is copied and compared. A line at the bottom shows how far it is, with a
   button to stop. It goes on if you close the page. What was already moved can be put back.
 
 Either way:
 
-- **Undo:** for 3 seconds, or 10 after deleting many at once, a line lets you put it back.
+- **Undo:** for 3 seconds, or 10 in the gallery, a line lets you put it back.
 - **Undelete:** a trash symbol with a number shows at the top left whenever the menu button shows at the top
   right, unless there is nothing to put back. It opens a list of the last 50 deleted photos, each with an
   Undelete button. Those that were deleted together are one entry. The list fades out like the quick settings do. The **Deleted photos** button
@@ -311,19 +314,42 @@ The "i" button at the top right shows the photo's folder and the one above it fo
 ### Gallery
 
 Move the mouse or tap the slideshow, then press the gallery button left of the menu button. The slideshow waits
-while you look through your folders. The same button, or Escape, closes the gallery, and so do 5 minutes without
-any input.
+while you look through your folders. The picture frame in the same place goes back to the slideshow, and so do Escape
+and 5 minutes without any input.
 
 - **Folders** come first, each with a picture from it and the number of photos in it and further inside. Then
   come the photos, by file name. Files that the app can't show, such as videos, are left out.
 - **To go back up,** use the back button of your mouse, the browser or Android, press a name in the path at the
   top, or press the arrow beside it. Back closes an open photo first, and at the top it closes the gallery.
 - **A click or a tap** opens a photo in the [large view](#open-one-photo), with everything it can do there.
-- **To zoom,** pinch, hold Ctrl and turn the scroll wheel, or use the slider at the top. Each screen remembers its size.
-- **The "i" button** shows or hides the names of folders and photos. Very small photos never show theirs.
+- **To zoom,** pinch, hold Ctrl and turn the scroll wheel, or use the slider at the bottom right. Each screen remembers
+  its size.
+- **The "i" button** after the path shows or hides the names of folders and photos. Very small tiles never show theirs,
+  and very small folders only show their number of photos.
+- **The controls** are over the photos. With a mouse, they go away 3 seconds after you stop moving it. On a touch screen,
+  they go away when you scroll down, and come back when you scroll up or tap an empty spot. They stay while something
+  is selected.
+- **To delete,** see [Delete photos](#delete-photos).
 - With [the shield](#quick-settings) on, only the default source is there. Sources that are turned off are not shown.
 
-The first visit to a folder is slower, because its small copies are made then. To hide the button, turn off
+The first visit to a folder is slower, because its small copies are made then. While the server makes copies, a small
+text at the top says so.
+
+To make them before anyone looks, index your folders. This needs a browser that is signed in to the admin page:
+
+1. Tick the box at the top left of each folder or photo. Folders include everything further inside, and at the top you
+   can tick whole sources.
+2. Press **Index** at the top right, and choose what to make:
+   - **Small copies** are for the gallery and grids. They need about 0.1 to 0.2 MB for each photo.
+   - **Small and large copies** are also for the slideshow and for opening a photo. They need roughly 0.4 to 1 MB for
+     each photo, depending on **Max image size**.
+
+A line at the bottom shows how far it is, with a button to stop. It goes on if you close the page, but not if the
+container restarts. Copies that are already there are skipped, so you can start again at any time. Indexing uses at most
+half of **Photos processed at once**, so that your screens don't have to wait. With a **Max cache size**, it stops when the
+cache is full, and doesn't push out older copies.
+
+To hide the button, turn off
 "Show the gallery button" on the admin page, for all screens or for one.
 
 ### Back, pause and forward
@@ -483,7 +509,7 @@ The admin page is the easiest way to change settings. They are stored in `/confi
 | `photosProcessed` | `4` | Photos processed at once, 4 to 10 |
 | `sourcesOff` | `[]` | Names of the photo sources that are turned off, for example `["Travel Photos"]` |
 | `defaultSource` | empty | Name of the source that screens show while their shield is on |
-| `destructive` | `false` | Whether photos can be [deleted](#delete-photos) in the large view |
+| `destructive` | `false` | Whether photos can be [deleted](#delete-photos) in the large view and the gallery |
 | `cacheLimit` | `0` | Maximum cache size in GB, 0 to 1000. `0` means no limit |
 
 If you change `maxImageSize` here instead of on the admin page, the copies in the old size stay in the

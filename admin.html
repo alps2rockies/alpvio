@@ -855,7 +855,7 @@ function deletedRow({ id, name, folder, files }) {
         throw new Error(`${answer.done} of ${answer.total} files are back. The rest is still in the list. ${answer.reason}`);
       }
       row.remove();
-      $("deleted-message").textContent = `${name} is back in ${folder}.`;
+      $("deleted-message").textContent = `${name} ${job ? "are" : "is"} back in ${folder}.`;
       showDeletedCount();
       $("deleted-empty").hidden = !!$("deleted-photos").children.length;
     } catch (error) {
