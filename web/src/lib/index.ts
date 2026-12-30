@@ -118,7 +118,7 @@ export const getAssetStreamUrl = (
 export interface PhotoAround {
 	previous: string; // ids of the photos beside it in its folder, or empty if it is the only one
 	next: string;
-	before: string[]; // ids of up to 20 photos before it, the nearest one first
+	before: string[]; // ids of up to 30 photos before it, the nearest one first
 	after: string[];
 	position: number; // in the folder, from 1
 	count: number; // of the photos in the folder

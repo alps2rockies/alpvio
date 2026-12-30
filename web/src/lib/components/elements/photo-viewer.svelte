@@ -17,8 +17,8 @@
 	const GROW_MS = 300;
 	const SWIPE_MIN = 50; // in pixels
 	const FLICK_MS = 300; // a swipe that takes longer goes through the photos while the finger moves
-	const STEPS = 8; // photos for a swipe across the whole screen
-	const PRELOAD = 3;
+	const STEPS = 24; // photos for a swipe across the whole screen
+	const PRELOAD = 6;
 	const MAX_ZOOM = 8;
 	const MIN_DISTANCE = 40; // of two fingers. Closer together, they would count for too much.
 	const SETTLE_MS = 300; // a photo that has just appeared can't be deleted yet

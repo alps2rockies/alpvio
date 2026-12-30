@@ -337,7 +337,7 @@ def version_of(path):
 
 
 LISTED = 50  # deleted photos that can be put back on the screen
-NEARBY = 20  # photos on each side that a screen gets to go through
+NEARBY = 30  # photos on each side that a screen gets to go through
 TIDY_AFTER = 10  # seconds after a delete, when its undo is over
 
 
