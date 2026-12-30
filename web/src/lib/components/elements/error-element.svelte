@@ -85,7 +85,7 @@
 		{:else}
 			<p>
 				{message ||
-					'Cannot reach the Folder to Display server. Check the container logs.'}
+					'Cannot reach the Alpvio server. Check the container logs.'}
 			</p>
 
 			<p class="text-lg mt-6 opacity-60 animate-pulse">
