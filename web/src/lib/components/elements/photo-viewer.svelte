@@ -10,7 +10,7 @@
 	import { configStore } from '$lib/stores/config.store';
 	import { authSecretStore, clientIdentifierStore } from '$lib/stores/persist.store';
 	import { shieldPending } from '$lib/stores/shield.store';
-	import { removedPhotos, viewedPhoto, viewer, type ViewedPhoto } from '$lib/stores/viewer.store';
+	import { removedPhotos, viewedPhoto, type ViewedPhoto } from '$lib/stores/viewer.store';
 
 	const LONG_PRESS_MS = 500;
 	const LONG_PRESS_MOVE = 10; // in pixels. More is not a press but a swipe.
@@ -800,11 +800,7 @@
 		for (const name of inputs) window.addEventListener(name, onInput, { capture: true, passive: true });
 		// Last, so that clicks that others have used don't arrive
 		window.addEventListener('click', onPhotoClick);
-		viewer.close = () => {
-			if ($viewedPhoto) close();
-		};
 		return () => {
-			viewer.close = () => {};
 			for (const name of inputs) window.removeEventListener(name, onInput, true);
 			window.removeEventListener('click', onPhotoClick);
 			for (const [name, listener] of listeners) window.removeEventListener(name, listener, true);
