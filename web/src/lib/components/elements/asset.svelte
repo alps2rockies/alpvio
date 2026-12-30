@@ -19,7 +19,6 @@
 			albums: AlbumResponseDto[]
 		];
 		showLocation: boolean;
-		showPhotoDate: boolean;
 		showImageDesc: boolean;
 		showPeopleDesc: boolean;
 		showTagsDesc: boolean;
@@ -38,7 +37,6 @@
 	let {
 		asset,
 		showLocation,
-		showPhotoDate,
 		showImageDesc,
 		showPeopleDesc,
 		showTagsDesc,
@@ -280,7 +278,6 @@
 	asset={asset[1]}
 	albums={asset[3]}
 	{showLocation}
-	{showPhotoDate}
 	{showImageDesc}
 	{showPeopleDesc}
 	{showTagsDesc}

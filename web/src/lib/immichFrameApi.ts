@@ -33,14 +33,11 @@ export type GeneralSettings = {
     downloadImages?: boolean;
     language?: string | null;
     imageLocationFormat?: string | null;
-    photoDateFormat?: string | null;
     interval?: number;
     transitionDuration?: number;
     showClock?: boolean;
     clockFormat?: string | null;
     clockDateFormat?: string | null;
-    showProgressBar?: boolean;
-    showPhotoDate?: boolean;
     showImageDesc?: boolean;
     showPeopleDesc?: boolean;
     showTagsDesc?: boolean;
@@ -173,9 +170,6 @@ export type ClientSettingsDto = {
     showClock?: boolean;
     clockFormat?: string | null;
     clockDateFormat?: string | null;
-    showPhotoDate?: boolean;
-    showProgressBar?: boolean;
-    photoDateFormat?: string | null;
     showImageDesc?: boolean;
     showPeopleDesc?: boolean;
     showTagsDesc?: boolean;

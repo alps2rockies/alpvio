@@ -23,7 +23,6 @@
 		split?: boolean;
 		hasBday?: boolean;
 		showLocation?: boolean;
-		showPhotoDate?: boolean;
 		showImageDesc?: boolean;
 		showPeopleDesc?: boolean;
 		showTagsDesc?: boolean;
@@ -45,7 +44,6 @@
 		split = false,
 		hasBday = false,
 		showLocation = true,
-		showPhotoDate = true,
 		showImageDesc = true,
 		showPeopleDesc = true,
 		showTagsDesc = true,
@@ -129,7 +127,6 @@
 							asset={item}
 							{interval}
 							{showLocation}
-							{showPhotoDate}
 							{showImageDesc}
 							{showPeopleDesc}
 							{showTagsDesc}
@@ -157,7 +154,6 @@
 							asset={assets[0]}
 							{interval}
 							{showLocation}
-							{showPhotoDate}
 							{showImageDesc}
 							{showPeopleDesc}
 							{showTagsDesc}

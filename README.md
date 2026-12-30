@@ -448,28 +448,26 @@ The admin page is the easiest way to change settings. They are stored in `/confi
 If you change `maxImageSize` here instead of on the admin page, the copies in the old size stay in the
 cache until you clean it.
 
-### Captions and progress bar
+### Captions
 
 These are not on the admin page. Change them in `config.json`.
 
 | Setting | Default | Values |
 | --- | --- | --- |
-| `showProgressBar` | `true` | The bar that shows how long photos still stay |
-| `showPhotoDate` | `true` | The date the photo was taken, or the date of the file if that is unknown |
-| `photoDateFormat` | `MM/dd/yyyy` | For example `d MMMM yyyy` |
 | `showAlbumName` | `false` | The name of the folder the photo is in |
 | `style` | `none` | What is behind the captions: `none`, `solid`, `transition` or `blur` |
-| `language` | `en` | The language of dates, for example `de` or `enGB` |
 | `baseFontSize` | `null` | For example `20px`. `null` uses the normal size |
 
 ### Settings from older versions
 
-They are converted once to the closest match, and no longer used after that:
+They are converted once to the closest match or ignored, and no longer used after that:
 
 - `photosAtOnce`, `interval`, `transitionDuration`, `gridChangeCount` and `gridInterval` became
   `photoTime`, `fadeTime` and `gridSpeed`.
 - `gridColumns` and `gridRows` became `gridSize` and `gridShape`.
 - `accentColor` became `accent`, and the accents `red` and `green` became `blue`.
+- `showProgressBar`, `showPhotoDate` and `photoDateFormat` are ignored, because the progress bar and the
+  photo date were removed. `language` only set the language of that date.
 - The `MAX_SIZE` and `RESCAN` container variables became `maxImageSize` and `rescanSeconds`. You can
   remove the variables from the container after its first start with this version.
 
