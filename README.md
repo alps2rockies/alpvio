@@ -231,6 +231,9 @@ The space bar, a right click on the slideshow, the back button on the side of a 
 touch screen turns the shield on too. Only its button in the menu turns it off. While no source is marked as
 Default, the right click and the back button do what they usually do in the browser.
 
+With only one [photo folder](#photo-sources), there is no shield: its button, its shortcuts and the Default choice
+are hidden, and screens that had it turned on show all photos. A folder that is turned off counts too.
+
 On a phone or tablet, **pinch** the slideshow to change the layout without the menu: single, split, triple and
 quad view, then the grid from large to small frames. Fingers together shows more photos, and apart fewer. A
 wider pinch moves more steps. The label in the middle shows what you get when you let go.

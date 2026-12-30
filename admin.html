@@ -107,7 +107,7 @@
         <span id="sources-title">Photo sources</span>
         <p id="problem" role="alert" hidden></p>
         <div id="sources"></div>
-        <p class="hint">A screen shows only the Default source while the shield in its quick settings is on.</p>
+        <p class="hint" id="default-hint">A screen shows only the Default source while the shield in its quick settings is on.</p>
       </div>
       <label>Destructive mode <input type="checkbox" id="destructive"></label>
       <p class="hint">In the large view of a photo, the Delete key or the trash button moves the photo to your folder for deleted photos. Works only in browsers signed in here.</p>
@@ -589,8 +589,10 @@ function showSources() {
   $("problem").textContent = data.problem;
   $("problem").hidden = !data.problem;
   const chosen = defaultEdit ?? data.settings.defaultSource;
+  const hasShield = data.sources.length !== 1; // it has nothing to hide otherwise
+  $("default-hint").hidden = !hasShield;
   // One that isn't there now is listed too, so that it can be cleared
-  const missing = chosen && !data.sources.some(({ name }) => name === chosen) ? [{ name: chosen, missing: true }] : [];
+  const missing = hasShield && chosen && !data.sources.some(({ name }) => name === chosen) ? [{ name: chosen, missing: true }] : [];
   $("sources").replaceChildren(...[...data.sources, ...missing].map((source) => {
     const row = document.createElement("div"), label = document.createElement("label");
     const box = Object.assign(document.createElement("input"), { type: "checkbox", disabled: !!source.missing,
@@ -615,7 +617,7 @@ function showSources() {
       showSources();
     };
     choice.append(mark, "Default");
-    row.append(label, choice);
+    row.append(label, ...(hasShield ? [choice] : []));
     return row;
   }));
 }

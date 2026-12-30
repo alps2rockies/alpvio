@@ -267,6 +267,10 @@ class Library:
         """Whether the first scan is still running."""
         return not self.scanned
 
+    def has_shield(self):
+        """With a single source, the shield has nothing to hide. One that is off or empty counts too."""
+        return len(self.roots) != 1
+
     def problem(self, default_only=False):
         """What to change if there are no photos because of the setup, or an empty text."""
         if default_only and not self.default:
@@ -1190,12 +1194,12 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
             own = devices.settings(client)
             shown = {k: v for k, v in {**settings, **own}.items() if k not in (*SERVER_ONLY, *OLD_GRID, *OLD_TIMING, "accentColor")}
             # Tells screens when the default source changes. Not its name, because this needs no token.
-            name = settings["defaultSource"]
-            return {**shown, "defaultOnly": own.get("defaultOnly", False),
+            name = settings["defaultSource"] if library.has_shield() else ""
+            return {**shown, "defaultOnly": self.default_only(client),
                     "defaultSource": name and hmac.new(token.encode(), name.encode("utf-8", "surrogateescape"), "sha256").hexdigest()[:8]}
 
         def default_only(self, client):
-            return devices.settings(client).get("defaultOnly", False)
+            return library.has_shield() and devices.settings(client).get("defaultOnly", False)
 
         def read_json(self):
             length = int(self.headers.get("Content-Length", 0))
