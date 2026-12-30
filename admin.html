@@ -56,6 +56,12 @@
   }
   .actions { display: flex; flex-wrap: wrap; gap: .5rem 2rem; margin: 1rem 0; }
   .actions > :last-child { margin-left: auto; }
+  /* Phones: all four buttons on one line */
+  @media (max-width: 30rem) {
+    .actions, .actions span { gap: .35rem; }
+    .actions span { display: flex; }
+    .actions button { font-size: .8rem; padding: .35rem .3rem; min-height: 2.75rem; white-space: nowrap; }
+  }
   .with-text { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .75rem; margin: .6rem 0; }
   .with-text span { flex: 1 1 9rem; }
   #sources { margin: .6rem 0 1rem; }
@@ -134,7 +140,7 @@
       </div>
     </fieldset>
     <div class="actions">
-      <span><button>Save</button> <button type="button" id="open">Slideshow</button></span>
+      <span><button>Save</button> <button type="button" id="open">Back to Photos</button></span>
       <span>
         <button type="button" id="logout">Sign out</button>
         <button type="button" id="logout-all">Sign out all</button>
