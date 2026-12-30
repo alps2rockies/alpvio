@@ -4,9 +4,12 @@
 	import { MediaQuery } from 'svelte/reactivity';
 	import HomePage from '$lib/components/home-page/home-page.svelte';
 	import GridPage from '$lib/components/grid-page/grid-page.svelte';
+	import PhotoViewer from '$lib/components/elements/photo-viewer.svelte';
 	import TouchScreen from '$lib/components/elements/touch-screen.svelte';
 	import QuickSettings from '$lib/components/elements/quick-settings.svelte';
+	import TokenWarning from '$lib/components/elements/token-warning.svelte';
 	import { configStore } from '$lib/stores/config.store';
+	import { shieldPending } from '$lib/stores/shield.store';
 	import { clientIdentifierStore } from '$lib/stores/persist.store';
 	import { applyTheme } from '$lib/hooks/useTheme';
 
@@ -63,14 +66,23 @@
 </script>
 
 <svelte:head>
-	<title>Folder to Display</title>
+	<title>Alpvio</title>
 </svelte:head>
-{#key restartOn}
-	{#if isGrid}
-		<GridPage />
-	{:else}
-		<HomePage />
-	{/if}
-{/key}
+{#if $shieldPending === undefined}
+	{#key restartOn}
+		{#if isGrid}
+			<GridPage />
+		{:else}
+			<HomePage />
+		{/if}
+	{/key}
+{:else}
+	<!-- Without the slideshow, no photo or list that it has loaded can come back -->
+	<div class="fixed h-dvh-safe w-screen bg-frame-secondary"></div>
+{/if}
 <QuickSettings />
+<PhotoViewer />
 <TouchScreen />
+{#if $configStore.tokenMissing}
+	<TokenWarning />
+{/if}

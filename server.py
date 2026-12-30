@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Folder to Display: serves the ImmichFrame slideshow UI from a folder tree (GPL-3.0)."""
-import argparse, hashlib, hmac, io, json, math, mimetypes, os, random, re, secrets, threading, time, uuid
+"""Alpvio: serves the ImmichFrame slideshow UI from a folder tree (GPL-3.0)."""
+import argparse, errno, hashlib, hmac, io, json, math, mimetypes, os, random, re, secrets, shutil, stat, sys, threading, time, uuid
 from collections import OrderedDict
 from contextlib import contextmanager
 from datetime import datetime
@@ -12,6 +12,7 @@ from PIL import Image, ImageOps
 
 EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
 BATCH = 25
+OLD_PHOTOS = Path("/photos")  # where the container read photos before there were sources
 HERE = Path(__file__).resolve().parent
 WEB = HERE / "web" / "build"
 
@@ -25,6 +26,7 @@ DEFAULTS = {
     "gridWideCells": True, "accent": "contrast",
     "fullscreenOnTap": True, "keepAwake": True,
     "cacheLimit": 0, "maxImageSize": 2560, "rescanSeconds": 300, "photosProcessed": 4,
+    "sourcesOff": [], "defaultSource": "", "destructive": False,
 }
 # Features the folder version does not have
 FIXED = {"showClock": False, "showImageDesc": False, "showPeopleDesc": False,
@@ -32,33 +34,619 @@ FIXED = {"showClock": False, "showImageDesc": False, "showPeopleDesc": False,
 
 
 class Library:
-    def __init__(self, root, rescan_seconds):
-        self.root, self.rescan = root, rescan_seconds
-        self.files, self.decks, self.scanned = {}, {}, 0.0
-        self.lock = threading.Lock()
+    """The photos of all sources. Each source is a folder tree with a name, and can be turned off."""
+
+    def __init__(self, folders, parent, rescan_seconds, off, default, trash):
+        self.folders = folders  # name: folder, for those given one by one
+        self.parent = parent  # every folder in this one is a source too
+        self.rescan, self.off = rescan_seconds, set(off)
+        self.default = default  # name of the source for screens that show only that one, also if it is off
+        self.sources = {}  # name: {id: file as text, which takes less memory than a Path}, also for sources that are off
+        self.ids, self.scanned = [], 0.0  # ids: of the photos in sources that are on. scanned: when the last scan ended, 0 during the first one
+        self.default_ids = []
+        self.shown = {}  # screen, and whether it shows only the default source: ids of the photos it got since it last started over
+        self.reported = set()  # folders that can't be read, to log each only once
+        self.roots = {}  # name: folder
+        self.trash = trash
+        self.moved = {}  # (source, id): file, or None if it was deleted, for changes made during a scan, which may have missed them
+        self.neighbors = OrderedDict()  # folder: (time of the scan, sorted ids), for the last few
+        self.deleting = threading.Lock()  # one at a time
+        self.lock = threading.Lock()  # for the photos and lists
+        self.scanning = threading.Lock()  # held during a scan, which can take minutes
 
     def scan(self):
-        found = {}
-        for folder, dirs, names in os.walk(self.root):
-            dirs[:] = [d for d in dirs if not d.startswith((".", "@"))]
-            for name in names:
-                if not name.startswith(".") and Path(name).suffix.lower() in EXTENSIONS:
-                    path = Path(folder) / name
-                    key = str(uuid.uuid5(uuid.NAMESPACE_URL, path.relative_to(self.root).as_posix()))
-                    found[key] = path
-        self.files, self.scanned = found, time.time()
+        """Returns when done. Screens keep getting photos meanwhile."""
+        with self.scanning:
+            self.scan_all()
 
-    def batch(self, client):
-        """Shuffled playback: every photo is shown once before any repeats."""
+    def scan_soon(self):
+        """Scans in the background, unless a scan is already running."""
+        if self.scanning.acquire(blocking=False):
+            threading.Thread(target=self.scan_and_release, daemon=True).start()
+
+    def scan_and_release(self):
+        try:
+            self.scan_all()
+        finally:
+            self.scanning.release()
+
+    def scan_all(self):
+        first = not self.scanned
+        try:
+            folders = self.find_folders()
+            names = sorted(folders, key=lambda name: (name != self.default, name.lower()))
+            with self.lock:  # each source keeps its photos until it has been scanned again
+                self.sources = {name: self.sources.get(name, {}) for name in names}
+                self.roots = folders
+                self.moved.clear()
+                self.select()
+            for name in names:
+                if first:
+                    print(f"Looking for photos in {name}")
+                found = self.scan_source(name, folders[name])
+                with self.lock:
+                    for (source, key), path in self.moved.items():
+                        if source == name and path:
+                            found[key] = path
+                        elif source == name:
+                            found.pop(key, None)
+                    self.sources[name] = found
+                    self.select()
+                if first:
+                    print(f"Source {name}: {len(found)} photos{' (off)' if name in self.off else ''}")
+        finally:
+            self.scanned = time.time()
+        if first:
+            if self.problem():
+                print(f"WARNING: {self.problem()}")
+            print(f"Found {len(self.ids)} photos")
+            self.tidy_after_restart()
+
+    def find_folders(self):
+        folders = dict(self.folders)
+        try:
+            folders.update((f.name, f) for f in (self.parent.iterdir() if self.parent else ())
+                           if os.path.isdir(f) and not f.name.startswith((".", "@")))
+        except FileNotFoundError:
+            pass
+        except OSError as error:
+            self.report(error)
+        return folders
+
+    def report(self, error):
+        if error.filename not in self.reported:
+            self.reported.add(error.filename)
+            print(f"Can't read {error.filename}: {error.strerror}")
+
+    @staticmethod
+    def photo_id(address):
+        # Names in an old encoding have bytes that aren't valid text
+        address = os.fsencode(address).decode("utf-8", "backslashreplace")
+        return str(uuid.uuid5(uuid.NAMESPACE_URL, address))
+
+    @staticmethod
+    def is_photo(name):
+        return not name.startswith(".") and os.path.splitext(name)[1].lower() in EXTENSIONS
+
+    def scan_source(self, source, root):
+        # Kept simple and quick, because there can be more than a million photos
+        found, start = {}, len(str(root))
+        for folder, dirs, names in os.walk(str(root), onerror=self.report):
+            dirs[:] = [d for d in dirs if not d.startswith((".", "@"))]
+            inside = folder[start:].replace(os.sep, "/").strip("/")
+            # With the source, because two sources can have files with the same name
+            prefix = f"{source}/{inside}/" if inside else f"{source}/"
+            for name in names:
+                if self.is_photo(name):
+                    found[self.photo_id(prefix + name)] = os.path.join(folder, name)
+        return found
+
+    def select(self):
+        self.ids = [k for name, found in self.sources.items() if name not in self.off for k in found]
+        self.default_ids = list(self.sources.get(self.default, ()))
+
+    def choose(self, off, default):
         with self.lock:
-            if not self.files or time.time() - self.scanned > self.rescan:
-                self.scan()
-            deck = [k for k in self.decks.get(client, []) if k in self.files]
-            if not deck:
-                deck = list(self.files)
-                random.shuffle(deck)
-            self.decks[client] = deck[BATCH:]
-            return [(k, self.files[k]) for k in deck[:BATCH]]
+            self.off, self.default = set(off), default
+            self.select()
+
+    def file(self, key, default_only=False):
+        """Also from sources that are off: screens still ask for photos they have in their list."""
+        sources = [self.sources.get(self.default, {})] if default_only else list(self.sources.values())
+        path = next((found[key] for found in sources if key in found), None)
+        return path and Path(path)
+
+    def find(self, key, default_only):
+        """The source and path of a photo, or ValueError. A shielded screen only gets the default source."""
+        for name, found in list(self.sources.items()):
+            if key in found and (name == self.default or not default_only):
+                return name, found[key]
+        raise ValueError("That photo isn't there anymore")
+
+    def beside(self, key, default_only):
+        """The photos before and after this one in its folder, by file name. After the last comes the first."""
+        source, path = self.find(key, default_only)
+        folder = os.path.normpath(os.path.dirname(path))
+        known = self.sources.get(source, {})
+        cached = self.neighbors.get(folder)
+        if not cached or cached[0] != self.scanned:
+            inside = folder[len(str(self.roots[source])):].replace(os.sep, "/").strip("/")
+            prefix = f"{source}/{inside}/" if inside else f"{source}/"
+            try:
+                with os.scandir(folder) as entries:
+                    names = sorted((e.name for e in entries if self.is_photo(e.name)), key=natural)
+            except OSError:
+                raise ValueError("The folder of that photo can't be read")
+            cached = (self.scanned, [self.photo_id(prefix + name) for name in names])
+            with self.lock:
+                self.neighbors[folder] = cached
+                while len(self.neighbors) > 4:
+                    self.neighbors.popitem(last=False)
+        ids = [k for k in cached[1] if k in known]
+        if key in ids:
+            at = ids.index(key)
+        else:  # vanished meanwhile, so where it would be
+            at = sum(natural(os.path.basename(known[k])) < natural(os.path.basename(path)) for k in ids)
+            ids.insert(at, key)
+        steps = range(1, min(NEARBY, len(ids) - 1) + 1)
+        before, after = [ids[at - i] for i in steps], [ids[(at + i) % len(ids)] for i in steps]
+        root = os.path.normpath(self.roots[source])
+        # Nothing above a source is shown
+        name, above = [source if x == root else os.path.basename(x) for x in (folder, os.path.dirname(folder))]
+        return {"previous": before[0] if before else "", "next": after[0] if after else "", "version": version_of(path),
+                "before": before, "after": after, "position": at + 1, "count": len(ids),
+                "folder": name, "parent": "" if folder == root else above}
+
+    def delete(self, key, version, default_only):
+        """Moves a photo to the trash folder. Returns its entry in the list of deleted photos.
+
+        ValueError says why it can't be done. The photo is still in its place then.
+        """
+        with self.deleting:
+            source, path = self.find(key, default_only)
+            item = {"photo": key, **self.trash.move(path, source, self.roots[source], version)}
+            self.trash.remember(item)
+            self.note_move(source, key, None)
+        # Not at once, because the photo is often put back right away
+        timer = threading.Timer(TIDY_AFTER, self.tidy, [item])
+        timer.daemon = True
+        timer.start()
+        return item
+
+    def undelete(self, name, default_only):
+        """Puts a photo from the list of deleted photos back in its folder. ValueError says why it can't be done."""
+        with self.deleting:
+            item = self.trash.find(name, self.default if default_only else None)
+            root = self.roots.get(item["source"])
+            if not root or not os.path.isdir(root):
+                raise ValueError(f"The source {item['source']} isn't there anymore, so the photo can't be put back")
+            self.trash.restore(item, root)
+            path = os.path.join(str(root), item["inside"], item["name"])
+            self.note_move(item["source"], item["photo"], path)
+            cached = self.neighbors.get(os.path.dirname(path))
+            if cached and item["photo"] not in cached[1]:
+                self.neighbors.pop(os.path.dirname(path), None)
+        return item
+
+    def note_move(self, source, key, path):
+        with self.lock:
+            found = self.sources.get(source, {})
+            if path:
+                found[key] = path
+            else:
+                found.pop(key, None)
+            self.moved[source, key] = path
+            self.select()
+
+    def tidy(self, item):
+        """Removes the folder of a deleted photo, if that is empty now."""
+        with self.deleting:
+            root = self.roots.get(item["source"])
+            if item.pop("tidy", False) and root:
+                root = os.path.realpath(root)
+                folder = os.path.normpath(os.path.join(root, item["inside"]))
+                if os.path.realpath(folder) == folder:  # not if it became a link meanwhile
+                    self.trash.tidy(folder, root)
+                self.trash.save()
+
+    def clear_deleted(self):
+        """Empties only the list of deleted photos. All files stay where they are."""
+        for item in list(self.trash.items):
+            self.tidy(item)  # nothing can be undone anymore, so emptied folders don't have to wait
+        with self.deleting:
+            self.trash.items = []
+            self.trash.save()
+
+    def tidy_after_restart(self):
+        for item in list(self.trash.items):
+            self.tidy(item)
+
+    def listing(self):
+        return [{"name": name, "photos": len(found), "on": name not in self.off}
+                for name, found in sorted(self.sources.items(), key=lambda item: item[0].lower())]
+
+    def looking(self):
+        """Whether the first scan is still running."""
+        return not self.scanned
+
+    def has_shield(self):
+        """With a single source, the shield has nothing to hide. One that is off or empty counts too."""
+        return len(self.roots) != 1
+
+    def problem(self, default_only=False):
+        """What to change if there are no photos because of the setup, or an empty text."""
+        if default_only and not self.default:
+            return "No default photo source is chosen. Choose one on the admin page, or turn off the shield."
+        if self.looking() and not (self.default_ids if default_only else self.ids):
+            return "Looking for photos. This can take a while if there are many."
+        if not self.sources:
+            if os.path.isdir(OLD_PHOTOS):
+                return ("Photos are no longer read from /photos. In the container's settings, change the "
+                        "container path /photos to /sources/Photos.")
+            return "No photo sources found. Add a photo folder to the container, for example as /sources/Photos."
+        if default_only:
+            if self.default_ids:
+                return ""
+            if self.default in self.sources:
+                return f"The default photo source {self.default} has no photos."
+            return f"The default photo source {self.default} isn't there. Check the container's settings."
+        if all(name in self.off for name in self.sources):
+            return "All photo sources are turned off. Turn one on at the admin page."
+        return ""
+
+    def batch(self, client, default_only=False):
+        """Shuffled playback: every photo is shown once before any repeats. New ones join in right away."""
+        if not (self.default_ids if default_only else self.ids) or time.time() - self.scanned > self.rescan:
+            self.scan_soon()
+        with self.lock:
+            ids = self.default_ids if default_only else self.ids
+            shown = self.shown.setdefault((client, default_only), set())
+            picked = self.pick(ids, shown)
+            if not picked:
+                shown.clear()
+                picked = self.pick(ids, shown)
+            shown.update(picked)
+            return [(k, self.file(k)) for k in picked]
+
+    @staticmethod
+    def pick(ids, shown):
+        """Random photos that aren't in `shown`."""
+        picked = set()
+        for _ in range(BATCH * 40 if len(ids) > BATCH * 40 else 0):  # quick, unless few are left
+            key = random.choice(ids)
+            if key not in shown:
+                picked.add(key)
+                if len(picked) == BATCH:
+                    return list(picked)
+        left = [k for k in ids if k not in shown]
+        return random.sample(left, min(BATCH, len(left)))
+
+
+def natural(name):
+    """Sorts photo 2 before photo 10, like file managers do."""
+    return [(0, int(part), "") if part.isdecimal() else (1, 0, part) for part in re.split(r"(\d+)", name.lower()) if part], name
+
+
+def version_of(path):
+    """Changes when a file does, or is empty if it can't be read."""
+    try:
+        info = os.stat(path, follow_symlinks=False)
+        return f"{info.st_mtime_ns}-{info.st_size}"
+    except OSError:
+        return ""
+
+
+LISTED = 50  # deleted photos that can be put back on the screen
+NEARBY = 30  # photos on each side that a screen gets to go through
+TIDY_AFTER = 10  # seconds after a delete, when its undo is over
+
+
+class Trash:
+    """The folder for deleted photos. Nothing in here ever removes a photo that wasn't copied there first."""
+    MOUNT = Path("/deleted")  # in the container
+    LEFTOVERS = ("thumbs.db", "desktop.ini", ".ds_store")  # and "._" files, which computers make by themselves
+    LEFTOVER_FOLDER = "@eaDir"
+
+    def __init__(self, folder, list_path):
+        self.folder, self.list_path = folder, list_path
+        self.items = []  # the last deleted photos, newest first
+        try:
+            items = json.loads(list_path.read_text())
+            texts = ("id", "photo", "source", "inside", "name", "copy", "version")
+            self.items = [x for x in items if all(isinstance(x.get(k), str) for k in texts)][:LISTED]
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError, AttributeError, TypeError) as error:
+            print(f"Can't read the list of deleted photos: {error}")
+
+    def save(self):
+        try:
+            temp = self.list_path.with_suffix(".tmp")
+            temp.write_text(json.dumps(self.items, indent=2))
+            temp.replace(self.list_path)
+        except OSError as error:
+            print(f"Can't save the list of deleted photos: {error}")
+
+    def remember(self, item):
+        self.items = [item, *self.items][:LISTED]
+        self.save()
+
+    def file(self, item):
+        """The copy of a deleted photo, or None if it was removed or replaced by hand."""
+        path = os.path.join(os.path.realpath(self.folder), item["copy"])
+        try:
+            if os.path.realpath(path) == path and stat.S_ISREG(os.lstat(path).st_mode) and version_of(path) == item["version"]:
+                return path
+        except OSError:
+            pass
+        return None
+
+    def listing(self, only_source=None):
+        """Those that can still be put back. A shielded screen only gets the default source."""
+        if self.problem():
+            return []
+        return [item for item in list(self.items) if only_source in (None, item["source"]) and self.file(item)]
+
+    def find(self, name, only_source):
+        item = next((x for x in self.listing(only_source) if x["id"] == name), None)
+        if not item:
+            raise ValueError(self.problem() or "That photo isn't in the folder for deleted photos anymore")
+        return item
+
+    def problem(self):
+        """Why nothing can be deleted, or an empty text."""
+        if not self.folder:
+            return "No folder for deleted photos is set."
+        if not os.path.isdir(self.folder) or (self.folder == self.MOUNT and not self.is_mounted()):
+            return ("Add a path for deleted photos to the container first, with the container path /deleted "
+                    "and Read/Write access.")
+        if not os.access(self.folder, os.W_OK | os.X_OK):
+            return "The app can't write to the folder for deleted photos. Set it to Read/Write, and check its permissions."
+        return ""
+
+    def is_mounted(self):
+        """Without a mount, the photos would be lost with the container at the next update."""
+        try:
+            with open("/proc/self/mountinfo") as mounts:
+                return any(line.split()[4] == str(self.folder) for line in mounts)
+        except OSError:
+            return os.path.ismount(self.folder)
+
+    def move(self, path, source, root, version):
+        """Returns where the photo was and where its copy is now."""
+        problem = self.problem()
+        if problem:
+            raise ValueError(problem)
+        folder, name = os.path.split(path)
+        real_root = os.path.realpath(root)
+        inside = os.path.relpath(folder, root)
+        real = os.path.normpath(os.path.join(real_root, inside))
+        # Nothing outside the source is touched, also if a folder became a link since the last scan
+        if os.path.realpath(folder) != real or os.path.commonpath([real, real_root]) != real_root:
+            raise ValueError("That photo is behind a link, so it can't be deleted here")
+        try:
+            place = os.open(real, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        except OSError:
+            raise ValueError("The folder of that photo can't be read")
+        try:
+            if os.fstatvfs(place).f_flag & os.ST_RDONLY:
+                raise ValueError(f"The source {source} is read-only. To delete photos in it, set its path to Read/Write in the container's settings.")
+            if not os.access(real, os.W_OK | os.X_OK):
+                raise ValueError("The app has no permission to remove photos from that folder")
+            copy = self.copy_and_remove(place, name, source, inside, version)
+        finally:
+            os.close(place)
+        return {"id": secrets.token_hex(8), "source": source, "inside": "" if inside == "." else inside, "name": name,
+                "copy": os.path.relpath(copy, os.path.realpath(self.folder)), "version": version_of(copy), "tidy": True}
+
+    def copy_and_remove(self, place, name, source, inside, version):
+        """`place` is the open folder of the photo, so that it can't be swapped meanwhile."""
+        try:
+            original = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=place)
+        except FileNotFoundError:
+            raise ValueError("That photo isn't there anymore")
+        except OSError as error:
+            raise ValueError("That photo is a link, so it can't be deleted here" if error.errno == errno.ELOOP
+                             else "The app has no permission to read that photo")
+        made, temp, final = [], None, None
+        try:
+            before = os.fstat(original)
+            if not stat.S_ISREG(before.st_mode):
+                raise ValueError("That isn't a normal file")
+            if version != f"{before.st_mtime_ns}-{before.st_size}":
+                raise ValueError("That photo has changed since you opened it, so it was not deleted")
+            target = self.make_folder(os.path.realpath(self.folder), os.path.join(source, inside), made)
+            temp = os.path.join(target, f".{secrets.token_hex(8)}.partial")
+            self.copy(original, temp, before)
+            final = self.free_name(target, name)
+            os.replace(temp, final)
+            temp = None
+            self.sync_folder(target)
+            now = os.stat(name, dir_fd=place, follow_symlinks=False)
+            if (now.st_size, now.st_mtime_ns) != (before.st_size, before.st_mtime_ns):
+                raise ValueError("That photo has changed since you opened it, so it was not deleted")
+            os.unlink(name, dir_fd=place)
+            return final
+        except (OSError, ValueError) as error:
+            if final and not temp and not self.is_there(name, place):
+                raise ValueError("The original is gone, so its copy stays in the folder for deleted photos")
+            self.take_back((temp, final), made)
+            if isinstance(error, ValueError):
+                raise
+            print(f"Could not delete a photo: {error}")
+            if error.errno in (errno.ENOSPC, errno.EDQUOT):
+                raise ValueError("There is no space left in the folder for deleted photos. The photo was not deleted.")
+            raise ValueError(f"The photo was not deleted: {error.strerror}")
+        finally:
+            os.close(original)
+
+    @staticmethod
+    def is_there(name, place):
+        try:
+            os.stat(name, dir_fd=place, follow_symlinks=False)
+            return True
+        except OSError:
+            return False  # or unknown, and then the copy has to stay as well
+
+    @staticmethod
+    def take_back(files, folders):
+        """After a failure, removes what was made."""
+        for file in files:
+            if file:
+                try:
+                    os.unlink(file)
+                except OSError:
+                    pass
+        for folder in reversed(folders):
+            try:
+                os.rmdir(folder)
+            except OSError:
+                pass
+
+    @staticmethod
+    def make_folder(root, inside, made):
+        """Makes the folders that are missing below the root, with the permissions of the one above."""
+        folder = root
+        for part in os.path.normpath(inside).split(os.sep):
+            if part == ".":
+                continue
+            if part == "..":
+                raise ValueError("That folder is outside of the source")
+            above, folder = folder, os.path.join(folder, part)
+            try:
+                os.mkdir(folder)
+                made.append(folder)
+            except FileExistsError:
+                if os.path.islink(folder) or not os.path.isdir(folder):
+                    raise ValueError(f"Something else has the name of the folder {part}")
+                continue
+            try:
+                os.chmod(folder, stat.S_IMODE(os.stat(above).st_mode) & 0o777)
+            except OSError:
+                pass  # not possible everywhere
+        return folder
+
+    def restore(self, item, root):
+        """Puts a deleted photo back. Its copy is only removed after the photo was compared."""
+        root, trash = os.path.realpath(root), os.path.realpath(self.folder)
+        path = os.path.join(trash, item["copy"])
+        try:
+            original = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        except OSError:
+            raise ValueError("That photo can't be read in the folder for deleted photos")
+        made, temp, final = [], None, None
+        try:
+            info = os.fstat(original)
+            if item["version"] != f"{info.st_mtime_ns}-{info.st_size}":
+                raise ValueError("That photo has changed in the folder for deleted photos, so it was not put back")
+            if os.statvfs(root).f_flag & os.ST_RDONLY:
+                raise ValueError(f"The source {item['source']} is read-only now, so the photo can't be put back")
+            folder = self.make_folder(root, item["inside"] or ".", made)
+            wanted = os.path.join(folder, item["name"])
+            taken = "Another file has the name of that photo now, so it was not put back"
+            if os.path.lexists(wanted):
+                raise ValueError(taken)
+            temp = os.path.join(folder, f".{secrets.token_hex(8)}.partial")
+            self.copy(original, temp, info)
+            try:  # takes the name, so that nothing there is ever replaced
+                os.close(os.open(wanted, os.O_WRONLY | os.O_CREAT | os.O_EXCL))
+            except FileExistsError:
+                raise ValueError(taken)
+            final = wanted
+            os.replace(temp, final)
+            temp = None
+            self.sync_folder(folder)
+        except (OSError, ValueError) as error:
+            self.take_back((temp, final), made)
+            if isinstance(error, ValueError):
+                raise
+            print(f"Could not put a photo back: {error}")
+            raise ValueError("There is no space left in the source, so the photo was not put back"
+                             if error.errno in (errno.ENOSPC, errno.EDQUOT) else
+                             "The app has no permission to put the photo back in its folder"
+                             if error.errno in (errno.EACCES, errno.EPERM) else
+                             f"The photo was not put back: {error.strerror}")
+        finally:
+            os.close(original)
+        self.items = [x for x in self.items if x["id"] != item["id"]]
+        self.save()
+        try:
+            os.unlink(path)
+            above = os.path.dirname(path)
+            while above != trash and above.startswith(trash.rstrip(os.sep) + os.sep):
+                os.rmdir(above)  # fails if anything is in it
+                above = os.path.dirname(above)
+        except OSError as error:
+            if error.errno != errno.ENOTEMPTY:
+                print(f"Put a photo back, but could not clean up: {error}")
+
+    @staticmethod
+    def copy(original, temp, info):
+        """Copies the file, and reads the copy again to compare it."""
+        digest = hashlib.sha256()
+        with open(temp, "xb") as copy:
+            while block := os.read(original, 1 << 20):
+                digest.update(block)
+                copy.write(block)
+            copy.flush()
+            os.fsync(copy.fileno())
+        with open(temp, "rb") as copy:
+            if hashlib.file_digest(copy, "sha256").digest() != digest.digest() or os.path.getsize(temp) != info.st_size:
+                raise ValueError("The copy didn't match, so the photo was not deleted")
+        try:  # nice to have, but not possible everywhere
+            os.utime(temp, ns=(info.st_atime_ns, info.st_mtime_ns))
+            os.chmod(temp, stat.S_IMODE(info.st_mode) & 0o777)
+        except OSError:
+            pass
+
+    @staticmethod
+    def free_name(folder, name):
+        """Takes the name by making an empty file, so that nothing there is ever replaced."""
+        start, end = os.path.splitext(name)
+        number = 1
+        while True:
+            path = os.path.join(folder, name if number == 1 else f"{start} ({number}){end}")
+            try:
+                os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL))
+                return path
+            except FileExistsError:
+                number += 1
+
+    @staticmethod
+    def sync_folder(folder):
+        opened = os.open(folder, os.O_RDONLY)
+        try:
+            os.fsync(opened)
+        except OSError:
+            pass  # not possible everywhere
+        finally:
+            os.close(opened)
+
+    def tidy(self, folder, root):
+        """Removes the folder if only leftovers of computers are in it, and then those above. Never the source itself."""
+        while folder != root and folder.startswith(root.rstrip(os.sep) + os.sep):
+            try:
+                if os.path.ismount(folder):
+                    return
+                with os.scandir(folder) as entries:
+                    entries = list(entries)
+                if not all(self.is_leftover(entry) for entry in entries):
+                    return
+                for entry in entries:
+                    if entry.is_dir(follow_symlinks=False):
+                        shutil.rmtree(entry.path)
+                    else:
+                        os.unlink(entry.path)
+                os.rmdir(folder)  # fails if anything is left
+            except OSError as error:
+                return print(f"Kept a folder: {error}")
+            folder = os.path.dirname(folder)
+
+    def is_leftover(self, entry):
+        if entry.is_dir(follow_symlinks=False):
+            return entry.name == self.LEFTOVER_FOLDER
+        return entry.is_file(follow_symlinks=False) and (
+            entry.name.lower() in self.LEFTOVERS or entry.name.startswith("._"))
 
 
 def describe(key, path):
@@ -202,6 +790,13 @@ class Cache:
             self.limit = limit
             self.trim()
 
+    def remove(self, names):
+        for name in names:
+            with self.lock:
+                if name in self.items:
+                    (self.folder / name).unlink(missing_ok=True)
+                    self.forget(name)
+
     def clear(self):
         with self.lock:
             self.sync()
@@ -215,14 +810,20 @@ class Cache:
             return {"bytes": self.size, "files": len(self.items)}
 
 
+def copy_name(path, version, max_size):
+    """The name of a resized copy in the cache."""
+    text = f"{path}|{version.replace('-', '|')}|{max_size}"
+    return hashlib.sha256(text.encode("utf-8", "surrogateescape")).hexdigest() + ".jpg"
+
+
 def render(path, max_size, cache):
     """Returns (bytes, mime type): rotated upright and downscaled, cached on disk."""
     with Image.open(path) as img:
         if getattr(img, "is_animated", False):
             return path.read_bytes(), mimetypes.guess_type(path.name)[0] or "image/gif"
-        stat = path.stat()
-        digest = hashlib.sha256(f"{path}|{stat.st_mtime_ns}|{stat.st_size}|{max_size}".encode()).hexdigest()
-        cached = cache.read(f"{digest}.jpg")
+        info = path.stat()  # not version_of, because the photo can be a link
+        name = copy_name(path, f"{info.st_mtime_ns}-{info.st_size}", max_size)
+        cached = cache.read(name)
         if cached is not None:
             return cached, "image/jpeg"
         with cache.resizing_one():
@@ -236,11 +837,11 @@ def render(path, max_size, cache):
             buffer = io.BytesIO()
             out.save(buffer, "JPEG", quality=88)
             data = buffer.getvalue()
-            cache.write(f"{digest}.jpg", data)
+            cache.write(name, data)
     return data, "image/jpeg"
 
 
-BOOLEANS = ("fullscreenOnTap", "keepAwake", "gridWideCells", "imageZoom", "imagePan", "imageFill", "showProgressBar", "showPhotoDate", "showAlbumName")
+BOOLEANS = ("destructive", "defaultOnly", "fullscreenOnTap", "keepAwake", "gridWideCells", "imageZoom", "imagePan", "imageFill", "showProgressBar", "showPhotoDate", "showAlbumName")
 NUMBERS = {"gridSpeed": (1, 400), "photoTime": (1, 3600), "fadeTime": (0, 5), "photosAtOnce": (1, 40),
            "interval": (1, 3600), "transitionDuration": (0, 5), "gridInterval": (0.1, 5), "gridChangeCount": (1, 30),
            "gridColumns": (1, 20), "gridRows": (1, 20), "gridSize": (1, 22),
@@ -250,7 +851,7 @@ INTEGERS = ("gridSpeed", "photosAtOnce", "gridColumns", "gridRows", "gridSize", 
             "rescanSeconds", "photosProcessed")
 TENTHS = ("photoTime", "fadeTime", "transitionDuration", "gridInterval", "cacheLimit")
 AUTOMATIC = {"fadeTime": 1, "photosAtOnce": 1}  # one beta stored None, which now means these
-SERVER_ONLY = ("cacheLimit", "maxImageSize", "rescanSeconds", "photosProcessed")  # about the server, so not part of what a screen gets or stores
+SERVER_ONLY = ("cacheLimit", "maxImageSize", "rescanSeconds", "photosProcessed", "sourcesOff", "defaultSource", "destructive")  # about the server, so not part of what a screen gets or stores
 FRAME_SHAPES = {"9:16": 9 / 16, "2:3": 2 / 3, "3:4": 3 / 4, "4:5": 4 / 5, "1:1": 1,
                 "5:4": 5 / 4, "4:3": 4 / 3, "3:2": 3 / 2, "16:9": 16 / 9}
 CHOICES = {"gridShape": tuple(FRAME_SHAPES), "layout": ("single", "splitview", "tripleview", "quadview", "grid"), "style": ("none", "solid", "transition", "blur"),
@@ -266,6 +867,11 @@ PATTERNS = {
 OPTIONAL = ("baseFontSize",)
 OLD_ACCENTS = {"red": "blue", "green": "blue"}
 RETIRED = ("primaryColor", "secondaryColor")  # replaced by the day and night looks
+
+
+def is_name_list(value):
+    return (isinstance(value, list) and len(value) <= 1000
+            and all(isinstance(x, str) and 0 < len(x) <= 255 for x in value))
 
 
 def validate(changes):
@@ -285,6 +891,10 @@ def validate(changes):
                 value = round(value, 1)
         elif key in CHOICES:
             valid = value in CHOICES[key]
+        elif key == "sourcesOff":
+            valid = is_name_list(value)
+        elif key == "defaultSource":
+            valid = isinstance(value, str) and len(value) <= 255
         elif key in PATTERNS:
             if key in OPTIONAL and value in ("", None):
                 value, valid = None, True
@@ -356,7 +966,7 @@ def convert_accent(old):
 # What a screen's own menu may change. It needs only the access token, not the admin password.
 QUICK_SETTINGS = ("transition", "gridSpeed", "photoTime", "fadeTime", "layout", "gridSize", "gridShape",
                   "imageZoom", "imagePan", "imageFill", "theme", "background",
-                  "borderSize", "gridWideCells")
+                  "borderSize", "gridWideCells", "defaultOnly")
 
 
 class Devices:
@@ -407,7 +1017,7 @@ class Devices:
             newer = {k: known.pop(k) for k in (
                 "theme", "background", "borderSize", "gridWideCells", "gridSize", "gridShape",
                 "accentColor", "fullscreenOnTap", "keepAwake", "photoTime", "fadeTime", "photosAtOnce",
-                "gridSpeed", "accent", "transition") if k in known}
+                "gridSpeed", "accent", "transition", "defaultOnly") if k in known}
             if known.get("layout") == "quadview":
                 newer["layout"], known["layout"] = "quadview", "tripleview"
             for number, low, high in (("gridColumns", 1, 16), ("gridRows", 1, 16), ("gridChangeCount", 1, 10),
@@ -466,8 +1076,8 @@ class Devices:
                 if not 0 < len(name) <= 40 or not name.isprintable():
                     raise ValueError("The name must have 1 to 40 characters")
                 device["name"] = name
-            if reset:
-                device["settings"] = {}
+            if reset:  # except for the shield, which only comes off on purpose
+                device["settings"] = {k: v for k, v in device["settings"].items() if k == "defaultOnly"}
             device["settings"].update(changes or {})
             self.save()
 
@@ -541,7 +1151,7 @@ class Sessions:
             self.save()
 
 
-def make_handler(library, settings, cache, token, admin_password, config_path, devices, sessions):
+def make_handler(library, settings, cache, token, admin_password, config_path, devices, sessions, trash):
     save_lock = threading.Lock()
     slots = Slots(settings["photosProcessed"])
 
@@ -579,12 +1189,20 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
             return ok
 
         def status(self):
-            self.json({"settings": {k: settings[k] for k in DEFAULTS}, "photos": len(library.files),
-                       "scanned": library.scanned, "devices": devices.listing(), "cache": cache.usage()})
+            self.json({"settings": {k: settings[k] for k in DEFAULTS}, "photos": len(library.ids),
+                       "scanned": library.scanned, "sources": library.listing(),
+                       "problem": library.problem(), "looking": library.looking(), "deleteProblem": trash.problem(), "deleted": len(trash.listing()), "devices": devices.listing(), "cache": cache.usage()})
 
         def config_for(self, client):
             own = devices.settings(client)
-            return {k: v for k, v in {**settings, **own}.items() if k not in (*SERVER_ONLY, *OLD_GRID, *OLD_TIMING, "accentColor")}
+            shown = {k: v for k, v in {**settings, **own}.items() if k not in (*SERVER_ONLY, *OLD_GRID, *OLD_TIMING, "accentColor")}
+            # Tells screens when the default source changes. Not its name, because this needs no token.
+            name = settings["defaultSource"] if library.has_shield() else ""
+            return {**shown, "defaultOnly": self.default_only(client), "tokenMissing": not token,
+                    "defaultSource": name and hmac.new(token.encode(), name.encode("utf-8", "surrogateescape"), "sha256").hexdigest()[:8]}
+
+        def default_only(self, client):
+            return library.has_shield() and devices.settings(client).get("defaultOnly", False)
 
         def read_json(self):
             length = int(self.headers.get("Content-Length", 0))
@@ -608,8 +1226,59 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
             blocked = [key for key in changes if key not in QUICK_SETTINGS]
             if blocked:
                 raise ValueError(f"Only the admin page can change {blocked[0]}")
+            if not library.has_shield():
+                changes.pop("defaultOnly", None)
             devices.update(client, changes)
             self.json(self.config_for(client))
+
+        def delete_photo(self, body):
+            if not settings["destructive"]:
+                raise ValueError("Destructive mode is off. Turn it on at the admin page.")
+            key, version, client = (body.get(k) for k in ("id", "version", "client"))
+            if not all(isinstance(x, str) and x for x in (key, version, client)):
+                raise ValueError("Expected a photo, its version and a screen")
+            shielded = self.default_only(client)
+            path = Path(library.find(key, shielded)[1])
+            try:
+                info = path.stat()
+                copies = [copy_name(path, f"{info.st_mtime_ns}-{info.st_size}", size) for size in {*GRID_SIZES, settings["maxImageSize"]}]
+            except OSError:
+                copies = []
+            item = library.delete(key, version, shielded)
+            print(f"Moved to the deleted photos: {path}")
+            cache.remove(copies)
+            self.json({"id": item["id"], "count": len(self.deleted(client))})
+
+        def deleted(self, client):
+            return trash.listing(settings["defaultSource"] if self.default_only(client) else None)
+
+        def undelete_photo(self, body):
+            if not settings["destructive"]:
+                raise ValueError("Destructive mode is off. Turn it on at the admin page.")
+            name, client = body.get("id"), body.get("client")
+            if not all(isinstance(x, str) for x in (name, client)):  # the admin page has no screen
+                raise ValueError("Expected a photo and a screen")
+            item = library.undelete(name, self.default_only(client))
+            print(f"Put back: {item['source']}/{item['inside']}/{item['name']}")
+            file = Path(os.path.realpath(trash.folder), item["copy"])
+            cache.remove([copy_name(file, item["version"], size) for size in GRID_SIZES])
+            self.json({"photo": item["photo"], "count": len(self.deleted(client))})
+
+        def show_deleted(self, name, client):
+            """The list of deleted photos, or with a name the preview of one."""
+            if not settings["destructive"]:
+                return self.send(b"Destructive mode is off", "text/plain", 403)
+            items = self.deleted(client)
+            if not name:
+                return self.json([{"id": x["id"], "photo": x["photo"], "name": x["name"].encode("utf-8", "replace").decode(),
+                                   "folder": f"{x['source']}/{x['inside']}".strip("/").encode("utf-8", "replace").decode()} for x in items])
+            item = next((x for x in items if x["id"] == name), None)
+            path = item and trash.file(item)
+            if not path:
+                return self.send(b"Not found", "text/plain", 404)
+            with slots:
+                data, mime = render(Path(path), min(GRID_SIZES[0], settings["maxImageSize"]), cache)
+            self.send(data, mime)
 
         def do_POST(self):
             url = urlsplit(self.path)
@@ -630,6 +1299,12 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                     return self.json({})
                 if path == "/api/admin/settings":
                     changes = validate(self.read_json())
+                    if "defaultOnly" in changes:
+                        raise ValueError("The shield is set on each screen")
+                    if changes.get("destructive") and not settings["destructive"] and trash.problem():
+                        raise ValueError(trash.problem())
+                    if "sourcesOff" in changes and library.sources and set(library.sources) <= set(changes["sourcesOff"]):
+                        raise ValueError("At least one photo source must stay on")
                     with save_lock:
                         saved = json.loads(config_path.read_text()) if config_path.exists() else {}
                         saved.update(changes)
@@ -641,6 +1316,8 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                         if "cacheLimit" in changes:
                             cache.set_limit(changes["cacheLimit"])
                         library.rescan = settings["rescanSeconds"]
+                        if "sourcesOff" in changes or "defaultSource" in changes:
+                            library.choose(settings["sourcesOff"], settings["defaultSource"])
                         slots.set_limit(settings["photosProcessed"])
                         if resized:
                             cache.clear()  # copies of the old size would never be used again
@@ -656,17 +1333,24 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                         if any(k in changes for k in SERVER_ONLY):
                             raise ValueError("The photo and cache settings are shared by all screens")
                         devices.update(key, changes, body.get("name"), reset)
+                elif path == "/api/admin/delete":
+                    return self.delete_photo(self.read_json())
+                elif path == "/api/admin/undelete":
+                    return self.undelete_photo(self.read_json())
+                elif path == "/api/admin/clear-deleted":
+                    if not settings["destructive"]:
+                        raise ValueError("Destructive mode is off. Turn it on at the admin page.")
+                    library.clear_deleted()
+                    return self.json({"count": len(trash.listing())})
                 elif path == "/api/admin/rescan":
-                    with library.lock:
-                        library.scan()
-                        library.decks.clear()
+                    library.scan()
                 elif path == "/api/admin/clear-cache":
                     cache.clear()
                 else:
                     return self.send(b"Not found", "text/plain", 404)
                 self.status()
             except ValueError as error:
-                self.send(str(error).encode(), "text/plain", 400)
+                self.send(str(error).encode("utf-8", "replace"), "text/plain", 400)
             except Exception as error:
                 print(f"Error on {path}: {error}")
                 self.send(b"Could not complete the request; see the server log", "text/plain", 500)
@@ -684,19 +1368,35 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                     return self.send((HERE / "admin.html").read_bytes(), "text/html; charset=utf-8")
                 if parts == ["api", "admin", "settings"]:
                     return self.status() if self.is_admin() else None
+                if parts == ["api", "admin", "destructive"]:
+                    if self.is_admin():
+                        self.json({"on": settings["destructive"], "problem": trash.problem()})
+                    return
+                if parts[:3] == ["api", "admin", "deleted"] and len(parts) in (3, 4):
+                    if self.is_admin():
+                        self.show_deleted(parts[3] if len(parts) == 4 else "", client)
+                    return
                 if parts[0] == "api" and not self.authorized():
                     return self.send(b"Unauthorized", "text/plain", 401)
                 if parts == ["api", "Device"]:
                     return self.json({"name": devices.name(client)})
                 if parts == ["api", "Cache"]:
                     return self.json({"resizing": cache.resizing})
+                if parts == ["api", "Problem"]:
+                    return self.json({"problem": library.problem(self.default_only(client)), "looking": library.looking()})
                 if parts == ["api", "Asset"]:
                     if client:
                         devices.touch(client)
-                    assets = (describe(k, p) for k, p in library.batch(client))
+                    assets = (describe(k, p) for k, p in library.batch(client, self.default_only(client)))
                     return self.json([a for a in assets if a])
                 if len(parts) == 4 and parts[:2] == ["api", "Asset"]:
-                    path = library.files.get(parts[2])
+                    if parts[3] == "Beside":
+                        try:
+                            beside = library.beside(parts[2], self.default_only(client))
+                        except ValueError as error:
+                            return self.send(str(error).encode(), "text/plain", 404)
+                        return self.json({**beside, "destructive": settings["destructive"]})
+                    path = library.file(parts[2], self.default_only(client))
                     if path and parts[3] == "Asset":
                         size = max_size = settings["maxImageSize"]
                         wanted = parse_qs(url.query).get("size", [""])[0]
@@ -706,6 +1406,8 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                         with slots:
                             data, mime = render(path, size, cache)
                         return self.send(data, mime)
+                    if path and parts[3] == "Original":  # to zoom into; browsers turn it upright themselves
+                        return self.send(path.read_bytes(), mimetypes.guess_type(path.name)[0] or "application/octet-stream")
                     if path and parts[3] == "AlbumInfo":
                         return self.json([{"id": parts[2], "albumName": path.parent.name}])
                     if path and parts[3] == "AssetFaces":
@@ -731,7 +1433,10 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
 
 def main():
     ap = argparse.ArgumentParser(description="Photo frame slideshow from a folder tree")
-    ap.add_argument("photos", type=Path, help="folder to read, including subfolders")
+    ap.add_argument("photos", type=Path, nargs="*",
+                    help="folders to read, including subfolders; each is a source on the admin page")
+    ap.add_argument("--sources", type=Path, help="folder in which every folder is a source")
+    ap.add_argument("--deleted", type=Path, help="folder for photos that are deleted in destructive mode")
     ap.add_argument("--host", default="127.0.0.1", help="use 0.0.0.0 to allow other devices")
     ap.add_argument("--port", type=int, default=8080)
     ap.add_argument("--config", type=Path, default=HERE / "config.json")
@@ -741,8 +1446,17 @@ def main():
                     help="seconds between folder rescans, until it is saved in the config like --max-size")
     ap.add_argument("--cache", type=Path, default=HERE / ".cache")
     args = ap.parse_args()
-    if not args.photos.is_dir():
-        ap.error(f"not a folder: {args.photos}")
+    sys.stdout.reconfigure(errors="backslashreplace")  # file names can have bytes that aren't valid text
+    if not (args.photos or args.sources):
+        ap.error("no photo folder given")
+    folders = {}
+    for folder in args.photos:
+        if not folder.is_dir():
+            ap.error(f"not a folder: {folder}")
+        folder = folder.resolve()
+        if folder.name in folders:
+            ap.error(f"two folders are named {folder.name}")
+        folders[folder.name] = folder
     user = json.loads(args.config.read_text()) if args.config.exists() else {}
     if "transitionDuration" in user:  # older versions allowed up to 10
         user["transitionDuration"] = min(5, user["transitionDuration"])
@@ -775,11 +1489,16 @@ def main():
         temp.write_text(json.dumps(user, indent=2))
         temp.replace(args.config)
     user.update({k: v for k, v in AUTOMATIC.items() if k in user and user[k] is None})
+    if not is_name_list(user.get("sourcesOff", [])):
+        print("Ignoring sourcesOff in the config, which must be a list of names")
+        del user["sourcesOff"]
+    if not isinstance(user.get("defaultSource", ""), str):
+        print("Ignoring defaultSource in the config, which must be a name")
+        del user["defaultSource"]
     settings = {**DEFAULTS, **user, **FIXED}
     cache = Cache(args.cache, settings["cacheLimit"])
-    library = Library(args.photos.resolve(), settings["rescanSeconds"])
-    library.scan()
-    print(f"Found {len(library.files)} photos. Open http://{args.host}:{args.port}")
+    trash = Trash(args.deleted, args.config.with_name("deleted.json"))
+    library = Library(folders, args.sources, settings["rescanSeconds"], settings["sourcesOff"], settings["defaultSource"], trash)
     token = os.environ.get("AUTH_TOKEN", "").strip()
     if token:
         print("Token required: add ?authsecret=YOUR_TOKEN to the address")
@@ -789,9 +1508,12 @@ def main():
     print("Admin page: /admin" if admin_password else "Admin page is off: set ADMIN_PASSWORD to enable it")
     handler = make_handler(library, settings, cache, token,
                            admin_password, args.config, devices,
-                           Sessions(args.config.with_name("sessions.json"), admin_password))
+                           Sessions(args.config.with_name("sessions.json"), admin_password), trash)
     ThreadingHTTPServer.request_queue_size = 128
-    ThreadingHTTPServer((args.host, args.port), handler).serve_forever()
+    server = ThreadingHTTPServer((args.host, args.port), handler)
+    print(f"Open http://{args.host}:{args.port}")
+    library.scan_soon()  # after the pages can be opened, because many photos take a while
+    server.serve_forever()
 
 
 if __name__ == "__main__":

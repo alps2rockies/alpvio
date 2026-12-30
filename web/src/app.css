@@ -134,6 +134,7 @@
 }
 
 html {
+	touch-action: pan-x pan-y; /* no zoom: a double tap turns on the shield, and a pinch changes the layout */
 	background-color: var(--secondary-color);
 	height: 100%;
 	width: 100%;
@@ -166,4 +167,11 @@ img.icon-weather {
 	vertical-align: middle;
 	margin-top: -8px; /* adjust icon top to line up with text */
 	order: 1;
+}
+
+/* A long press opens the photo, instead of the browser's own menu or a text selection */
+[data-photo] {
+	-webkit-touch-callout: none;
+	-webkit-user-select: none;
+	user-select: none;
 }

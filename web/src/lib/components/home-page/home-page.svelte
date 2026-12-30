@@ -3,7 +3,7 @@
 	import ProgressBar from '$lib/components/elements/progress-bar.svelte';
 	import { slideshowStore } from '$lib/stores/slideshow.store';
 	import { clientIdentifierStore, authSecretStore } from '$lib/stores/persist.store';
-	import { onDestroy, onMount, tick } from 'svelte';
+	import { onDestroy, onMount, tick, untrack } from 'svelte';
 	import KeyboardShortcuts from '../elements/keyboard-shortcuts.svelte';
 	import AssetComponent from '../elements/asset-component.svelte';
 	import type AssetComponentInstance from '../elements/asset-component.svelte';
@@ -13,6 +13,8 @@
 	import LoadingElement from '../elements/LoadingElement.svelte';
 	import { playSplash } from '$lib/splash';
 	import CacheMessage from '../elements/cache-message.svelte';
+	import ClickControls from '../elements/click-controls.svelte';
+	import { removedPhotos, viewedPhoto } from '$lib/stores/viewer.store';
 	import { page } from '$app/state';
 	import { ProgressBarLocation, ProgressBarStatus } from '../elements/progress-bar.types';
 	import { photoTime } from '$lib/constants/timing';
@@ -192,8 +194,11 @@
 
 			if (currentEpoch !== transitionEpoch) return;
 
-			await assetComponent?.play?.();
-			progressBar.play();
+			if ($viewedPhoto) await hold();
+			else {
+				await assetComponent?.play?.();
+				progressBar.play();
+			}
 			consecutiveErrorSkips = 0;
 		} finally {
 			if (currentEpoch === transitionEpoch) {
@@ -212,6 +217,61 @@
 		}
 	};
 
+	async function hold() {
+		await assetComponent?.pause?.();
+		await progressBar?.pause();
+	}
+
+	// Photos that were deleted don't come up again
+	$effect(() => {
+		const removed = $removedPhotos;
+		if (!removed.size) return;
+		untrack(() => {
+			assetBacklog = assetBacklog.filter(({ id }) => !removed.has(id));
+			assetHistory = assetHistory.map((x) => x.filter(({ id }) => !removed.has(id))).filter((x) => x.length);
+		});
+	});
+
+	// Waits while a photo is open over it
+	let held = false;
+	$effect(() => {
+		const viewing = !!$viewedPhoto;
+		untrack(async () => {
+			if (viewing === held) return;
+			held = viewing;
+			if (held) return hold();
+			if (displayingAssets.some(({ id }) => $removedPhotos.has(id))) {
+				const paused = userPaused;
+				await handleDone(false, true);
+				if (!paused) return;
+				userPaused = true;
+				return hold();
+			}
+			if (userPaused || isHandlingAssetTransition) return; // the transition goes on by itself
+			await assetComponent?.play?.();
+			await progressBar?.play();
+		});
+	});
+
+	// For the keyboard and the symbols on screen
+	const next = async () => {
+		await handleDone(false, true);
+	};
+	const back = async () => {
+		await handleDone(true, true);
+	};
+	const togglePause = async () => {
+		if (progressBarStatus == ProgressBarStatus.Paused) {
+			userPaused = false;
+			await assetComponent?.play?.();
+			await progressBar.play();
+		} else {
+			userPaused = true;
+			await assetComponent?.pause?.();
+			await progressBar.pause();
+		}
+	};
+
 	async function getNextAssets() {
 		if (assetBacklog.length < photosToChooseFrom()) {
 			await loadAssets();
@@ -226,8 +286,9 @@
 
 		const next = takeNextGroup();
 
-		if (displayingAssets.length) {
-			assetHistory.push(displayingAssets);
+		const seen = displayingAssets.filter(({ id }) => !$removedPhotos.has(id));
+		if (seen.length) {
+			assetHistory.push(seen);
 		}
 
 		if (assetHistory.length > 250) {
@@ -237,7 +298,12 @@
 		displayingAssets = next;
 		await updateAssetPromises();
 		const epoch = transitionEpoch;
-		const picked = await pickAssets(next);
+		let picked = await pickAssets(next);
+		for (let tries = 0; picked.error && assetBacklog.length && tries < 5 && epoch === transitionEpoch; tries++) {
+			displayingAssets = takeNextGroup();
+			await updateAssetPromises();
+			picked = await pickAssets(displayingAssets);
+		}
 		splashEnding = true;
 		await playSplash();
 		splashEnding = false;
@@ -356,14 +422,18 @@
 		try {
 			updateCurrentDuration(assets);
 			for (let asset of assets) {
-				let img = await assetPromisesDict[asset.id];
-				newAssets.push(img);
+				try {
+					newAssets.push(await assetPromisesDict[asset.id]);
+				} catch (err) {
+					console.warn('Skipping photo:', err); // it may have been deleted
+				}
 			}
+			if (!newAssets.length) throw new Error('No photo to show');
 			return {
 				assets: newAssets,
 				error: false,
 				loaded: true,
-				split: assets.length > 1 && assets.every(isImageAsset),
+				split: newAssets.length > 1 && assets.every(isImageAsset),
 				hasBday: hasBirthday(assets)
 			};
 		} catch {
@@ -477,7 +547,8 @@
 		isHandlingAssetTransition = true;
 		getNextAssets().finally(() => {
 			isHandlingAssetTransition = false;
-			progressBar?.play();
+			if ($viewedPhoto) hold();
+			else progressBar?.play();
 		});
 
 		return () => {
@@ -573,25 +644,10 @@
 			/>
 		</div>
 
-		<KeyboardShortcuts
-			next={async () => {
-				await handleDone(false, true);
-			}}
-			back={async () => {
-				await handleDone(true, true);
-			}}
-			pause={async () => {
-				if (progressBarStatus == ProgressBarStatus.Paused) {
-					userPaused = false;
-					await assetComponent?.play?.();
-					await progressBar.play();
-				} else {
-					userPaused = true;
-					await assetComponent?.pause?.();
-					await progressBar.pause();
-				}
-			}}
-		/>
+		<KeyboardShortcuts {next} {back} pause={togglePause} />
+		{#if assetsState.loaded && !$viewedPhoto}
+			<ClickControls {next} {back} pause={togglePause} paused={userPaused} />
+		{/if}
 
 		<ProgressBar
 			duration={currentDuration}

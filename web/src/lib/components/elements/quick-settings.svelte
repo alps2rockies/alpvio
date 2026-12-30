@@ -1,36 +1,44 @@
 <script lang="ts">
 	import * as api from '$lib/index';
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import {
 		mdiClose,
 		mdiCog,
 		mdiFullscreen,
 		mdiFullscreenExit,
 		mdiMenu,
+		mdiShieldCheck,
+		mdiShieldOutline,
 		mdiThemeLightDark,
 		mdiWeatherNight,
 		mdiWhiteBalanceSunny
 	} from '@mdi/js';
 	import Icon from './icon.svelte';
+	import Pinch from './pinch.svelte';
 	import StepSlider from './step-slider.svelte';
 	import { configStore } from '$lib/stores/config.store';
 	import { FRAME_SHAPES, frameShape, GRID_SIZES } from '$lib/constants/grid';
+	import { layouts } from '$lib/constants/pinch';
 	import { transitions } from '$lib/constants/transitions';
 	import { gridSpeeds, gridTiming, photoTime, slideFade } from '$lib/constants/timing';
+	import { shieldPending } from '$lib/stores/shield.store';
 	import { gridPhotoCount } from '$lib/stores/grid.store';
+	import { menuButtonShown, viewedPhoto } from '$lib/stores/viewer.store';
 	import { backgrounds } from '$lib/hooks/useTheme';
+	import { watchMouse } from '$lib/hooks/mouseOver';
 
 	const SAVE_DELAY_MS = 300;
+	const SHIELD_RETRY_MS = 3000;
+	const SHIELD_FLASH_MS = 1000;
+	const DOUBLE_TAP_MS = 350; // between the two taps, and the longest a tap can be
+	const DOUBLE_TAP_DISTANCE = 40;
 	const BUTTON_HIDE_MS = 2000;
-	const MENU_HIDE_MS = 60000;
+	const FADE_AFTER_MS = 3000; // without any activity, the menu starts to fade out
+	const FADE_MS = 2250; // the same as in the style below
+	const RECHECK_MS = 500; // while a list or an error keeps it open
+	const LIST_OPEN_MS = 60000; // for browsers that don't say whether a list is open
+	const TAP_END_MS = 400; // a tap can still click this long after the finger is up
 
-	const layouts = [
-		['single', 'Single'],
-		['splitview', 'Split view'],
-		['tripleview', 'Triple view'],
-		['quadview', 'Quad view'],
-		['grid', 'Grid']
-	];
 	// Small steps for short times, larger ones up to an hour
 	const times = [
 		1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20, 25, 30, 40, 50, 60, 90, 120, 180, 300, 600, 900, 1800, 3600
@@ -42,8 +50,10 @@
 		{ theme: 'auto', text: 'Automatic mode (follows this device)', icon: mdiThemeLightDark, next: 'day' }
 	];
 	let root: HTMLElement;
+	let panel: HTMLElement | undefined = $state();
 	let open = $state(false);
 	let buttonVisible = $state(false);
+	$effect(() => menuButtonShown.set(buttonVisible || open));
 	let screenName = $state('');
 	let message = $state('');
 	let unsaved: api.ClientSettingsDto = $state({});
@@ -75,15 +85,107 @@
 
 	function onActivity() {
 		buttonVisible = true;
+		fading = false;
 		window.clearTimeout(hideTimer);
-		hideTimer = window.setTimeout(
-			() => {
-				buttonVisible = false;
-				if (open) close();
-			},
-			open ? MENU_HIDE_MS : BUTTON_HIDE_MS
-		);
+		if (open) waitToFade();
+		else hideTimer = window.setTimeout(() => (buttonVisible = false), BUTTON_HIDE_MS);
 	}
+
+	function waitToFade(wait = FADE_AFTER_MS) {
+		hideTimer = window.setTimeout(() => {
+			if (mouseOver || message || listIsOpen()) {
+				heldOpen = true;
+				return waitToFade(RECHECK_MS);
+			}
+			if (heldOpen) {
+				heldOpen = false;
+				return waitToFade();
+			}
+			fading = true;
+			hideTimer = window.setTimeout(() => {
+				close();
+				buttonVisible = false;
+			}, FADE_MS);
+		}, wait);
+	}
+	let heldOpen = false;
+
+	// The open menu stays while the mouse is on it. What happens elsewhere doesn't keep it open.
+	let mouseOver = false;
+	function onMouseOver(over: boolean) {
+		mouseOver = over;
+		heldOpen = false;
+		if (open) onActivity();
+	}
+
+	function isForMenu(event: Event) {
+		if (!open) return true;
+		// The menu button keeps the focus after a click, but most keys are for the slideshow then
+		if (event instanceof KeyboardEvent) return event.key === 'Tab' || !!panel?.contains(event.target as Node);
+		return root.contains(event.target as Node);
+	}
+
+	function onWindowActivity(event: Event) {
+		if (isForMenu(event)) onActivity();
+	}
+
+	// Browsers report no mouse movement in an open list, so the menu waits for it
+	const canAskList = CSS.supports('selector(select:open)');
+	let listTouched = 0; // when a list was last pressed, for the other browsers
+
+	function listIsOpen() {
+		if (canAskList) return !!root.querySelector('select:open');
+		return performance.now() - listTouched < LIST_OPEN_MS && !!root.querySelector('select:focus');
+	}
+
+	function onListPress(event: Event) {
+		if (event instanceof KeyboardEvent && ![' ', 'Enter', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
+		if ((event.target as Element).matches('select')) listTouched = performance.now();
+	}
+
+	const onListChange = () => (listTouched = 0);
+
+	// Chrome also reports movement when only the photos under the pointer change
+	let mouseAt = '';
+	function onMouseMove(event: MouseEvent) {
+		const at = `${event.screenX},${event.screenY}`;
+		if (at === mouseAt) return;
+		mouseAt = at;
+		onWindowActivity(event);
+	}
+
+	function onMenuActivity(event: Event) {
+		if (event.type === 'pointermove' && (event as PointerEvent).pointerType !== 'touch') return; // see above
+		if (open) onWindowActivity(event);
+	}
+
+	// A tap or key that brings the fading menu back does nothing else in it
+	let fading = $state(false);
+	let guarded = $state(false);
+	let guardTimer: number | undefined;
+
+	function onFadingPress(event: Event) {
+		if (!fading || !panel?.contains(event.target as Node)) return;
+		if (event instanceof KeyboardEvent) {
+			if (event.key === 'Escape') return;
+			event.preventDefault();
+			event.stopPropagation();
+			return onActivity();
+		}
+		window.clearTimeout(guardTimer);
+		guarded = true;
+	}
+
+	function onPressEnd() {
+		if (!guarded) return;
+		window.clearTimeout(guardTimer);
+		guardTimer = window.setTimeout(() => (guarded = false), TAP_END_MS);
+	}
+
+	// An error that arrives during the fade has to be seen
+	$effect(() => {
+		if (message && fading) untrack(onActivity);
+	});
 
 	function formatSeconds(seconds: number) {
 		return seconds < 60 ? `${Math.round(seconds * 10) / 10}\u00a0s` : `${Math.round((seconds / 60) * 10) / 10}\u00a0min`;
@@ -118,9 +220,20 @@
 	}
 
 	function change(changes: api.ClientSettingsDto) {
+		onActivity(); // also while a button is held down
+		saveSoon(changes);
+	}
+
+	function saveSoon(changes: api.ClientSettingsDto) {
 		unsaved = { ...unsaved, ...changes };
 		window.clearTimeout(saveTimer);
 		saveTimer = window.setTimeout(save, SAVE_DELAY_MS);
+	}
+
+	async function onPinch(changes: api.ClientSettingsDto) {
+		saveSoon(changes);
+		await save();
+		return open ? '' : message; // the open menu shows it itself
 	}
 
 	// A swipe that scrolls the menu can start on a slider, which moves the slider first. Undo that.
@@ -156,6 +269,142 @@
 		return saving;
 	}
 
+	const shield = $derived($shieldPending ?? !!$configStore.defaultOnly);
+	let shieldTimer: number | undefined;
+
+	// The photos leave the screen at once. New ones come when the server has saved it.
+	function toggleShield() {
+		$shieldPending = !shield;
+		message = '';
+		saveShield();
+	}
+
+	function saveShield() {
+		window.clearTimeout(shieldTimer);
+		saving = saving.then(async () => {
+			const wanted = $shieldPending;
+			if (wanted === undefined) return;
+			try {
+				const config = await api.saveDeviceSettings({ defaultOnly: wanted });
+				configStore.ps(config);
+				if ($shieldPending !== wanted) return; // clicked again, which saves again
+				message = '';
+				$shieldPending = undefined;
+			} catch (err) {
+				if ($shieldPending !== wanted) return;
+				// Without the token there are no photos either, and the page asks for it
+				if (err instanceof api.TokenNeeded) return ($shieldPending = undefined);
+				message = `Not saved. ${(err as Error).message}`;
+				if (!wanted) return ($shieldPending = undefined);
+				message += ' No photos are shown until it is.';
+				shieldTimer = window.setTimeout(saveShield, SHIELD_RETRY_MS);
+			}
+		});
+	}
+
+	// The space bar, a right click, the back button of a mouse and a double tap only turn it on, so that no accident can bring the other photos back
+	let shieldFlash = $state(false);
+	let flashTimer: number | undefined;
+
+	function shieldOn() {
+		if (!shield) toggleShield();
+		shieldFlash = true;
+		window.clearTimeout(flashTimer);
+		flashTimer = window.setTimeout(() => (shieldFlash = false), SHIELD_FLASH_MS);
+	}
+
+	const shieldReady = () => !!$configStore.defaultSource || shield;
+
+	function onSpace(event: KeyboardEvent) {
+		if (event.key !== ' ' || event.ctrlKey || event.altKey || event.metaKey || !shieldReady()) return;
+		// Space belongs to the menu's own controls, and to the field for the access token
+		if ((event.target as Element | null)?.closest?.('[data-quick-settings], input, button:not([data-control])')) return;
+		event.preventDefault();
+		if (!event.repeat) shieldOn();
+	}
+
+	// A long press on a touch screen sends a contextmenu event too, but opens a photo
+	let rightPress = false;
+
+	function onContextMenu(event: MouseEvent) {
+		const forShield = rightPress && !$viewedPhoto && shieldReady();
+		rightPress = false;
+		if (!forShield || (event.target as Element).closest('[data-quick-settings], input')) return;
+		event.preventDefault();
+		shieldOn();
+	}
+
+	const BACK_BUTTON = 3; // on the side of a mouse
+
+	// Browsers go back at different ones of these events
+	function onBackButton(event: MouseEvent) {
+		if (event.button !== BACK_BUTTON || !shieldReady()) return;
+		event.preventDefault();
+		if (event.type === 'mousedown') shieldOn();
+	}
+
+	// A double click that starts on the opening picture. At the second press, before it can open a photo.
+	let onSplash = false;
+
+	function onMouseDown(event: MouseEvent) {
+		if (event.button !== 0) return;
+		if (event.detail === 1) onSplash = !!document.getElementById('logo');
+		if (event.detail !== 2 || !onSplash || !shieldReady()) return;
+		onSplash = false;
+		if ((event.target as Element).closest('[data-quick-settings], input')) return;
+		ignoreClick = true;
+		shieldOn();
+	}
+
+	interface Tap {
+		x: number;
+		y: number;
+		time: number;
+	}
+	let press: Tap | undefined; // a finger that is down now
+	let lastTap: Tap | undefined;
+	let ignoreClick = false; // of the second tap, which can land on a symbol that the first one made appear
+
+	const near = (a: Tap, b: Tap) =>
+		b.time - a.time < DOUBLE_TAP_MS && Math.hypot(a.x - b.x, a.y - b.y) < DOUBLE_TAP_DISTANCE;
+	const tapAt = (event: PointerEvent): Tap => ({ x: event.clientX, y: event.clientY, time: event.timeStamp });
+
+	function onTapStart(event: PointerEvent) {
+		ignoreClick = false;
+		press = undefined;
+		// On a Mac, Control and a click is a right click too
+		rightPress = event.pointerType !== 'touch' && (event.button === 2 || event.ctrlKey);
+		if (event.pointerType !== 'touch') return;
+		const second = !!lastTap && near(lastTap, tapAt(event));
+		// Taps on a symbol that was already showing are for that symbol, however quick they are
+		const forOther =
+			!event.isPrimary ||
+			open ||
+			!!(event.target as Element).closest('[data-quick-settings]') ||
+			(!second && !!(event.target as Element).closest('[data-shown], input, button:not([data-control])'));
+		if (forOther) lastTap = undefined;
+		else press = tapAt(event);
+	}
+
+	function onTapEnd(event: PointerEvent) {
+		if (!press) return;
+		const tap = tapAt(event);
+		const second = !!lastTap && near(lastTap, press);
+		const valid = near(press, tap);
+		press = undefined;
+		lastTap = valid ? tap : undefined;
+		if (!valid || !second || !shieldReady()) return;
+		ignoreClick = true;
+		shieldOn();
+	}
+
+	const onTapCancel = () => (press = lastTap = undefined);
+
+	function onClick(event: MouseEvent) {
+		if (ignoreClick) event.stopPropagation();
+		ignoreClick = false;
+	}
+
 	async function openAdmin(event: MouseEvent) {
 		event.preventDefault();
 		await save();
@@ -169,19 +418,56 @@
 		const onKeyDown = (event: KeyboardEvent) => {
 			if (open && event.key === 'Escape') close();
 		};
-		const activity = ['mousemove', 'click', 'keydown', 'input'];
-		activity.forEach((name) => window.addEventListener(name, onActivity));
+		const activity = ['click', 'keydown', 'input'];
+		activity.forEach((name) => window.addEventListener(name, onWindowActivity));
+		const stopWatching = watchMouse((element) => root.contains(element), onMouseOver);
+		window.addEventListener('mousemove', onMouseMove);
+		// These don't show the menu button, but keep the menu open. Scrolling doesn't bubble.
+		const presses = ['pointerdown', 'keydown'];
+		presses.forEach((name) => window.addEventListener(name, onFadingPress, true));
+		const menuActivity = ['pointerdown', 'pointermove', 'wheel', 'scroll'];
+		menuActivity.forEach((name) => window.addEventListener(name, onMenuActivity, true));
+		window.addEventListener('pointerup', onPressEnd, true);
+		window.addEventListener('pointercancel', onPressEnd, true);
 		window.addEventListener('pointerdown', onPointerDown);
+		// Before the slideshow or the menu handle them
+		window.addEventListener('pointerdown', onTapStart, true);
+		window.addEventListener('pointerup', onTapEnd, true);
+		window.addEventListener('pointercancel', onTapCancel, true);
+		window.addEventListener('click', onClick, true);
+		window.addEventListener('keydown', onSpace);
+		window.addEventListener('contextmenu', onContextMenu);
+		window.addEventListener('mousedown', onMouseDown, true);
+		if ($shieldPending) saveShield(); // the address asks for it
+		const backEvents = ['mousedown', 'mouseup', 'auxclick'] as const;
+		backEvents.forEach((name) => window.addEventListener(name, onBackButton, true));
 		const onFullscreen = () => (isFullscreen = !!document.fullscreenElement);
 		window.addEventListener('keydown', onKeyDown);
 		document.addEventListener('fullscreenchange', onFullscreen);
 		return () => {
-			activity.forEach((name) => window.removeEventListener(name, onActivity));
+			activity.forEach((name) => window.removeEventListener(name, onWindowActivity));
+			stopWatching();
+			window.removeEventListener('mousemove', onMouseMove);
+			presses.forEach((name) => window.removeEventListener(name, onFadingPress, true));
+			menuActivity.forEach((name) => window.removeEventListener(name, onMenuActivity, true));
+			window.removeEventListener('pointerup', onPressEnd, true);
+			window.removeEventListener('pointercancel', onPressEnd, true);
+			window.clearTimeout(guardTimer);
 			window.removeEventListener('pointerdown', onPointerDown);
+			window.removeEventListener('pointerdown', onTapStart, true);
+			window.removeEventListener('pointerup', onTapEnd, true);
+			window.removeEventListener('pointercancel', onTapCancel, true);
+			window.removeEventListener('click', onClick, true);
+			window.removeEventListener('keydown', onSpace);
+			window.removeEventListener('contextmenu', onContextMenu);
+			window.removeEventListener('mousedown', onMouseDown, true);
+			backEvents.forEach((name) => window.removeEventListener(name, onBackButton, true));
 			window.removeEventListener('keydown', onKeyDown);
 			document.removeEventListener('fullscreenchange', onFullscreen);
 			window.clearTimeout(hideTimer);
 			window.clearTimeout(saveTimer);
+			window.clearTimeout(shieldTimer);
+			window.clearTimeout(flashTimer);
 		};
 	});
 </script>
@@ -198,10 +484,29 @@
 	</label>
 {/snippet}
 
+{#if shieldFlash}
+	<div
+		id="shield-flash"
+		class="pointer-events-none fixed top-1/2 left-1/2 z-1200 grid size-28 -translate-1/2 place-items-center rounded-full bg-frame-secondary/60 text-frame-primary"
+	>
+		<Icon path={mdiShieldCheck} size="4.5rem" ariaHidden />
+	</div>
+{:else if message && $shieldPending && !open}
+	<p
+		id="shield-message"
+		class="pointer-events-none fixed top-1/2 left-1/2 z-200 w-max max-w-[90vw] -translate-1/2 text-center text-xl text-frame-primary"
+	>
+		{message}
+	</p>
+{/if}
+
+<Pinch {values} onchange={onPinch} />
+
 <div bind:this={root} data-quick-settings>
 	{#if buttonVisible || open}
 		<!-- The invisible edge around it keeps it easy to tap -->
 		<button
+			class:fading
 			class="fixed top-3 right-3 z-200 grid size-[2.1rem] cursor-pointer place-items-center rounded-lg bg-frame-secondary/50 text-frame-primary before:absolute before:-inset-[0.45rem] hover:bg-frame-secondary/80"
 			aria-label={open ? 'Close quick settings' : 'Quick settings'}
 			aria-expanded={open}
@@ -214,11 +519,17 @@
 	{#if open}
 		<div
 			id="quick-settings"
+			bind:this={panel}
+			class:fading
+			class:guarded={fading || guarded}
 			role="dialog"
 			aria-label="Quick settings"
 			tabindex="-1"
 			onpointerdowncapture={onTouch}
 			onpointercancel={onScrollInstead}
+			onpointerdown={onListPress}
+			onkeydown={onListPress}
+			onchange={onListChange}
 			class="fixed top-[calc(3.6rem/var(--scale))] right-[calc(0.75rem/var(--scale))] z-200 flex w-88 max-w-[calc(100vw-1.5rem)] flex-col gap-3 overflow-y-auto overscroll-contain rounded-xl bg-frame-panel/95 p-4 text-base text-frame-panel-text shadow-2xl"
 		>
 			<div>
@@ -383,23 +694,40 @@
 					/>
 				</label>
 			{/if}
-			{#if !isGrid}
-				<div class="grid grid-cols-2 gap-3">
-					{@render checkbox('imageZoom', 'Zoom')}
-					{@render checkbox('imagePan', 'Pan')}
+			<div class="flex items-center gap-3">
+				<div class="flex min-w-0 flex-auto flex-col gap-3">
+					{#if !isGrid}
+						<div class="grid grid-cols-2 gap-3">
+							{@render checkbox('imageZoom', 'Zoom')}
+							{@render checkbox('imagePan', 'Pan')}
+						</div>
+					{:else}
+						<label class="flex items-center gap-3">
+							<input
+								class="size-5"
+								type="checkbox"
+								checked={values.gridWideCells !== false}
+								onchange={(event) => change({ gridWideCells: event.currentTarget.checked })}
+							/>
+							Photos can take two frames
+						</label>
+					{/if}
+					{@render checkbox('imageFill', 'Crop Images / Fill Frame')}
 				</div>
-			{:else}
-				<label class="flex items-center gap-3">
-					<input
-						class="size-5"
-						type="checkbox"
-						checked={values.gridWideCells !== false}
-						onchange={(event) => change({ gridWideCells: event.currentTarget.checked })}
-					/>
-					Photos can take two frames
-				</label>
-			{/if}
-			{@render checkbox('imageFill', 'Crop Images / Fill Frame')}
+				{#if $configStore.defaultSource || shield}
+					<button
+						type="button"
+						id="shield"
+						class="action flex-none"
+						title="Only show the default source"
+						aria-label="Only show the default source"
+						aria-pressed={shield}
+						onclick={toggleShield}
+					>
+						<Icon path={shield ? mdiShieldCheck : mdiShieldOutline} size="1.8rem" ariaHidden />
+					</button>
+				{/if}
+			</div>
 
 			<p role="status" class="text-sm font-semibold empty:hidden">{message}</p>
 		</div>
@@ -407,6 +735,13 @@
 </div>
 
 <style>
+	.fading {
+		opacity: 0;
+		transition: opacity 2.25s linear;
+	}
+	.guarded > :global(*) {
+		pointer-events: none;
+	}
 	.row {
 		display: flex;
 		align-items: center;
@@ -464,6 +799,9 @@
 	}
 	.action:hover {
 		background: color-mix(in srgb, currentColor 24%, transparent);
+	}
+	#shield[aria-pressed='true'] {
+		color: var(--panel-accent-color);
 	}
 	#quick-settings {
 		/* Everything in it at 90%, but still as high as the window allows */

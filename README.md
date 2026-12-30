@@ -1,8 +1,8 @@
-# Folder to Display
+# Alpvio
 
 <img src="web/static/icon-192.png" alt="" width="96" align="right">
 
-Turn any screen with a web browser into a photo frame. Folder to Display reads a folder of photos,
+Turn any screen with a web browser into a photo frame. Alpvio reads a folder of photos,
 including its subfolders, and shows them as a slideshow on TVs, computers, tablets and phones. It
 runs on your own server with Docker, needs no account or database, and never changes your photos.
 
@@ -42,7 +42,8 @@ Choose one of these: [docker run](#docker-run), [Docker Compose](#docker-compose
 | Setting | What it is |
 | --- | --- |
 | Port `8080` | The web page inside the container. The examples make it available on port `8090` |
-| `/photos` | Your photo folder, mounted read-only (`:ro`) |
+| `/sources/<name>` | A photo folder, mounted read-only (`:ro`). Add as many as you like, see [Photo sources](#photo-sources) |
+| `/deleted` | Optional, for [deleting photos](#delete-photos). Leave it out to keep your photos safe from the app |
 | `/config` | Where settings and the image cache are kept. Use a folder that stays when the container is replaced |
 | `AUTH_TOKEN` | The [access token](#access-token) for the screens. Without it, anyone who can reach the server can see the photos |
 | `ADMIN_PASSWORD` | The password for the [admin page](#admin-page). Without it, that page is off |
@@ -59,7 +60,7 @@ docker run -d \
   --name folder-to-display \
   --restart unless-stopped \
   -p 8090:8080 \
-  -v /path/to/photos:/photos:ro \
+  -v /path/to/photos:/sources/Photos:ro \
   -v /path/to/config:/config \
   -e AUTH_TOKEN=YOUR_TOKEN \
   -e ADMIN_PASSWORD=YOUR_PASSWORD \
@@ -81,7 +82,7 @@ services:
     ports:
       - "8090:8080"
     volumes:
-      - /path/to/photos:/photos:ro
+      - /path/to/photos:/sources/Photos:ro
       - ./config:/config
     environment:
       AUTH_TOKEN: "YOUR_TOKEN"
@@ -108,8 +109,66 @@ If your password contains a `$`, write it as `$$` in this file.
 
 2. Go to Docker tab > Add Container > Template: folder-to-display.
 3. Set your Photos path, "Auth token" and "Admin password", then Apply.
+4. For more photo folders, see [Photo sources](#photo-sources).
 
 Settings and the image cache are kept in `/mnt/user/appdata/folder-to-display`.
+
+### Photo sources
+
+Every folder under `/sources` in the container is a photo source. The end of its path is the name on the
+admin page, where you can turn each one on or off:
+
+| Folder on your server | Path in the container | Name |
+| --- | --- | --- |
+| `/mnt/user/family` | `/sources/Family` | Family |
+| `/mnt/user/travel` | `/sources/Travel Photos` | Travel Photos |
+
+- **Docker:** add a `-v` option or a line under `volumes` for each folder, such as
+  `/mnt/user/family:/sources/Family:ro`. Put it in quotes if the name has spaces.
+- **Unraid:** go to Docker tab > folder-to-display > Edit > "Add another Path, Port, Variable, Label or
+  Device". Choose Path, enter the container path and the host path, set Access Mode to Read Only, then Apply.
+
+After a start, the pages open at once and the photos are counted in the background. The container log shows
+each source with its number of photos.
+
+Photos that are directly in `/sources`, and not in a folder there, are not shown.
+
+**From an older version:** `/photos` is no longer read. Change that container path to `/sources/Photos`.
+Resized copies are then made again once.
+
+### Delete photos
+
+The app can't change your photos unless you set this up. It then moves photos you delete to a folder of your
+choice, and never empties that folder.
+
+1. Make a folder for deleted photos that isn't inside a photo source, and add it to the container as
+   `/deleted` with Read/Write access. With Docker, that is `-v /path/to/deleted-photos:/deleted`.
+2. Give Read/Write access only to the sources you want to clean up. With Docker, leave out `:ro`. Keep all
+   others read-only. `PUID` needs permission to change both folders.
+3. On the admin page, turn on **Destructive mode**. It is off at first.
+
+Then [open a photo](#open-one-photo) in a browser that is signed in to the admin page, and press the Delete
+key or the trash button. It shows when you move the mouse, and always on a touch screen. The photo is deleted
+without a question, and the next one of the folder follows.
+
+- **Undo:** for 3 seconds, a line at the top lets you put the photo back.
+- **Undelete:** a trash symbol with a number shows at the top left whenever the menu button shows at the top
+  right, unless there is nothing to put back. It opens a list of the last 50 deleted photos, each with an
+  Undelete button. The list fades out like the quick settings do. The **Deleted photos** button
+  on the admin page opens the same list while Destructive mode is on. **Clear list** beside it empties the list
+  at once. The photos stay in your folder for deleted photos, but you can then only move them back by hand.
+- A photo goes back to its old folder, which is made again if needed. It is never put over another file.
+
+More about deleting:
+
+- A deleted photo keeps its source and folders, such as `/deleted/Family/2019/photo.jpg`. If that name is
+  taken, it gets a number. To restore it later, move it back by hand.
+- The photo is copied and the copy is compared before the original is removed. If anything fails, the
+  original stays.
+- A folder that is empty about 10 seconds after a delete is removed, and so are empty folders above it, but never the source
+  itself. Only files that computers make by themselves are deleted with it: `Thumbs.db`, `desktop.ini`,
+  `.DS_Store`, files starting with `._`, and `@eaDir` folders. Anything else keeps the folder.
+- Photos that are links, or behind a link, can't be deleted.
 
 ## First setup
 
@@ -119,8 +178,9 @@ Open this address once on each screen, with your server's IP address and your to
 
     http://<server-ip>:8090/?authsecret=YOUR_TOKEN
 
-The browser remembers the token. After that, `http://<server-ip>:8090` is enough. To revoke access,
-change the token and recreate the container.
+The browser remembers the token. After that, `http://<server-ip>:8090` is enough. While no token is set, each
+screen shows a warning for 2 seconds when it opens. To revoke access, change the token and recreate the
+container.
 
 This is plain HTTP. For access from outside your network, use a VPN or an HTTPS reverse proxy.
 
@@ -151,6 +211,22 @@ and settings.
 
 Both can be turned off on the admin page. Computers and TVs ignore them.
 
+#### Install it on an Android tablet
+
+Installed as an app, the slideshow opens in full screen without Chrome's address bar and without a tap.
+
+1. Open the slideshow over HTTPS, for example through a reverse proxy, with a certificate the tablet trusts.
+   Tap the icon left of the address: it has to say that the connection is secure. If not, Chrome says "This app
+   cannot be installed" and only makes a shortcut.
+2. In a normal Chrome tab, not an Incognito one, open the menu, choose **Add to Home screen** and then
+   **Install**. Do this on the slideshow, because the admin page can't be installed. Remove any older icon first.
+3. If a strip stays at the top until the first tap, open `chrome://flags/#web-app-short-edges-cutout-mode` in
+   Chrome, choose **Enabled** and then **Relaunch**. Close the slideshow and open it twice. This is an
+   experimental setting of Chrome, so it may change. On Android, the admin page has a button that copies this
+   address.
+
+The app opens the normal address, also if you installed it from `/shield`. A shield that was on stays on.
+
 ## Everyday use
 
 ### Quick settings
@@ -163,9 +239,67 @@ It changes the layout, timing or grid, transition, background, border size, zoom
 Day / Night mode, for that screen only. The buttons beside the screen's name are Full screen (in
 browsers that allow it), Day / Night mode, and Settings, which opens the admin page.
 
+**The shield** shows only the photos of one source on that screen, until you click it again. It appears after
+you mark a source as Default on the [admin page](#photos-and-image-cache). All other photos leave the
+screen at once, and back can't return to them. If the default source has no photos, the screen says so
+instead of showing others. It works even if that source is turned off for the normal slideshow.
+
+The space bar, a right click on the slideshow, the back button on the side of a mouse, or a double tap on a
+touch screen turns the shield on too. Only its button in the menu turns it off. While no source is marked as
+Default, the right click and the back button do what they usually do in the browser.
+
+A double click on the opening picture does the same. To always open a screen with the shield on, use this address:
+
+    http://<server-ip>:8090/shield
+
+The shield then stays on for that screen, also at the normal address, until its button turns it off.
+
+With only one [photo folder](#photo-sources), there is no shield: its button, its shortcuts and the Default choice
+are hidden, and screens that had it turned on show all photos. A folder that is turned off counts too.
+
+On a phone or tablet, **pinch** the slideshow to change the layout without the menu: single, split, triple and
+quad view, then the grid from large to small frames. Fingers together shows more photos, and apart fewer. A
+wider pinch moves more steps. The label in the middle shows what you get when you let go.
+
+On a computer, the **scroll wheel** does the same: up for fewer and larger photos, down for more and smaller
+ones. The layout changes half a second after you stop. Over the open menu, the wheel scrolls the menu.
+
+The menu closes by itself: after 3 seconds without activity it fades out over 2.25 seconds. With a mouse,
+it stays for as long as the mouse is on it, and going back onto it brings it back. On a touch screen, a tap
+brings it back. It also stays while a list is open or an error is showing.
+
 The menu needs the access token but not the admin password, so anyone at a signed-in screen can use it.
 
-On a keyboard, the left and right arrows show the previous or next photo, and the space bar pauses.
+### Open one photo
+
+In the grid and in split, triple and quad view, click a photo, or press and hold it on a touch screen. It
+opens in full over the slideshow, which waits. Another click, a tap or Escape closes it. After 30 seconds
+without any input, it closes by itself.
+
+The left and right arrow keys, or swiping sideways, go through the photos in the same folder by file name. To
+pass several photos at once on a touch screen, drag sideways and keep your finger down. A label shows where you
+are in the folder.
+You can also use the arrows. They show when you move the mouse. On a touch screen, all buttons show for 2
+seconds, and a tap on the photo brings them back. While they show, a tap closes the photo. A tap outside the
+photo always closes it.
+
+To look closer, turn the scroll wheel or pinch, up to 8 times. Then drag to move around. Zooming loads your
+original file, so it can take a moment to get sharp.
+
+The "i" button at the top right shows the photo's folder and the one above it for 3 seconds.
+
+### Back, pause and forward
+
+Move the mouse to the left, middle or right of the screen and click the symbol that appears. A click
+beside it opens the photo there. On a touch
+screen, tap once to show the symbols, then tap one. A small pause symbol stays while the slideshow is
+paused.
+
+In the grid, forward changes all photos at once, and back returns to the page before, up to 10 pages. The
+symbol pulses while the photos load, which can take a while in a large grid with an empty image cache.
+
+On a keyboard, the left and right arrows do the same as the symbols, and the up and down arrows pause and
+resume.
 
 ### Admin page
 
@@ -184,6 +318,10 @@ within a minute.
 
 These settings on the admin page are shared by all screens:
 
+- **Photo sources:** which of your [photo folders](#photo-sources) are shown. New ones start turned on, and
+  at least one has to stay on. After you turn one off, screens may still show photos that were already in
+  their list. Reload a screen to stop that at once. Photos of a source you turn on are mixed in right away.
+- **Default:** the one source that screens show while the [shield](#quick-settings) in their quick settings is on.
 - **Check for new photos every:** from 10 seconds to 24 hours, 5 minutes at first. "Rescan photos now"
   does it at once.
 - **Max image size:** the longest edge of a resized copy, from 256 to 7680 pixels, 2560 at first.
@@ -296,6 +434,9 @@ The admin page is the easiest way to change settings. They are stored in `/confi
 | `rescanSeconds` | `300` | How often new photos are looked for, 10 to 86400 seconds |
 | `maxImageSize` | `2560` | Longest edge of a resized copy, 256 to 7680 pixels |
 | `photosProcessed` | `4` | Photos processed at once, 4 to 10 |
+| `sourcesOff` | `[]` | Names of the photo sources that are turned off, for example `["Travel Photos"]` |
+| `defaultSource` | empty | Name of the source that screens show while their shield is on |
+| `destructive` | `false` | Whether photos can be [deleted](#delete-photos) in the large view |
 | `cacheLimit` | `0` | Maximum cache size in GB, 0 to 1000. `0` means no limit |
 
 If you change `maxImageSize` here instead of on the admin page, the copies in the old size stay in the

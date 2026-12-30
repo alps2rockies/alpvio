@@ -52,6 +52,8 @@ export const setBearer = () => {
 	defaults.headers['Authorization'] = 'Bearer ' + get(authSecretStore);
 };
 
+export class TokenNeeded extends Error {}
+
 const deviceRequest = async (body?: string, path = '/api/Device') => {
 	const client = encodeURIComponent(get(clientIdentifierStore));
 	const res = await fetch(`${path}?clientIdentifier=${client}`, {
@@ -59,7 +61,7 @@ const deviceRequest = async (body?: string, path = '/api/Device') => {
 		headers: { Authorization: 'Bearer ' + get(authSecretStore), 'Content-Type': 'application/json' },
 		body
 	});
-	if (res.status === 401) throw new Error('This screen needs the access token.');
+	if (res.status === 401) throw new TokenNeeded('This screen needs the access token.');
 	if (!res.ok) throw new Error(await res.text());
 	return res.json();
 };
@@ -96,6 +98,11 @@ export async function downloadPhoto<T>(download: () => Promise<T>): Promise<T> {
 export const getCacheStatus = (): Promise<{ resizing: number }> =>
 	deviceRequest(undefined, '/api/Cache');
 
+// What has to be changed in the setup before there can be photos, or an empty text
+// `looking` is true while the server counts the photos after its start.
+export const getProblem = (): Promise<{ problem: string; looking: boolean }> =>
+	deviceRequest(undefined, '/api/Problem');
+
 export const getAssetStreamUrl = (
 	id: string,
 	clientIdentifier?: string,
@@ -107,3 +114,81 @@ export const getAssetStreamUrl = (
 	const query = params.toString();
 	return `/api/Asset/${encodeURIComponent(id)}/Asset${query ? '?' + query : ''}`;
 };
+
+export interface PhotoAround {
+	previous: string; // ids of the photos beside it in its folder, or empty if it is the only one
+	next: string;
+	before: string[]; // ids of up to 30 photos before it, the nearest one first
+	after: string[];
+	position: number; // in the folder, from 1
+	count: number; // of the photos in the folder
+	version: string; // changes when the file does
+	folder: string; // only its name
+	parent: string; // the name of the folder above it, or empty at the top of a source
+	destructive: boolean; // photos can be deleted, by those who are signed in
+}
+
+export const getPhotoAround = async (id: string): Promise<PhotoAround> => {
+	const client = encodeURIComponent(get(clientIdentifierStore));
+	const res = await fetch(`/api/Asset/${encodeURIComponent(id)}/Beside?clientIdentifier=${client}`, {
+		headers: { Authorization: 'Bearer ' + get(authSecretStore) }
+	});
+	if (!res.ok) throw new Error(await res.text());
+	return res.json();
+};
+
+// Only a browser that is signed in to the admin page can delete photos. The page keeps this.
+const adminRequest = (path: string, body?: string) => {
+	const session = localStorage.getItem('adminSession') ?? sessionStorage.getItem('adminSession');
+	if (!session) return undefined;
+	return fetch('/api/admin/' + path, {
+		method: body ? 'POST' : 'GET',
+		headers: { Authorization: 'Bearer ' + session },
+		body
+	});
+};
+
+export const canDeletePhotos = async () => {
+	try {
+		const res = await adminRequest('destructive');
+		return !!res?.ok && (await res.json()).on;
+	} catch {
+		return false;
+	}
+};
+
+const checkedAdminRequest = async (path: string, body?: object) => {
+	const res = await adminRequest(path, body && JSON.stringify({ ...body, client: get(clientIdentifierStore) }));
+	if (!res || res.status === 401) throw new Error('To delete photos, sign in at the admin page in this browser.');
+	if (!res.ok) throw new Error(await res.text());
+	return res;
+};
+
+/** Returns its id in the list of deleted photos, and how many are in there. */
+export const deletePhoto = async (id: string, version: string): Promise<{ id: string; count: number }> =>
+	(await checkedAdminRequest('delete', { id, version })).json();
+
+export interface DeletedPhoto {
+	id: string;
+	name: string;
+	folder: string;
+}
+
+const forClient = () => '?clientIdentifier=' + encodeURIComponent(get(clientIdentifierStore));
+
+export const getDeletedPhotos = async (): Promise<DeletedPhoto[]> =>
+	(await checkedAdminRequest('deleted' + forClient())).json();
+
+/** How many can be put back: 0 if nothing can be deleted here, or undefined if this browser isn't signed in. */
+export const countDeletedPhotos = async () => {
+	const res = await adminRequest('deleted' + forClient());
+	if (!res || res.status === 401) return undefined;
+	return res.ok ? ((await res.json()) as DeletedPhoto[]).length : 0;
+};
+
+export const getDeletedPreview = async (id: string) =>
+	(await checkedAdminRequest(`deleted/${id}` + forClient())).blob();
+
+/** Puts it back in its folder. Returns the id that the photo itself has. */
+export const undeletePhoto = async (id: string): Promise<{ photo: string; count: number }> =>
+	(await checkedAdminRequest('undelete', { id })).json();

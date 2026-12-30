@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Folder to Display admin</title>
+<title>Alpvio admin</title>
 <link rel="icon" href="/favicon.png">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <style>
@@ -58,7 +58,24 @@
   .actions > :last-child { margin-left: auto; }
   .with-text { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .75rem; margin: .6rem 0; }
   .with-text span { flex: 1 1 9rem; }
+  #sources { margin: .6rem 0 1rem; }
+  #sources div { display: flex; gap: 1rem; }
+  #sources label { justify-content: flex-start; gap: .75rem; }
+  #sources label:first-child { flex: 1 1 auto; min-width: 0; }
+  #sources label:last-child { flex: none; }
+  #sources span { min-width: 0; overflow-wrap: anywhere; }
+  #sources output { flex: none; opacity: .75; }
+  #problem { font-weight: 600; }
   #cache-bar { width: 100%; height: 1rem; }
+  #deleted { width: 34rem; max-width: calc(100vw - 2rem); max-height: 85vh; box-sizing: border-box; border: 1px solid #8886; border-radius: 12px; padding: 1rem; }
+  #deleted::backdrop { background: #000a; }
+  #deleted header { display: flex; justify-content: space-between; align-items: center; position: sticky; top: -1rem; margin: -1rem -1rem 0; padding: 1rem; background: Canvas; }
+  #deleted h2 { font-size: 1.1rem; margin: 0; }
+  #deleted ul { list-style: none; margin: 0; padding: 0; }
+  #deleted li { display: flex; align-items: center; gap: .75rem; margin: .6rem 0; }
+  #deleted li div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  #deleted img { flex: none; width: 4rem; height: 4rem; object-fit: cover; border-radius: 6px; background: #8883; }
+  #deleted small { display: block; opacity: .75; }
   #message { min-height: 1.4em; }
 </style>
 <form id="login">
@@ -86,6 +103,16 @@
     <div id="fields"></div>
     <fieldset>
       <legend>Photos and cache</legend>
+      <div role="group" aria-labelledby="sources-title">
+        <span id="sources-title">Photo sources</span>
+        <p id="problem" role="alert" hidden></p>
+        <div id="sources"></div>
+        <p class="hint" id="default-hint">A screen shows only the Default source while the shield in its quick settings is on.</p>
+      </div>
+      <label>Destructive mode <input type="checkbox" id="destructive"></label>
+      <p class="hint">In the large view of a photo, the Delete key or the trash button moves the photo to your folder for deleted photos. Works only in browsers signed in here.</p>
+      <p class="hint" id="delete-problem" role="status" hidden></p>
+      <p id="deleted-row"><button type="button" id="show-deleted"></button> <button type="button" id="clear-deleted">Clear list</button></p>
       <label class="field"><span>Check for new photos every</span>
         <input type="range" id="rescan-seconds"></label>
       <div class="with-text">
@@ -99,7 +126,7 @@
         <input type="range" id="photos-processed"></label>
       <label class="field"><span>Max cache size (GB, 0 = no limit)</span>
         <input type="number" id="cache-limit" min="0" max="1000" step="0.1" required></label>
-      <p class="hint">Oldest copies are removed when full. Your photos are never changed.</p>
+      <p class="hint">Oldest copies are removed when full. This never touches your photos.</p>
       <meter id="cache-bar" min="0" aria-labelledby="cache-used"></meter>
       <div class="with-text">
         <button type="button" data-action="clear-cache">Clean cache</button>
@@ -116,6 +143,16 @@
   </form>
 </div>
 <p id="message" role="status"></p>
+<dialog id="deleted" aria-labelledby="deleted-title">
+  <header>
+    <h2 id="deleted-title">Deleted photos</h2>
+    <button type="button" id="close-deleted">Close</button>
+  </header>
+  <p id="deleted-message" role="status"></p>
+  <ul id="deleted-photos"></ul>
+  <p id="deleted-empty">Nothing to put back.</p>
+  <p class="hint">Shows the last 50. Older ones are still in your folder for deleted photos.</p>
+</dialog>
 <script>
 const SHAPES = { "9:16": 9 / 16, "2:3": 2 / 3, "3:4": 3 / 4, "4:5": 4 / 5, "1:1": 1, "5:4": 5 / 4, "4:3": 4 / 3,
   "3:2": 3 / 2, "16:9": 16 / 9 };
@@ -247,6 +284,31 @@ const MODES = {
   auto: { next: "day", text: "Automatic mode (follows each device)", icon: "M7.5,2C5.71,3.15 4.5,5.18 4.5,7.5C4.5,9.82 5.71,11.85 7.53,13C4.46,13 2,10.54 2,7.5A5.5,5.5 0 0,1 7.5,2M19.07,3.5L20.5,4.93L4.93,20.5L3.5,19.07L19.07,3.5M12.89,5.93L11.41,5L9.97,6L10.39,4.3L9,3.24L10.75,3.12L11.33,1.47L12,3.1L13.73,3.13L12.38,4.26L12.89,5.93M9.59,9.54L8.43,8.81L7.31,9.59L7.65,8.27L6.56,7.44L7.92,7.35L8.37,6.06L8.88,7.33L10.24,7.36L9.19,8.23L9.59,9.54M19,13.5A5.5,5.5 0 0,1 13.5,19C12.28,19 11.15,18.6 10.24,17.93L17.93,10.24C18.6,11.15 19,12.28 19,13.5M14.6,20.08L17.37,18.93L17.13,22.28L14.6,20.08M18.93,17.38L20.08,14.61L22.28,17.15L18.93,17.38M20.08,12.42L18.94,9.64L22.28,9.88L20.08,12.42M9.63,18.93L12.4,20.08L9.87,22.27L9.63,18.93Z" },
 };
 const $ = (id) => document.getElementById(id);
+
+// Chrome on larger tablets says that it is a Linux computer
+const isAndroid = /Android/.test(navigator.userAgent) || (/Linux/.test(navigator.userAgent) && navigator.maxTouchPoints > 0);
+
+// Web pages can't open Chrome's own settings, so this only copies the address
+function chromeSettingRow() {
+  const address = "chrome://flags/#web-app-short-edges-cutout-mode";
+  const row = Object.assign(document.createElement("div"), { id: "chrome-setting", className: "with-text" });
+  const button = Object.assign(document.createElement("button"), { type: "button", textContent: "Copy Chrome setting" });
+  const result = Object.assign(document.createElement("p"), { className: "hint" });
+  result.setAttribute("role", "status");
+  button.onclick = async () => {
+    const steps = "into Chrome's address bar on this device, choose Enabled, then Relaunch.";
+    try {
+      await navigator.clipboard.writeText(address);
+      result.textContent = `Copied. Paste it ${steps}`;
+    } catch { // browsers allow it over HTTPS only
+      const text = Object.assign(document.createElement("code"), { textContent: address });
+      result.replaceChildren("Copy this ", text, ` ${steps}`);
+      getSelection().selectAllChildren(text);
+    }
+  };
+  row.append("Strip at the top of the installed app?", button, result);
+  return row;
+}
 const inputs = {};
 const sections = {};
 const labels = {};
@@ -358,6 +420,7 @@ for (const [title, fields] of Object.entries(GROUPS)) {
     box.classList.add("pair");
     set.append(Object.assign(document.createElement("p"), { className: "hint", textContent:
       "Phones and tablets only. No full screen on iPhones. Screen on needs HTTPS." }));
+    if (isAndroid) set.append(chromeSettingRow());
   }
 }
 
@@ -369,6 +432,8 @@ inputs.cacheLimit = $("cache-limit");
 labels.cacheLimit = $("cache-limit").parentElement;
 inputs.maxImageSize = $("image-size");
 labels.maxImageSize = $("image-size").parentElement;
+inputs.destructive = $("destructive");
+labels.destructive = $("destructive").parentElement;
 inputs.photosProcessed = $("photos-processed");
 labels.photosProcessed = $("photos-processed").parentElement;
 inputs.photosProcessed.before(slider(inputs.photosProcessed, { min: 4, max: 10 }));
@@ -416,9 +481,11 @@ function showLayout() {
   transition.exact = isGrid && chosen === "crossfade" ? chosen : undefined;
   transition.value = transition.exact ? "fade" : chosen;
 }
-const SERVER_ONLY = ["cacheLimit", "maxImageSize", "rescanSeconds", "photosProcessed"]; // shared by all screens
+const SERVER_ONLY = ["cacheLimit", "maxImageSize", "rescanSeconds", "photosProcessed", "destructive"]; // shared by all screens
 
 let data = null; // the server's last answer
+let sourceEdits = {}; // name: on or off, not saved yet
+let defaultEdit; // name of the default source, or "" for none, if not saved yet
 let target = ""; // id of the screen being edited, or "" for the shared settings
 let thisScreen = "";
 try {
@@ -456,8 +523,9 @@ async function call(path, body) {
   }
   if (!response.ok) throw new Error(await response.text());
   data = await response.json();
+  sourceEdits = {};
+  defaultEdit = undefined;
   render();
-  $("info").textContent = `${data.photos.toLocaleString()} photos, last scanned ${new Date(data.scanned * 1000).toLocaleString()}`;
   show(true);
 }
 
@@ -500,6 +568,12 @@ function render() {
   showMode(values.theme);
   showLayout();
   showCache();
+  showSources();
+  // It can always be turned off
+  $("destructive").disabled = !!data.deleteProblem && !data.settings.destructive;
+  $("delete-problem").textContent = data.deleteProblem;
+  $("delete-problem").hidden = !data.deleteProblem;
+  showDeletedCount();
 }
 
 function nearest(choices, value) {
@@ -520,6 +594,67 @@ setInterval(async () => {
     showTiming();
   } catch { /* try again next time */ }
 }, 20000);
+
+// Counts the photos up after a start of the server
+setInterval(async () => {
+  if (!session || !data?.looking || document.hidden || $("panel").hidden) return;
+  try {
+    const response = await fetch("/api/admin/settings", { headers: { Authorization: "Bearer " + session } });
+    if (!response.ok || !data) return;
+    const { photos, scanned, sources, problem, looking } = await response.json();
+    Object.assign(data, { photos, scanned, sources, problem, looking });
+    showSources();
+  } catch { /* try again next time */ }
+}, 2000);
+
+const sourceIsOn = ({ name, on }) => sourceEdits[name] ?? on;
+
+function showSources() {
+  $("info").textContent = `${data.photos.toLocaleString()} photos, ` + (data.looking ? "still looking for more"
+    : `last scanned ${new Date(data.scanned * 1000).toLocaleString()}`);
+  $("problem").textContent = data.problem;
+  $("problem").hidden = !data.problem;
+  const chosen = defaultEdit ?? data.settings.defaultSource;
+  const hasShield = data.sources.length !== 1; // it has nothing to hide otherwise
+  $("default-hint").hidden = !hasShield;
+  // One that isn't there now is listed too, so that it can be cleared
+  const missing = hasShield && chosen && !data.sources.some(({ name }) => name === chosen) ? [{ name: chosen, missing: true }] : [];
+  $("sources").replaceChildren(...[...data.sources, ...missing].map((source) => {
+    const row = document.createElement("div"), label = document.createElement("label");
+    const box = Object.assign(document.createElement("input"), { type: "checkbox", disabled: !!source.missing,
+      checked: !source.missing && sourceIsOn(source) });
+    box.onchange = () => {
+      sourceEdits[source.name] = box.checked;
+      $("message").textContent = "";
+      if (data.sources.some(sourceIsOn)) return;
+      sourceEdits[source.name] = box.checked = true;
+      $("message").textContent = "At least one photo source must stay on.";
+    };
+    label.append(box, Object.assign(document.createElement("span"), { textContent: source.name }),
+      Object.assign(document.createElement("output"),
+        { value: source.missing ? (data.looking ? "" : "not found")
+          : `${source.photos.toLocaleString()} ${source.photos === 1 ? "photo" : "photos"}` }));
+    const choice = document.createElement("label");
+    const mark = Object.assign(document.createElement("input"), { type: "checkbox", checked: source.name === chosen });
+    mark.setAttribute("aria-label", `Default: ${source.name}`);
+    mark.onchange = () => {
+      defaultEdit = mark.checked ? source.name : "";
+      $("message").textContent = "";
+      showSources();
+    };
+    choice.append(mark, "Default");
+    row.append(label, ...(hasShield ? [choice] : []));
+    return row;
+  }));
+}
+
+// The sources to turn off, or undefined if nothing was changed. Those that are missing now stay as they are.
+function changedSources() {
+  if (data.sources.every((source) => sourceIsOn(source) === source.on)) return undefined;
+  const listed = data.sources.map(({ name }) => name);
+  return [...data.settings.sourcesOff.filter((name) => !listed.includes(name)),
+    ...data.sources.filter((source) => !sourceIsOn(source)).map(({ name }) => name)];
+}
 
 function showCache() {
   const { bytes, files } = data.cache;
@@ -564,7 +699,11 @@ async function runKeepingEdits(path, body, done) {
   const edits = Object.values(inputs).filter((input) => read(input) !== input.shown)
     .map((input) => [input, input.type === "checkbox" ? input.checked : input === inputs.transition ? read(input) : input.value]);
   const name = $("name").value;
+  const sources = sourceEdits, chosen = defaultEdit;
   await run(path, body, done);
+  sourceEdits = sources;
+  defaultEdit = chosen;
+  showSources();
   for (const [input, value] of edits) {
     input.exact = undefined;
     input[input.type === "checkbox" ? "checked" : "value"] = value;
@@ -601,17 +740,25 @@ $("settings").onsubmit = async (event) => {
     // Only what was changed, so that a screen follows the shared settings otherwise
     if (read(input) !== input.shown) changes[key] = read(input);
   }
+  const sourcesOff = changedSources();
+  const defaultSource = defaultEdit === data.settings.defaultSource ? undefined : defaultEdit;
   const done = "Saved. Frames will update within a minute.";
+  if (!target && sourcesOff) changes.sourcesOff = sourcesOff;
+  if (!target && defaultSource !== undefined) changes.defaultSource = defaultSource;
   if (!target) return run("settings", changes, done);
   // These aren't part of a screen's settings, so they are saved on their own
   const shared = SERVER_ONLY.filter((key) => read(inputs[key]) !== inputs[key].shown)
     .map((key) => [key, read(inputs[key])]);
+  if (sourcesOff) shared.push(["sourcesOff", sourcesOff]);
+  if (defaultSource !== undefined) shared.push(["defaultSource", defaultSource]);
   const saved = await run("device", { id: target, name: $("name").value, settings: changes }, done);
   if (!shared.length || !saved) return;
   await run("settings", Object.fromEntries(shared), done);
 };
 $("target").onchange = () => {
   target = $("target").value;
+  sourceEdits = {};
+  defaultEdit = undefined;
   $("message").textContent = "";
   render();
 };
@@ -627,6 +774,92 @@ $("remove").onclick = () => run("device/remove", { id: target },
 for (const button of document.querySelectorAll("[data-action]")) {
   button.onclick = () => runKeepingEdits(button.dataset.action, {}, "Done.");
 }
+// The deleted photos, to put back
+function showDeletedCount() {
+  $("deleted-row").hidden = !data.settings.destructive;
+  $("show-deleted").textContent = `Deleted photos (${data.deleted})`;
+  $("clear-deleted").hidden = !data.deleted;
+}
+
+async function askDeleted(path, body) {
+  const response = await fetch("/api/admin/" + path, {
+    method: body ? "POST" : "GET",
+    headers: { Authorization: "Bearer " + session },
+    body: body && JSON.stringify(body),
+  });
+  if (response.status === 401) {
+    $("deleted").close();
+    forget();
+    throw new Error("Please sign in again.");
+  }
+  if (!response.ok) throw new Error(await response.text());
+  return response;
+}
+
+// Each preview loads when it is about to be seen. It needs the session, so it can't be a plain address.
+const previews = new IntersectionObserver((entries) => {
+  for (const { target: image, isIntersecting } of entries) {
+    if (!isIntersecting) continue;
+    previews.unobserve(image);
+    askDeleted("deleted/" + image.dataset.id).then((response) => response.blob()).then((blob) => {
+      image.src = URL.createObjectURL(blob);
+      image.onload = () => URL.revokeObjectURL(image.src);
+    }).catch(() => {});
+  }
+}, { rootMargin: "200px" });
+
+function deletedRow({ id, name, folder }) {
+  const row = document.createElement("li");
+  const image = Object.assign(new Image(), { alt: "" });
+  image.dataset.id = id;
+  previews.observe(image);
+  const text = document.createElement("div");
+  text.append(name, Object.assign(document.createElement("small"), { textContent: folder }));
+  const button = Object.assign(document.createElement("button"), { type: "button", textContent: "Undelete" });
+  button.setAttribute("aria-label", "Undelete " + name);
+  button.onclick = async () => {
+    button.disabled = true;
+    $("deleted-message").textContent = "";
+    try {
+      data.deleted = (await (await askDeleted("undelete", { id, client: "" })).json()).count;
+      row.remove();
+      $("deleted-message").textContent = `${name} is back in ${folder}.`;
+      showDeletedCount();
+      $("deleted-empty").hidden = !!$("deleted-photos").children.length;
+    } catch (error) {
+      $("deleted-message").textContent = error.message;
+      button.disabled = false;
+    }
+  };
+  row.append(image, text, button);
+  return row;
+}
+
+$("show-deleted").onclick = async () => {
+  try {
+    const items = await (await askDeleted("deleted")).json();
+    previews.disconnect();
+    $("deleted-photos").replaceChildren(...items.map(deletedRow));
+    $("deleted-empty").hidden = !!items.length;
+    $("deleted-message").textContent = "";
+    data.deleted = items.length;
+    showDeletedCount();
+    $("deleted").showModal();
+  } catch (error) {
+    $("message").textContent = error.message;
+  }
+};
+$("clear-deleted").onclick = async () => {
+  try {
+    data.deleted = (await (await askDeleted("clear-deleted", {})).json()).count;
+    showDeletedCount();
+    $("message").textContent = "List cleared. The photos are still in your folder for deleted photos.";
+  } catch (error) {
+    $("message").textContent = error.message;
+  }
+};
+$("close-deleted").onclick = () => $("deleted").close();
+
 async function signOut(path, done) {
   try {
     const response = await fetch("/api/admin/" + path, {

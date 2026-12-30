@@ -1,0 +1,972 @@
+<script lang="ts">
+	import * as api from '$lib/index';
+	import { onMount, untrack } from 'svelte';
+	import { mdiChevronLeft, mdiChevronRight, mdiInformationVariant, mdiTrashCanOutline } from '@mdi/js';
+	import DeletedPhotos from './deleted-photos.svelte';
+	import Icon from './icon.svelte';
+	import { cubicOut } from 'svelte/easing';
+	import { fade } from 'svelte/transition';
+	import { MAC_NOTCH } from '$lib/constants/pinch';
+	import { configStore } from '$lib/stores/config.store';
+	import { authSecretStore, clientIdentifierStore } from '$lib/stores/persist.store';
+	import { shieldPending } from '$lib/stores/shield.store';
+	import { removedPhotos, viewedPhoto, type ViewedPhoto } from '$lib/stores/viewer.store';
+
+	const LONG_PRESS_MS = 500;
+	const LONG_PRESS_MOVE = 10; // in pixels. More is not a press but a swipe.
+	const GROW_MS = 300;
+	const SWIPE_MIN = 50; // in pixels
+	const FLICK_MS = 300; // a swipe that takes longer goes through the photos while the finger moves
+	const STEPS = 24; // photos for a swipe across the whole screen
+	const PRELOAD = 6;
+	const MAX_ZOOM = 8;
+	const MIN_DISTANCE = 40; // of two fingers. Closer together, they would count for too much.
+	const SETTLE_MS = 300; // a photo that has just appeared can't be deleted yet
+	const MESSAGE_MS = 6000;
+	const CONTROLS_MS = 2000; // like the symbols of the slideshow
+	const NAME_MS = 3000;
+	const IDLE_MS = 30000; // without any input, the slideshow goes on
+	const DOUBLE_CLICK_MS = 500;
+	const MAX_BORDER = 40; // between photos, in pixels
+
+	const isTouchDevice = window.matchMedia('(hover: none) and (pointer: coarse)').matches;
+	let width = $state(window.innerWidth);
+	let height = $state(window.innerHeight);
+
+	// As large as fits, without cropping
+	const box = $derived.by(() => {
+		const ratio = preview?.ratio ?? $viewedPhoto?.ratio ?? 1;
+		const w = Math.min(width, height * ratio);
+		const h = w / ratio;
+		return { left: (width - w) / 2, top: (height - h) / 2, width: w, height: h };
+	});
+
+	const placeAt = (x: number, y: number) =>
+		document
+			.elementsFromPoint(x, y)
+			.map((element) => element.closest<HTMLElement>('[data-photo]'))
+			.find((element) => element);
+
+	// Finds the photo at a point, also under the symbols. On a border it takes one beside it, because
+	// the pause symbol is often right on one.
+	function photoAt(x: number, y: number): ViewedPhoto | undefined {
+		const d = MAX_BORDER / 2 + 1;
+		const around = [[0, 0], [-d, 0], [d, 0], [0, -d], [0, d], [-d, -d]];
+		const place = around.map(([dx, dy]) => placeAt(x + dx, y + dy)).find((element) => element);
+		const image = place?.querySelector<HTMLImageElement>('img:not([alt=""])');
+		if (!place || !image?.naturalWidth) return;
+		const ratio = image.naturalWidth / image.naturalHeight;
+		let from = place.getBoundingClientRect();
+		if (!$configStore.imageFill) {
+			const w = Math.min(from.width, from.height * ratio);
+			const h = w / ratio;
+			from = new DOMRect(from.x + (from.width - w) / 2, from.y + (from.height - h) / 2, w, h);
+		}
+		const { left, top } = from;
+		return {
+			id: place.dataset.photo!,
+			src: image.src,
+			ratio,
+			from: { left, top, width: from.width, height: from.height }
+		};
+	}
+
+	// A copy of a photo. Its version was asked for before the copy, so it can't be newer than what is seen.
+	interface Copy {
+		url: string;
+		version: string;
+		ratio: number;
+	}
+
+	let closable = false; // the press that opened the photo must not close it
+	let shown: Copy | undefined = $state.raw(); // on screen now, or nothing while it is the one from the slideshow
+	let shownAt = Infinity; // when the photo was really drawn
+	let failed = false; // the photo from the slideshow can't be loaded again
+	let busy = $state(false); // going to another photo, or deleting this one
+	let deleting = $state(false);
+	let around: Promise<api.PhotoAround> | undefined; // the photos beside the one on screen
+	const loaded = new Map<string, Promise<Copy>>(); // the photos beside it, so that they show at once
+
+	// While a finger goes through the photos. The one that was open stays the open one until the finger is lifted.
+	interface Scrub {
+		photo: ViewedPhoto;
+		around?: api.PhotoAround;
+		offset: number; // photos from the one that was open
+		moved: boolean;
+		copies: Map<string, Promise<Preview>>;
+		stop: AbortController;
+	}
+	interface Preview {
+		url: string;
+		ratio: number;
+	}
+	let scrub: Scrub | undefined;
+	let preview: Preview | undefined = $state.raw(); // a small copy, over the photo that is open
+	let position = $state(''); // such as 37 of 412
+
+	let canDelete = $state(false);
+	let message = $state('');
+	let messageTimer: number | undefined;
+
+	function open(photo: ViewedPhoto) {
+		closable = false;
+		hidden = false;
+		shown = undefined;
+		preview = undefined;
+		failed = false;
+		busy = canDelete = controls = others = nameShown = onControl = false;
+		folder = parent = '';
+		openedAt = performance.now();
+		onInput();
+		message = '';
+		$viewedPhoto = photo;
+		appeared();
+		if (isTouchDevice) showControls();
+		around = api.getPhotoAround(photo.id);
+		around.then(
+			({ next, ...names }) => {
+				if ($viewedPhoto !== photo) return;
+				others = !!next;
+				({ folder, parent } = names);
+			},
+			() => {}
+		);
+		loadLarge(photo);
+		api.canDeletePhotos().then((can) => {
+			if ($viewedPhoto) canDelete = can;
+		});
+	}
+
+	function close() {
+		stopScrub();
+		$viewedPhoto = undefined;
+		original?.abort();
+		original = undefined;
+		window.clearTimeout(idleTimer);
+		const urls = [Promise.resolve(shown), ...loaded.values()];
+		loaded.clear();
+		// The photo still fades out
+		for (const copy of urls) copy.then((x) => x && window.setTimeout(() => URL.revokeObjectURL(x.url), 1000), () => {});
+	}
+
+	const request = (id: string, size = '', original?: AbortSignal, signal = original) => {
+		const url = api.getAssetStreamUrl(id, $clientIdentifierStore);
+		return fetch(original ? url.replace(/\/Asset(?=\?|$)/, '/Original') : url + size, {
+			headers: { Authorization: 'Bearer ' + $authSecretStore },
+			signal
+		});
+	};
+
+	/** With a signal, it is the original file. */
+	async function loadCopy(id: string, size = '', signal?: AbortSignal): Promise<Copy> {
+		const { version } = await api.getPhotoAround(id);
+		const res = await request(id, size, signal);
+		if (!res.ok) throw new Error(`Photo ${id}: status ${res.status}`);
+		return { version, ...(await decoded(await res.blob())) };
+	}
+
+	async function decoded(blob: Blob) {
+		const url = URL.createObjectURL(blob);
+		try {
+			const image = new Image();
+			image.src = url;
+			await image.decode();
+			return { url, ratio: image.naturalWidth / image.naturalHeight };
+		} catch (err) {
+			URL.revokeObjectURL(url);
+			throw err;
+		}
+	}
+
+	// Without a size, it is the largest copy
+	async function loadLarge(photo: ViewedPhoto) {
+		try {
+			const copy = await loadCopy(photo.id);
+			if ($viewedPhoto !== photo || originalShown === photo) return URL.revokeObjectURL(copy.url);
+			show(copy);
+		} catch (err) {
+			console.warn('Showing the small copy:', err);
+			if ($viewedPhoto === photo) failed = true;
+		}
+	}
+
+	// The resized copy gets soft when it is zoomed, so the first zoom loads the file itself
+	let original: AbortController | undefined; // set once it was asked for
+	let originalShown: ViewedPhoto | undefined;
+
+	async function loadOriginal() {
+		const photo = $viewedPhoto;
+		if (!photo || original) return;
+		const { signal } = (original = new AbortController());
+		try {
+			const copy = await loadCopy(photo.id, '', signal);
+			// Not if the browser doesn't turn it upright like the server does
+			const fits = Math.abs(copy.ratio / photo.ratio - 1) < 0.02;
+			if (signal.aborted || $viewedPhoto !== photo || !fits) return URL.revokeObjectURL(copy.url);
+			originalShown = photo;
+			show(copy);
+		} catch (err) {
+			if (!signal.aborted) console.warn('Zooming into the resized copy:', err);
+		}
+	}
+
+	function show(copy: Copy) {
+		const old = shown?.url;
+		shown = copy;
+		if (old) window.setTimeout(() => URL.revokeObjectURL(old), 1000);
+	}
+
+	function appeared() {
+		const photo = $viewedPhoto;
+		shownAt = Infinity;
+		resetZoom();
+		requestAnimationFrame(() =>
+			requestAnimationFrame(() => {
+				if ($viewedPhoto === photo) shownAt = performance.now();
+			})
+		);
+	}
+
+	function loadBeside(id: string) {
+		if (!loaded.has(id)) {
+			const copy = loadCopy(id, '&size=800');
+			copy.catch(() => {});
+			loaded.set(id, copy);
+		}
+		return loaded.get(id)!;
+	}
+
+	function keepOnly(ids: string[]) {
+		for (const [id, copy] of loaded) {
+			if (ids.includes(id)) continue;
+			loaded.delete(id);
+			copy.then(({ url }) => URL.revokeObjectURL(url), () => {});
+		}
+	}
+
+	/** Goes to a photo of the same folder, and past those that can't be shown. Returns whether there was one. */
+	async function goTo(id: string, way: 'next' | 'previous') {
+		const from = $viewedPhoto;
+		const still = () => $viewedPhoto === from && !invisible;
+		for (let tries = 0; id && id !== from?.id && tries < 20; tries++) {
+			try {
+				const copy = await loadBeside(id);
+				if (!still()) return true;
+				const image = new Image();
+				image.src = copy.url;
+				await image.decode();
+				if (!still()) return true;
+				loaded.delete(id);
+				const photo = { ...from!, id, src: copy.url, ratio: image.naturalWidth / image.naturalHeight };
+				$viewedPhoto = photo;
+				show(copy);
+				appeared();
+				loadLarge(photo);
+				around = api.getPhotoAround(id);
+				around.then(
+					({ next, previous, ...names }) => {
+						if ($viewedPhoto !== photo) return;
+						others = !!next;
+						({ folder, parent } = names);
+						keepOnly([next, previous]);
+						if (next) loadBeside(next);
+						if (previous) loadBeside(previous);
+					},
+					() => {}
+				);
+				return true;
+			} catch (err) {
+				console.warn(err);
+				loaded.delete(id);
+				const after = await api.getPhotoAround(id).catch(() => undefined);
+				if (!still()) return true;
+				id = after?.[way] ?? '';
+			}
+		}
+		return false;
+	}
+
+	async function go(way: 'next' | 'previous') {
+		if (busy || invisible || !around) return;
+		busy = true;
+		const photo = $viewedPhoto;
+		try {
+			const id = (await around)[way];
+			if ($viewedPhoto === photo && id && !(await goTo(id, way))) say('No other photo in this folder can be shown.');
+		} catch (err) {
+			if ($viewedPhoto) say((err as Error).message);
+		} finally {
+			busy = false;
+		}
+	}
+
+	function startScrub() {
+		const photo = $viewedPhoto;
+		if (!photo || !around || busy || invisible) return;
+		busy = true;
+		const current: Scrub = { photo, offset: 0, moved: false, copies: new Map(), stop: new AbortController() };
+		scrub = current;
+		around.then(
+			(data) => {
+				if (scrub !== current) return;
+				current.around = data;
+				controls = false;
+				scrubTo(0);
+			},
+			() => {
+				if (scrub === current) endScrub();
+			}
+		);
+	}
+
+	// A small folder starts over after its last photo. In a large one, the server gives only the nearest ones.
+	function idAt({ photo, around }: Scrub, offset: number) {
+		const { before, after, count } = around!;
+		if (after.length < count - 1) return offset < 0 ? before[-offset - 1] : offset ? after[offset - 1] : photo.id;
+		const at = ((offset % count) + count) % count;
+		return at ? after[at - 1] : photo.id;
+	}
+
+	function loadPreview({ copies, stop }: Scrub, id: string) {
+		if (!copies.has(id)) {
+			const copy = (async () => {
+				const res = await request(id, '&size=400', undefined, stop.signal);
+				if (!res.ok) throw new Error(`Photo ${id}: status ${res.status}`);
+				return decoded(await res.blob());
+			})();
+			copy.catch(() => {});
+			copies.set(id, copy);
+		}
+		return copies.get(id)!;
+	}
+
+	function scrubTo(wanted: number) {
+		const current = scrub;
+		if (!current?.around) return;
+		const { count, after, position: first } = current.around;
+		const most = after.length < count - 1 ? after.length : Infinity;
+		const offset = Math.max(-most, Math.min(most, wanted));
+		const way = Math.sign(offset - current.offset);
+		if (!way && position) return;
+		current.offset = offset;
+		if (offset) current.moved = true;
+		position = `${((((first - 1 + offset) % count) + count) % count) + 1} of ${count}`;
+		const id = idAt(current, offset);
+		if (id === current.photo.id) preview = undefined;
+		else
+			loadPreview(current, id).then(
+				(copy) => {
+					if (scrub === current && idAt(current, current.offset) === id) preview = copy;
+				},
+				() => {}
+			);
+		for (let i = 1; i <= PRELOAD; i++) {
+			for (const next of way ? [offset + way * i] : [offset + i, offset - i]) {
+				if (Math.abs(next) > most) continue;
+				const nextId = idAt(current, next);
+				if (nextId !== current.photo.id) loadPreview(current, nextId);
+			}
+		}
+	}
+
+	/** Forgets it. The small copy stays on screen until there is a better one. */
+	function stopScrub() {
+		const current = scrub;
+		scrub = undefined;
+		position = '';
+		if (!current) return;
+		busy = false;
+		current.stop.abort();
+		for (const copy of current.copies.values()) {
+			copy.then(({ url }) => window.setTimeout(() => URL.revokeObjectURL(url), url === preview?.url ? IDLE_MS : 0), () => {});
+		}
+	}
+
+	/** Stays at the photo that the finger has reached */
+	async function endScrub() {
+		const current = scrub;
+		stopScrub();
+		if (!current) return;
+		const id = current.around && idAt(current, current.offset);
+		if (!id || id === current.photo.id || $viewedPhoto !== current.photo || invisible) {
+			preview = undefined;
+			return;
+		}
+		busy = true;
+		try {
+			if (!(await goTo(id, current.offset < 0 ? 'previous' : 'next'))) say('No other photo in this folder can be shown.');
+		} finally {
+			busy = false;
+			preview = undefined;
+		}
+	}
+
+	// Only the photo that is on screen, and never one that has just appeared
+	const isDeletable = () => canDelete && !busy && !invisible && performance.now() - shownAt > SETTLE_MS;
+
+	function deleteKey() {
+		if (canDelete) return remove();
+		around?.then(({ destructive }) => {
+			if (destructive && $viewedPhoto) say('To delete photos, sign in at the admin page in this browser.');
+		}, () => {});
+	}
+
+	async function remove() {
+		const photo = $viewedPhoto;
+		if (!photo || !isDeletable()) return;
+		if (!shown) return say(failed ? "This photo can't be loaded, so it can't be deleted." : 'One moment, the photo is still loading.');
+		busy = deleting = true;
+		message = '';
+		try {
+			const next = (await around!.catch(() => undefined))?.next ?? '';
+			if ($viewedPhoto !== photo || invisible) return;
+			const { id, count } = await api.deletePhoto(photo.id, shown.version);
+			$removedPhotos = new Set([...$removedPhotos, photo.id]);
+			removed = photo;
+			deletedPhotos?.deleted(id, photo.id, count);
+			if ($viewedPhoto !== photo) return;
+			deleting = false;
+			// It is gone, so it must not stay on screen without another one
+			if (!(await goTo(next, 'next'))) close();
+			else if ($viewedPhoto === photo) close();
+		} catch (err) {
+			if ($viewedPhoto) say((err as Error).message);
+		} finally {
+			busy = deleting = false;
+		}
+	}
+
+	let deletedPhotos: DeletedPhotos | undefined = $state();
+	let removed: ViewedPhoto | undefined; // the last one
+
+	/** Shows a photo again that was put back, also if the large view was closed meanwhile */
+	async function showAgain(id: string) {
+		while (busy) await new Promise((resolve) => window.setTimeout(resolve, 50));
+		loaded.delete(id);
+		if ($viewedPhoto) {
+			busy = true;
+			try {
+				await goTo(id, 'next');
+			} finally {
+				busy = false;
+			}
+		} else if (removed?.id === id) {
+			const copy = await loadBeside(id).catch(() => undefined);
+			loaded.delete(id);
+			if (!copy) return;
+			if ($viewedPhoto) return URL.revokeObjectURL(copy.url);
+			open({ ...removed, src: copy.url });
+			show(copy);
+		}
+	}
+
+	function say(text: string) {
+		message = text;
+		window.clearTimeout(messageTimer);
+		messageTimer = window.setTimeout(() => (message = ''), MESSAGE_MS);
+	}
+
+	// Zooming, from the size that fits the screen. `pan` is how far the middle of the photo is from
+	// the middle of the screen.
+	let zoom = $state(1);
+	let pan = $state({ x: 0, y: 0 });
+	let dragging = $state(false);
+
+	// It can only be moved as far as there is more of it to see
+	function limited(x: number, y: number) {
+		const maxX = Math.max(0, (box.width * zoom - width) / 2);
+		const maxY = Math.max(0, (box.height * zoom - height) / 2);
+		return { x: Math.max(-maxX, Math.min(maxX, x)), y: Math.max(-maxY, Math.min(maxY, y)) };
+	}
+	const place = $derived(limited(pan.x, pan.y)); // again when the window changes
+
+	/** What was at one point when it had the older zoom and place is at the other point now. */
+	function zoomTo(value: number, from: Point, to: Point, before = { zoom, ...place }) {
+		zoom = Math.max(1, Math.min(MAX_ZOOM, value));
+		const change = zoom / before.zoom;
+		pan = limited(
+			to.x - width / 2 - (from.x - width / 2 - before.x) * change,
+			to.y - height / 2 - (from.y - height / 2 - before.y) * change
+		);
+		if (zoom > 1) loadOriginal();
+	}
+
+	function resetZoom() {
+		zoom = 1;
+		pan = { x: 0, y: 0 };
+		fingers.clear();
+		startGesture();
+		original?.abort();
+		original = undefined;
+	}
+
+	// Pinching on a touchpad arrives as the wheel with Control, in small steps
+	function onWheel(event: WheelEvent) {
+		event.preventDefault();
+		let pixels = event.deltaY;
+		if (event.deltaMode !== WheelEvent.DOM_DELTA_PIXEL) pixels *= 33;
+		else if (pixels % MAC_NOTCH === 0) pixels = Math.sign(pixels) * Math.max(100, Math.abs(pixels));
+		if (!pixels || invisible) return;
+		const step = Math.max(-0.4, Math.min(0.4, -pixels * (event.ctrlKey ? 0.01 : 0.002)));
+		const at = { x: event.clientX, y: event.clientY };
+		zoomTo(zoom * Math.exp(step), at, at);
+		startGesture(); // the mouse button may be down
+	}
+
+	function wheel(node: HTMLElement) {
+		node.addEventListener('wheel', onWheel, { passive: false }); // or the browser would zoom too
+	}
+
+	// Two fingers zoom. One finger or the mouse moves the zoomed photo, and at normal size a finger
+	// swipes sideways to the next one.
+	interface Point {
+		x: number;
+		y: number;
+	}
+	const fingers = new Map<number, Point>(); // or the mouse, while its button is down
+	let start = { distance: 0, middle: { x: 0, y: 0 }, zoom: 1, x: 0, y: 0 };
+	let swipe: Point | undefined;
+	let pressedAt = 0;
+	let controlsAtPress = false; // whether the buttons showed when it went down
+	let gestured = false; // since the first finger went down, so its end is not a tap on anything
+
+	function gesture() {
+		const [a, b] = [...fingers.values()];
+		if (!b) return { distance: 0, middle: a ?? { x: 0, y: 0 } };
+		return {
+			distance: Math.max(MIN_DISTANCE, Math.hypot(a.x - b.x, a.y - b.y)),
+			middle: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+		};
+	}
+
+	// Each time a finger is added or taken away
+	function startGesture() {
+		start = { ...gesture(), zoom, ...place };
+	}
+
+	function onPress(event: PointerEvent) {
+		if (event.isPrimary) {
+			fingers.clear(); // no other one is down, even if its end was missed
+			closable = true;
+			gestured = false;
+			swipe = undefined;
+			controlsAtPress = controls;
+			onControl = event.pointerType === 'touch' && !!(event.target as Element).closest('[data-control]');
+			if (onControl) showControls();
+		}
+		if (event.button) return;
+		const at = { x: event.clientX, y: event.clientY };
+		fingers.set(event.pointerId, at);
+		if (event.isPrimary) {
+			swipe = at;
+			pressedAt = event.timeStamp;
+		}
+		if (fingers.size > 1) {
+			gestured = true;
+			swipe = undefined;
+			endScrub();
+		}
+		startGesture();
+	}
+
+	function onDrag(event: PointerEvent) {
+		if (!fingers.has(event.pointerId)) return;
+		if (!event.buttons) return onRelease(event); // its end was outside of the window
+		const at = { x: event.clientX, y: event.clientY };
+		fingers.set(event.pointerId, at);
+		if (swipe && Math.hypot(at.x - swipe.x, at.y - swipe.y) > LONG_PRESS_MOVE) gestured = true;
+		if (!gestured) return;
+		const { distance, middle } = gesture();
+		if (distance) zoomTo((start.zoom * distance) / start.distance, start.middle, middle, start);
+		else if (zoom > 1) {
+			if (event.pointerType === 'mouse' && !dragging) (event.currentTarget as Element).setPointerCapture(event.pointerId);
+			dragging = true;
+			pan = limited(start.x + middle.x - start.middle.x, start.y + middle.y - start.middle.y);
+		} else if (swipe && event.pointerType === 'touch') {
+			const x = at.x - swipe.x;
+			const sideways = Math.abs(x) > 2 * Math.abs(at.y - swipe.y);
+			if (!scrub && sideways && event.timeStamp - pressedAt > FLICK_MS) startScrub();
+			if (scrub) scrubTo(Math.trunc((-x * STEPS) / width));
+		}
+	}
+
+	function onRelease(event: PointerEvent) {
+		event.stopPropagation();
+		if (event.isPrimary && onControl) {
+			onControl = false;
+			if (!scrub) showControls();
+		}
+		if (!fingers.delete(event.pointerId)) return;
+		dragging = false;
+		startGesture();
+		const scrubbed = scrub?.moved;
+		endScrub();
+		if (scrubbed) swipe = undefined;
+		if (!swipe || event.type === 'pointercancel') return;
+		const x = event.clientX - swipe.x;
+		const y = event.clientY - swipe.y;
+		swipe = undefined;
+		if (event.pointerType !== 'touch' || zoom > 1) return;
+		if (Math.abs(x) > SWIPE_MIN && Math.abs(x) > 2 * Math.abs(y)) go(x < 0 ? 'next' : 'previous');
+	}
+
+	function onClick(event: MouseEvent) {
+		// The second click of a double click that opened it doesn't count
+		if (event.detail > 1 && performance.now() - openedAt < DOUBLE_CLICK_MS) return;
+		if (!closable || gestured) return;
+		const onPhoto = (event.target as Element).tagName === 'IMG';
+		if (press.type === 'touch' && !controlsAtPress && onPhoto) showControls();
+		else close();
+	}
+
+	// Without any input, the slideshow goes on after a while
+	let openedAt = 0;
+	let idleTimer: number | undefined;
+
+	function onInput() {
+		window.clearTimeout(idleTimer);
+		if ($viewedPhoto) idleTimer = window.setTimeout(() => (busy ? onInput() : close()), IDLE_MS);
+	}
+
+	// The names of the folder that the photo is in and of the one above it
+	let folder = $state('');
+	let parent = $state('');
+	let nameShown = $state(false);
+	let nameTimer: number | undefined;
+
+	function toggleName() {
+		window.clearTimeout(nameTimer);
+		nameShown = !nameShown;
+		if (nameShown) nameTimer = window.setTimeout(() => (nameShown = false), NAME_MS);
+	}
+
+	// The arrows and the other buttons show while the mouse moves, or is on one of them. On touch
+	// screens, they show at first and after a tap on the photo.
+	let others = $state(false); // there are more photos in this folder
+	let controls = $state(false);
+	let controlsTimer: number | undefined;
+	let onControl = false; // a finger is on one of them
+
+	function showControls() {
+		controls = true;
+		window.clearTimeout(controlsTimer);
+		controlsTimer = window.setTimeout(() => {
+			if (onControl) showControls();
+			else controls = false;
+		}, CONTROLS_MS);
+	}
+	const leave = { duration: isTouchDevice ? 200 : 0 };
+	let mouseAt = '';
+
+	function onPointerMove(event: PointerEvent) {
+		if (event.pointerType === 'touch') return;
+		const at = `${event.screenX},${event.screenY}`;
+		if (at === mouseAt) return; // see onMove
+		mouseAt = at;
+		controls = true;
+		window.clearTimeout(controlsTimer);
+		const { clientX: x, clientY: y } = event;
+		controlsTimer = window.setTimeout(() => {
+			controls = !!document.elementFromPoint(x, y)?.closest('#photo-viewer [data-control]');
+		}, CONTROLS_MS);
+	}
+
+	// They don't take the focus, so that the space bar stays for the shield
+	const keepFocus = (event: MouseEvent) => event.preventDefault();
+
+	function use(event: MouseEvent, action?: () => void) {
+		event.stopPropagation();
+		if (!gestured || !event.detail) action?.(); // detail is 0 for a key
+	}
+
+	// When the shield is turned on, the photo is hidden at once. It comes back only if the server still
+	// gives it to this screen, because it is from the default source.
+	let hidden = $state(false);
+	const invisible = $derived(hidden || $shieldPending !== undefined);
+	let shieldBefore = '';
+	$effect(() => {
+		if (invisible) untrack(endScrub);
+	});
+	$effect.pre(() => {
+		const shield = $configStore.defaultOnly ? `on ${$configStore.defaultSource}` : '';
+		const pending = $shieldPending !== undefined;
+		untrack(() => {
+			const changed = shield !== shieldBefore;
+			shieldBefore = shield;
+			const photo = $viewedPhoto;
+			if (!photo) return;
+			if (pending) hidden = true;
+			else if (shield && (changed || hidden)) check(photo);
+			else hidden = false;
+		});
+	});
+
+	async function check(photo: ViewedPhoto) {
+		hidden = true;
+		const allowed = await request(photo.id, '&size=400').then((res) => res.ok, () => false);
+		if ($viewedPhoto !== photo || $shieldPending !== undefined) return;
+		if (allowed) hidden = false;
+		else close();
+	}
+
+	function grow(_node: Element, from: ViewedPhoto['from']) {
+		const to = { ...box };
+		const between = (key: keyof typeof to, t: number) => `${key}: ${from[key] + (to[key] - from[key]) * t}px;`;
+		return {
+			duration: GROW_MS,
+			easing: cubicOut,
+			css: (t: number) => (['left', 'top', 'width', 'height'] as const).map((key) => between(key, t)).join('')
+		};
+	}
+
+	const inMenu = (event: Event) => !!(event.target as Element | null)?.closest?.('[data-quick-settings]');
+
+	// Only for a long press. In here, a right click opens the menu of the browser, as on any page.
+	function onContextMenu(event: MouseEvent) {
+		if (press.type !== 'touch') return;
+		if ($viewedPhoto) return event.preventDefault();
+		if (inMenu(event)) return;
+		const photo = photoAt(event.clientX, event.clientY);
+		if (!photo) return;
+		event.preventDefault();
+		stopPress();
+		open(photo);
+	}
+
+	// Safari on iPhones and iPads sends no contextmenu event for a long press
+	let pressTimer: number | undefined;
+	let press = { type: '', x: 0, y: 0, opens: false }; // the last one, which may open the photo under it
+
+	const stopPress = () => window.clearTimeout(pressTimer);
+
+	function onDown(event: PointerEvent) {
+		stopPress();
+		const { pointerType: type, clientX: x, clientY: y } = event;
+		// A press that closes the large view or the quick menu does nothing else
+		const opens = event.isPrimary && !$viewedPhoto && !inMenu(event) && !document.getElementById('quick-settings');
+		press = { type, x, y, opens };
+		if (type !== 'touch' || !event.isPrimary || $viewedPhoto || inMenu(event)) return;
+		pressTimer = window.setTimeout(() => {
+			const photo = photoAt(x, y);
+			if (photo) open(photo);
+		}, LONG_PRESS_MS);
+	}
+
+	const movedFarFrom = (event: MouseEvent) =>
+		Math.hypot(event.clientX - press.x, event.clientY - press.y) > LONG_PRESS_MOVE;
+
+	let inputAt = '';
+	function onMove(event: PointerEvent) {
+		if (movedFarFrom(event)) stopPress();
+		// Chrome also reports movement when only the photo under the pointer changes
+		const at = `${event.screenX},${event.screenY}`;
+		if (at !== inputAt) onInput();
+		inputAt = at;
+	}
+
+	// With a mouse, one click opens the photo. Those on a symbol or in a menu are not for this.
+	function onPhotoClick(event: MouseEvent) {
+		if (!press.opens || press.type === 'touch' || $viewedPhoto || movedFarFrom(event)) return;
+		press.opens = false;
+		if ((event.target as Element).closest('button, a, input, [data-quick-settings]')) return;
+		const photo = photoAt(event.clientX, event.clientY);
+		if (photo) open(photo);
+	}
+
+	function onKey(event: KeyboardEvent) {
+		if (!$viewedPhoto) return;
+		if (event.key === 'Escape') close();
+		else if (event.key === 'ArrowRight') go('next');
+		else if (event.key === 'ArrowLeft') go('previous');
+		else if (event.key === 'Delete') {
+			if (!event.repeat) deleteKey();
+		} else if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+		// The slideshow behind it waits
+		event.preventDefault();
+		event.stopPropagation();
+	}
+
+	onMount(() => {
+		const listeners = [
+			['contextmenu', onContextMenu],
+			['pointerdown', onDown],
+			['pointermove', onMove],
+			['pointerup', stopPress],
+			['pointercancel', stopPress],
+			['keydown', onKey]
+		] as [string, (event: Event) => void][];
+		const inputs = ['pointerdown', 'pointerup', 'keydown', 'wheel', 'scroll'];
+		for (const [name, listener] of listeners) window.addEventListener(name, listener, true);
+		for (const name of inputs) window.addEventListener(name, onInput, { capture: true, passive: true });
+		// Last, so that clicks that others have used don't arrive
+		window.addEventListener('click', onPhotoClick);
+		return () => {
+			for (const name of inputs) window.removeEventListener(name, onInput, true);
+			window.removeEventListener('click', onPhotoClick);
+			for (const [name, listener] of listeners) window.removeEventListener(name, listener, true);
+			stopPress();
+			window.clearTimeout(messageTimer);
+			window.clearTimeout(controlsTimer);
+			window.clearTimeout(nameTimer);
+			close();
+		};
+	});
+</script>
+
+<svelte:window bind:innerWidth={width} bind:innerHeight={height} />
+
+<DeletedPhotos bind:this={deletedPhotos} onundo={showAgain} />
+
+{#snippet arrow(way: 'previous' | 'next', label: string, path: string, position: string)}
+	<!-- Larger than the symbol, so that it is easy to hit. The same as those of the slideshow. -->
+	<button
+		type="button"
+		tabindex="-1"
+		data-control={way}
+		data-shown
+		class="group absolute top-1/2 grid size-24 -translate-y-1/2 cursor-pointer place-items-center outline-none before:absolute pointer-coarse:before:-inset-[0.3rem] {position}"
+		out:fade={leave}
+		aria-label={label}
+		onmousedown={keepFocus}
+		onclick={(event) => use(event, () => go(way))}
+	>
+		<span
+			class="grid size-14 place-items-center rounded-full inset-ring-2 inset-ring-frame-primary/50 bg-frame-secondary/50 text-frame-primary transition group-hover:bg-frame-secondary/80 {isTouchDevice
+				? 'opacity-60 group-active:opacity-100'
+				: ''}"
+		>
+			<Icon {path} size="2.2rem" ariaHidden />
+		</span>
+	</button>
+{/snippet}
+
+{#if $viewedPhoto}
+	<!-- Above everything else. Escape closes it too. -->
+	<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+	<div
+		id="photo-viewer"
+		class="fixed inset-0 z-1100"
+		class:invisible
+		class:zoomed={zoom > 1}
+		class:dragging
+		use:wheel
+		onpointerdown={onPress}
+		onpointerup={onRelease}
+		onpointercancel={onRelease}
+		onpointermove={(event) => {
+			onDrag(event);
+			onPointerMove(event);
+		}}
+		onclick={onClick}
+		out:fade={{ duration: 200 }}
+	>
+		<div class="backdrop absolute inset-0" in:fade={{ duration: GROW_MS }}></div>
+		<img
+			class="absolute max-w-none object-cover transition-opacity select-none {deleting ? 'opacity-40' : ''}"
+			style="left: {box.left}px; top: {box.top}px; width: {box.width}px; height: {box.height}px; transform: translate({place.x}px, {place.y}px) scale({zoom});"
+			src={preview?.url ?? shown?.url ?? $viewedPhoto.src}
+			alt=""
+			draggable="false"
+			in:grow={$viewedPhoto.from}
+		/>
+		{#if others && controls}
+			{@render arrow('previous', 'Previous photo in this folder', mdiChevronLeft, 'left-0')}
+			{@render arrow('next', 'Next photo in this folder', mdiChevronRight, 'right-0')}
+		{/if}
+		{#if folder && controls}
+			<!-- In line with the symbol for deleted photos. A click just beside it does nothing. -->
+			<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+			<div data-control="top" class="absolute top-0 right-0 p-3 pb-6 pl-6" onclick={(event) => use(event)} out:fade={leave}>
+				<button
+					type="button"
+					id="show-folder"
+					tabindex="-1"
+					data-control="folder"
+					data-shown
+					class="relative grid size-[2.1rem] cursor-pointer place-items-center rounded-lg bg-frame-secondary/50 text-frame-primary before:absolute before:-inset-[0.45rem] hover:bg-frame-secondary/80 pointer-coarse:before:-inset-[0.6rem]"
+					aria-label="Show the folder names"
+					aria-pressed={nameShown}
+					onmousedown={keepFocus}
+					onclick={(event) => use(event, toggleName)}
+				>
+					<Icon path={mdiInformationVariant} size="1.4rem" ariaHidden />
+				</button>
+			</div>
+		{/if}
+		{#if position}
+			<p
+				id="photo-position"
+				role="status"
+				class="pointer-events-none absolute left-1/2 w-max -translate-x-1/2 rounded-lg bg-frame-panel/80 px-3 py-1 text-frame-panel-text {deletedPhotos?.isLineShown()
+					? 'top-20'
+					: 'top-3'}"
+			>
+				{position}
+			</p>
+		{:else if nameShown && folder}
+			<!-- Below the line with Undo, while that shows -->
+			<p
+				id="folder-name"
+				role="status"
+				class="pointer-events-none absolute left-1/2 flex w-max h-[2.1rem] max-w-[calc(100vw-7.5rem)] -translate-x-1/2 items-center gap-[0.5em] rounded-lg bg-frame-panel/80 px-3 text-[0.5rem] whitespace-nowrap text-frame-panel-text {deletedPhotos?.isLineShown()
+					? 'top-20'
+					: 'top-3'}"
+				out:fade={{ duration: 500 }}
+			>
+				{#if parent}
+					<!-- Cut off first when there is no room for both -->
+					<span class="min-w-[2em] shrink-9999 truncate">{parent}</span>
+					<span>/</span>
+				{/if}
+				<span class="truncate">{folder}</span>
+			</p>
+		{/if}
+		{#if canDelete && controls}
+			<!-- A click just beside the button does nothing -->
+			<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+			<div data-control="trash" class="absolute bottom-2 left-1/2 -translate-x-1/2 p-4" onclick={(event) => use(event)} out:fade={leave}>
+				<button
+					type="button"
+					id="delete-photo"
+					tabindex="-1"
+					data-control="delete"
+					data-shown
+					class="relative grid size-14 cursor-pointer place-items-center rounded-full bg-frame-panel/80 text-frame-panel-text before:absolute pointer-coarse:before:-inset-[0.175rem]"
+					aria-label="Delete this photo"
+					onmousedown={keepFocus}
+					onclick={(event) => use(event, remove)}
+				>
+					<Icon path={mdiTrashCanOutline} size="1.8rem" ariaHidden />
+				</button>
+			</div>
+		{/if}
+		{#if message}
+			<p
+				id="photo-message"
+				role="status"
+				class="pointer-events-none absolute bottom-24 left-1/2 w-max max-w-[90vw] -translate-x-1/2 rounded-lg bg-frame-panel px-4 py-2 text-center text-frame-panel-text"
+			>
+				{message}
+			</p>
+		{/if}
+	</div>
+{/if}
+
+<style>
+	#photo-viewer {
+		touch-action: none;
+		-webkit-touch-callout: none;
+	}
+	.zoomed {
+		cursor: grab;
+	}
+	.dragging {
+		cursor: grabbing;
+	}
+	.backdrop {
+		background: rgb(0 0 0 / 0.88);
+	}
+	:global([data-theme='day']) .backdrop {
+		background: rgb(247 245 240 / 0.9);
+	}
+</style>

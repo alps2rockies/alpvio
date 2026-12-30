@@ -7,6 +7,7 @@
 	import { enter, leave, pickKind, type Kind } from '$lib/constants/transitions';
 	import { gridTiming } from '$lib/constants/timing';
 	import { gridPhotoCount } from '$lib/stores/grid.store';
+	import { removedPhotos, viewedPhoto } from '$lib/stores/viewer.store';
 	import { authSecretStore, clientIdentifierStore } from '$lib/stores/persist.store';
 	import { applyBaseFontSize } from '$lib/hooks/useTheme';
 	import { page } from '$app/state';
@@ -15,6 +16,7 @@
 	import LoadingElement from '../elements/LoadingElement.svelte';
 	import { playSplash } from '$lib/splash';
 	import CacheMessage from '../elements/cache-message.svelte';
+	import ClickControls from '../elements/click-controls.svelte';
 	import { ProgressBarStatus } from '../elements/progress-bar.types';
 
 	// A photo ready to display: its image is already downloaded and decoded
@@ -34,6 +36,13 @@
 		kind: Kind;
 	}
 
+	// A photo that was on screen before, and where
+	interface Place {
+		cell: number;
+		span: 1 | 2;
+		asset: api.AssetResponseDto;
+	}
+
 	const authsecret = page.url.searchParams.get('authsecret');
 	if (authsecret && authsecret != $authSecretStore) authSecretStore.set(authsecret);
 	api.init();
@@ -51,6 +60,9 @@
 	const step = $derived(layout.doubles === 'tall' ? columns : 1); // from a photo's first cell to its second
 
 	const MAX_WAITING = 8;
+	const MAX_PAGES = 10; // to go back
+	const MIN_TURN_MS = 500; // between whole pages, because faster flashing can be harmful
+	const DOWNLOADS = 6; // at once
 
 	let tiles: Tile[] = $state.raw([]);
 	const timing = $derived(gridTiming($configStore, tiles.length));
@@ -74,11 +86,14 @@
 	let order: number[] = []; // cells not yet changed in this round
 	let busyUntil: number[] = [];
 	let changedAt: number[] = [];
-	let history: { cell: number; span: 1 | 2; asset: api.AssetResponseDto }[][] = [];
+	let history: Place[][] = []; // what each change replaced, since the last whole page
+	let pages: { places: Place[]; history: Place[][] }[] = []; // left by going forward
 	let nextId = 1;
 	const leaving = new Map<number, Kind>(); // how a removed tile leaves: like the one replacing it
 	let sinceNarrow = 0; // photos downloaded since the last one that needs a single cell
-	let goingBack = false;
+	let turning: 'left' | 'right' | undefined; // to a whole other page, until the transition has ended
+	let turnLoading: typeof turning = $state(); // the same, but only until the photos are there
+	let filled = false; // the first photos are all on screen
 	let timer: number | undefined;
 	let cursorTimer: number | undefined;
 	let resizeTimer: number | undefined;
@@ -141,6 +156,7 @@
 	// Photos to download: enough for every empty cell, or else for the next changes
 	function needed() {
 		if (!splashEnded) return cellCount - ready.length;
+		if (turnLoading === 'right') return missingForPage();
 		const empty = owners().filter((tile) => !tile).length;
 		const soon = Math.ceil(3 / timing.gap); // for 3 seconds
 		return empty || Math.max(soon, 3) - ready.length;
@@ -148,7 +164,7 @@
 
 	function checkWaiting() {
 		if (needed() <= 0) behind = false;
-		waiting = behind || (splashEnded ? owners().includes(undefined) : needed() > 0);
+		waiting = behind || !!turnLoading || (splashEnded ? owners().includes(undefined) : needed() > 0);
 	}
 
 	// Downloads what is needed. Calling it again meanwhile makes it check once more before it ends.
@@ -160,7 +176,8 @@
 				await downloadNeeded();
 			}
 			filling = undefined;
-			behind = waiting = false; // nothing more is coming
+			behind = false;
+			waiting = !!turnLoading; // nothing more is coming, except for a page
 		})();
 		checkWaiting();
 		return filling;
@@ -213,7 +230,7 @@
 					}
 				}
 			};
-			await Promise.all(Array.from({ length: 6 }, worker));
+			await Promise.all(Array.from({ length: DOWNLOADS }, worker));
 		} catch (err) {
 			console.warn(err);
 			if (loading) failed = true;
@@ -332,7 +349,7 @@
 				break;
 			}
 		}
-		if (history.length > 50) history.shift();
+		if (history.length > MAX_PAGES * cellCount) history.shift();
 		fill();
 	}
 
@@ -344,7 +361,7 @@
 	// Changes are timed from the one before, so that their own work doesn't slow down the grid
 	function schedule(from = performance.now()) {
 		stopTimer();
-		if (stopped || status === ProgressBarStatus.Paused) return;
+		if (stopped || turning || $viewedPhoto || status === ProgressBarStatus.Paused) return;
 		const due = Math.max(from + timing.gap * 1000, performance.now());
 		timer = window.setTimeout(() => {
 			change();
@@ -358,32 +375,127 @@
 		schedule();
 	}
 
-	function next() {
-		if (goingBack) return;
-		change();
+	// Fills a whole page with these photos in their order, or returns nothing if they aren't enough.
+	// With `crop`, a photo that takes two may also get a single cell.
+	function composePage(photos: Photo[], crop: boolean) {
+		const left = [...photos];
+		const taken: boolean[] = Array(cellCount).fill(false);
+		const page: { cell: number; span: 1 | 2; photo: Photo }[] = [];
+		for (let cell = 0; cell < cellCount; cell++) {
+			if (taken[cell]) continue;
+			const pair = !!layout.doubles && beside(cell, cell + step) && !taken[cell + step];
+			let index = left.findIndex((photo) => pair || wantedSpan(photo.asset) === 1);
+			if (index < 0 && crop && left.length) index = 0;
+			if (index < 0) return;
+			const [photo] = left.splice(index, 1);
+			const span = pair ? wantedSpan(photo.asset) : 1;
+			if (span === 2) taken[cell + step] = true;
+			page.push({ cell, span, photo });
+		}
+		return page;
+	}
+
+	// With only photos that take two, single cells left over would otherwise wait too long
+	const nextPage = () => composePage(ready, ready.length >= cellCount + MAX_WAITING);
+
+	function missingForPage() {
+		const cells = ready.reduce((sum, photo) => sum + wantedSpan(photo.asset), 0);
+		return Math.max(cellCount - cells, nextPage() ? 0 : 1);
+	}
+
+	const placesOf = (shown: Tile[]): Place[] =>
+		shown.map(({ cell, span, photo }) => ({ cell, span, asset: photo.asset }));
+
+	// Changes the whole page. The current one stays until the photos for the other are loaded.
+	async function turn(way: 'left' | 'right', load: () => Promise<boolean>) {
+		if (turning || !filled) return;
+		stopTimer();
+		turning = turnLoading = way;
+		checkWaiting();
+		const before = version;
+		const stale = () => stopped || before !== version; // laying out again also ends this
+		let shown = false;
+		try {
+			shown = await load();
+		} catch (err) {
+			console.warn(err);
+		}
+		if (stale()) return;
+		turnLoading = undefined;
+		checkWaiting();
+		if (shown) {
+			order = [];
+			fill();
+			await new Promise((resolve) => window.setTimeout(resolve, Math.max(fadeMs, MIN_TURN_MS)));
+			if (stale()) return;
+		}
+		turning = undefined;
 		schedule();
 	}
 
-	async function back() {
-		if (goingBack) return;
-		stopTimer();
-		const previous = history.pop();
-		if (previous) {
-			goingBack = true;
+	function next() {
+		turn('right', async () => {
 			const before = version;
-			try {
-				const added = await Promise.all(
-					previous.map(async ({ cell, span, asset }) => ({ cell, span, photo: await download(asset) }))
-				);
-				if (stopped || before !== version) added.forEach(({ photo }) => URL.revokeObjectURL(photo.url));
-				else show(added);
-			} catch (err) {
-				console.warn(err);
-			} finally {
-				goingBack = false;
-			}
+			await fill();
+			if (stopped || before !== version) return false;
+			const page = nextPage() ?? composePage(ready, true);
+			if (!page) return false; // the server can't be reached
+			const used = new Set(page.map((x) => x.photo));
+			ready = ready.filter((photo) => !used.has(photo));
+			pages = [...pages, { places: placesOf(tiles), history }].slice(-MAX_PAGES);
+			history = [];
+			show(page);
+			return true;
+		});
+	}
+
+	// The page before the last one, or else as it was before each cell changed once
+	function previousPage() {
+		const last = pages.at(-1);
+		if (last) return { ...last, pages: pages.slice(0, -1) };
+		let places = placesOf(tiles);
+		const older = [...history];
+		const undone = new Set<number>();
+		while (older.length && undone.size < cellCount) {
+			const replaced = older.pop()!;
+			const cells = new Set(replaced.flatMap((x) => cellsOf(x)));
+			places = [...places.filter((x) => !cellsOf(x).some((cell) => cells.has(cell))), ...replaced];
+			for (const cell of cells) undone.add(cell);
 		}
-		schedule();
+		return undone.size ? { places, history: older, pages } : undefined;
+	}
+
+	const cellsOf = ({ cell, span }: { cell: number; span: 1 | 2 }) =>
+		span === 2 ? [cell, cell + step] : [cell];
+
+	function back() {
+		const previous = previousPage();
+		if (!previous) return;
+		turn('left', async () => {
+			const before = version;
+			const same = (x: Place) =>
+				tiles.some((t) => t.cell === x.cell && t.span === x.span && t.photo.asset.id === x.asset.id);
+			const wanted = previous.places.filter((x) => !same(x));
+			const added: { cell: number; span: 1 | 2; photo: Photo }[] = [];
+			const worker = async () => {
+				for (let x = wanted.shift(); x && !stopped && before === version; x = wanted.shift()) {
+					try {
+						added.push({ cell: x.cell, span: x.span, photo: await download(x.asset) });
+					} catch (err) {
+						console.warn('Skipping photo:', err);
+					}
+				}
+			};
+			await Promise.all(Array.from({ length: DOWNLOADS }, worker));
+			if (stopped || before !== version) {
+				for (const { photo } of added) URL.revokeObjectURL(photo.url);
+				return false;
+			}
+			if (!added.length) return false;
+			({ history, pages } = previous);
+			show(added);
+			return true;
+		});
 	}
 
 	// Puts downloaded photos into empty cells. Those that take two wait a little for two free neighbours.
@@ -431,7 +543,9 @@
 		report();
 		sharpen();
 		await fill();
-		if (before === version) schedule();
+		if (stopped || before !== version) return;
+		filled = true;
+		schedule();
 	}
 
 	// The admin page shows how many photos fit on this screen
@@ -461,6 +575,9 @@
 		tiles = [];
 		order = [];
 		history = [];
+		pages = [];
+		turning = turnLoading = undefined;
+		filled = false;
 		busyUntil = [];
 		changedAt = [];
 		repeats = false;
@@ -504,6 +621,35 @@
 		void $configStore.gridSpeed;
 		untrack(() => {
 			if (timer !== undefined) schedule();
+		});
+	});
+
+	// Photos that were deleted leave the grid at once, and going back skips them
+	$effect(() => {
+		const removed = $removedPhotos;
+		if (removed.size) untrack(() => forget(removed));
+	});
+
+	function forget(removed: ReadonlySet<string>) {
+		const stays = (asset: api.AssetResponseDto) => !removed.has(asset.id);
+		const allStay = (places: Place[][]) => places.map((x) => x.filter(({ asset }) => stays(asset))).filter((x) => x.length);
+		queue = queue.filter(stays);
+		history = allStay(history);
+		pages = pages.map((x) => ({ places: x.places.filter(({ asset }) => stays(asset)), history: allStay(x.history) }));
+		const gone = [...ready, ...tiles.map((tile) => tile.photo)].filter(({ asset }) => !stays(asset));
+		if (!gone.length) return;
+		ready = ready.filter(({ asset }) => stays(asset));
+		tiles = tiles.filter(({ photo }) => stays(photo.asset));
+		window.setTimeout(() => gone.forEach(({ url }) => URL.revokeObjectURL(url)), fadeMs + 500);
+		if (filled) fill().then(() => !stopped && fillEmptyCells(0));
+	}
+
+	// Waits while a photo is open over it
+	$effect(() => {
+		const viewing = !!$viewedPhoto;
+		untrack(() => {
+			if (viewing) stopTimer();
+			else if (filled) schedule();
 		});
 	});
 
@@ -574,6 +720,7 @@
 						? 1
 						: span}; z-index: {id};"
 					data-span={span}
+					data-photo={photo.asset.id}
 				>
 					<div
 						class="h-full w-full bg-frame-secondary"
@@ -595,5 +742,14 @@
 		{/if}
 		<CacheMessage {waiting} />
 		<KeyboardShortcuts {next} {back} pause={togglePause} />
+		{#if !loading && !$viewedPhoto}
+			<ClickControls
+				{next}
+				{back}
+				pause={togglePause}
+				paused={status === ProgressBarStatus.Paused}
+				loading={turnLoading}
+			/>
+		{/if}
 	{/if}
 </section>

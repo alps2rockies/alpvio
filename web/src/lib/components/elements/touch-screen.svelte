@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { configStore } from '$lib/stores/config.store';
+	import { viewedPhoto } from '$lib/stores/viewer.store';
 
 	// For phones and tablets: full screen on the first tap, and a screen that doesn't go to sleep.
 	const RETRY_MS = 30000;
@@ -58,7 +59,7 @@
 
 	onMount(() => {
 		const onTap = () => {
-			goFullscreen();
+			if (!$viewedPhoto) goFullscreen(); // that tap only closes the photo
 			stayAwake();
 		};
 		window.addEventListener('click', onTap, true);
