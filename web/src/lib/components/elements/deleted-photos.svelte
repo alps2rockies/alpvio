@@ -43,7 +43,7 @@
 	let onLine = false;
 	let lineTimer: number | undefined;
 
-	// The symbol at the top left, and its menu: the shield, the filter and the list of deleted photos
+	// The symbol at the top left, and its menu: the shield, the filter and the list of deleted media
 	let count = $state(0);
 	// In the slideshow, a mouse has to come close to it. A finger or the Tab key shows it with the menu button.
 	let mouseAway = $state(!window.matchMedia('(hover: none)').matches);
@@ -99,7 +99,7 @@
 	}
 	let countedAt = -Infinity;
 	let open = $state(false);
-	let listOpen = $state(false); // the deleted photos, at the end of the menu
+	let listOpen = $state(false); // the deleted media, at the end of the menu
 	let items: api.DeletedPhoto[] = $state.raw([]);
 	let problem = $state('');
 	let fading = $state(false);
@@ -258,7 +258,7 @@
 			if (total === undefined) countedAt = Infinity; // not signed in, until the page is loaded again
 			count = total ?? 0;
 		} catch (err) {
-			console.warn('Could not count the deleted photos:', err);
+			console.warn('Could not count the deleted media:', err);
 		}
 	}
 
@@ -617,7 +617,7 @@
 			{#if canPutBack || (listOpen && problem)}
 			<div id="deleted-photos">
 			<button type="button" class="switch" aria-expanded={listOpen} onmousedown={keepFocus} onclick={toggleList}>
-				<span class="flex-auto">Deleted photos ({count.toLocaleString()})</span>
+				<span class="flex-auto">Deleted media ({count.toLocaleString()})</span>
 				<Icon path={listOpen ? mdiChevronUp : mdiChevronDown} size="1.6rem" class="flex-none" ariaHidden />
 			</button>
 			{#if listOpen}
@@ -672,14 +672,14 @@
 		cursor: pointer;
 		background: color-mix(in srgb, currentColor 14%, transparent);
 	}
-	#shield[aria-checked='true'] {
+	#shield[aria-checked='false'] {
 		background: #8e3b3b;
 		color: #fff;
 	}
-	#shield[aria-checked='true'] .track {
+	#shield[aria-checked='false'] .track {
 		background: #fff;
 	}
-	#shield[aria-checked='true'] .track::after {
+	#shield[aria-checked='false'] .track::after {
 		background: #8e3b3b;
 	}
 	.track {

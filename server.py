@@ -40,7 +40,7 @@ FIXED = {"showClock": False, "showImageDesc": False, "showPeopleDesc": False,
 class Library:
     """The photos of all sources. Each source is a folder tree with a name, and can be turned off."""
     WORD, EXTENSIONS, TOP = "photo", EXTENSIONS, "All folders"  # TOP is the name of the first page of the gallery
-    TRASH = ""  # where they go in the folder for deleted photos
+    TRASH = ""  # where they go in the folder for deleted media
 
     def __init__(self, folders, parent, rescan_seconds, off, default, trash, favorites=None):
         self.folders = folders  # name: folder, for those given one by one
@@ -269,7 +269,7 @@ class Library:
         return kind if kind in self.types else ""
 
     def delete(self, key, version, default_only):
-        """Moves a photo to the trash folder. Returns its entry in the list of deleted photos.
+        """Moves a photo to the trash folder. Returns its entry in the list of deleted media.
 
         ValueError says why it can't be done. The photo is still in its place then.
         """
@@ -298,7 +298,7 @@ class Library:
         return text
 
     def undelete(self, item):
-        """Puts a photo from the list of deleted photos back in its folder. ValueError says why it can't be done."""
+        """Puts a photo from the list of deleted media back in its folder. ValueError says why it can't be done."""
         with self.free_to_delete():
             item = self.trash.find(item["id"], None)  # or someone else has put it back meanwhile
             root = self.roots.get(item["source"])
@@ -731,7 +731,7 @@ class Library:
                 self.trash.save()
 
     def clear_deleted(self):
-        """Empties only the list of deleted photos. All files stay where they are."""
+        """Empties only the list of deleted media. All files stay where they are."""
         if self.job.get("running"):
             raise ValueError("Photos are still being deleted or put back. Try again when that is done.")
         for item in list(self.trash.items):
@@ -823,12 +823,12 @@ class Videos(Library):
 
     def __init__(self, parent, rescan_seconds, off, default, photos, favorites):
         super().__init__({}, parent, rescan_seconds, off, default, photos.trash, favorites)
-        # Both use the same list of deleted photos, so only one of them can change it at a time
+        # Both use the same list of deleted media, so only one of them can change it at a time
         self.lock, self.deleting, self.jobs = photos.lock, photos.deleting, photos.jobs
 
     def words(self, text):
-        """The messages about deleting are the same ones, but the folder is still the one for deleted photos."""
-        return re.sub(r"(?<!deleted )\b([Pp])hoto", lambda x: "Video" if x[1] == "P" else "video", text)
+        """The messages about deleting are the same ones"""
+        return re.sub(r"\b([Pp])hoto", lambda x: "Video" if x[1] == "P" else "video", text)
 
     def plan_delete(self, folders, photos, default_only):
         if folders:
@@ -951,7 +951,7 @@ def version_of(path):
         return ""
 
 
-LISTED = 50  # deleted photos that can be put back on the screen
+LISTED = 50  # deleted media that can be put back on the screen
 NEARBY = 30  # photos on each side that a screen gets to go through
 TIDY_AFTER = 10  # seconds after a delete, when its undo is over
 TIDY_MANY_AFTER = 15  # the same for many files at once, whose undo shows longer
@@ -1042,7 +1042,7 @@ def size_in(version):
 
 
 class Trash:
-    """The folder for deleted photos. Nothing in here ever removes a photo that wasn't copied there first."""
+    """The folder for deleted media. Nothing in here ever removes a photo that wasn't copied there first."""
     MOUNT = Path("/deleted")  # in the container
     LEFTOVERS = ("thumbs.db", "desktop.ini", ".ds_store")  # and "._" files, which computers make by themselves
     LEFTOVER_FOLDER = "@eaDir"
@@ -1050,7 +1050,7 @@ class Trash:
     def __init__(self, folder, list_path):
         self.folder, self.list_path = folder, list_path
         self.records = list_path.with_name("deleted-together")  # a file for each entry of many files, with a line for each of them
-        self.items = []  # the last deleted photos, newest first
+        self.items = []  # the last deleted media, newest first
         self.watch = None  # called with the number of bytes while a file is copied and compared, and can stop that
         try:
             items = json.loads(list_path.read_text())
@@ -1059,7 +1059,7 @@ class Trash:
         except FileNotFoundError:
             pass
         except (OSError, ValueError, AttributeError, TypeError) as error:
-            print(f"Can't read the list of deleted photos: {error}")
+            print(f"Can't read the list of deleted media: {error}")
 
     def save(self):
         try:
@@ -1071,7 +1071,7 @@ class Trash:
                 if re.fullmatch(r"[0-9a-f]{16}", file.stem) and file.stem not in listed:
                     file.unlink()
         except OSError as error:
-            print(f"Can't save the list of deleted photos: {error}")
+            print(f"Can't save the list of deleted media: {error}")
 
     # Many files that were deleted together are one entry. It has a `count`, and its photo and copy are those of
     # the first file. All files are in a file of their own, where a line is added for each one that is moved.
@@ -1085,8 +1085,8 @@ class Trash:
             self.records.mkdir(exist_ok=True)
             self.record(item, moved)
         except OSError as error:  # it is safe in the folder, but can only be put back by hand
-            print(f"Can't save the list of deleted photos: {error}")
-            raise NoSpace("The list of deleted photos can't be saved, so nothing more was deleted")
+            print(f"Can't save the list of deleted media: {error}")
+            raise NoSpace("The list of deleted media can't be saved, so nothing more was deleted")
         item["count"] += 1
         if not item["photo"]:
             item.update({k: moved[k] for k in ("photo", "copy", "version")})
@@ -1097,7 +1097,7 @@ class Trash:
         try:
             self.record(item, {"back": file["copy"]})
         except OSError as error:
-            print(f"Can't save the list of deleted photos: {error}")
+            print(f"Can't save the list of deleted media: {error}")
 
     def files_of(self, item):
         files = {}
@@ -1113,7 +1113,7 @@ class Trash:
                     else:
                         files[file["copy"]] = file
         except OSError as error:
-            print(f"Can't read the list of deleted photos: {error}")
+            print(f"Can't read the list of deleted media: {error}")
         return list(files.values())
 
     def refresh(self, item):
@@ -1150,18 +1150,18 @@ class Trash:
     def find(self, name, only):
         item = next((x for x in self.listing(only) if x["id"] == name), None)
         if not item:
-            raise ValueError(self.problem() or "That photo isn't in the folder for deleted photos anymore")
+            raise ValueError(self.problem() or "That photo isn't in the folder for deleted media anymore")
         return item
 
     def problem(self):
         """Why nothing can be deleted, or an empty text."""
         if not self.folder:
-            return "No folder for deleted photos is set."
+            return "No folder for deleted media is set."
         if not os.path.isdir(self.folder) or (self.folder == self.MOUNT and not self.is_mounted()):
-            return ("Add a path for deleted photos to the container first, with the container path /deleted "
+            return ("Add a path for deleted media to the container first, with the container path /deleted "
                     "and Read/Write access.")
         if not os.access(self.folder, os.W_OK | os.X_OK):
-            return "The app can't write to the folder for deleted photos. Set it to Read/Write, and check its permissions."
+            return "The app can't write to the folder for deleted media. Set it to Read/Write, and check its permissions."
         return ""
 
     def is_mounted(self):
@@ -1239,13 +1239,13 @@ class Trash:
             return final
         except (OSError, ValueError) as error:
             if final and not temp and not self.is_there(name, place):
-                raise ValueError("The original is gone, so its copy stays in the folder for deleted photos")
+                raise ValueError("The original is gone, so its copy stays in the folder for deleted media")
             self.take_back((temp, final), made)
             if isinstance(error, ValueError):
                 raise
             print(f"Could not delete a photo: {error}")
             if error.errno in (errno.ENOSPC, errno.EDQUOT):
-                raise NoSpace("There is no space left in the folder for deleted photos. The photo was not deleted.")
+                raise NoSpace("There is no space left in the folder for deleted media. The photo was not deleted.")
             raise ValueError(f"The photo was not deleted: {error.strerror}")
         finally:
             os.close(original)
@@ -1309,12 +1309,12 @@ class Trash:
         try:
             original = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         except OSError:
-            raise ValueError("That photo can't be read in the folder for deleted photos")
+            raise ValueError("That photo can't be read in the folder for deleted media")
         made, temp, final = [], None, None
         try:
             info = os.fstat(original)
             if item["version"] != f"{info.st_mtime_ns}-{info.st_size}":
-                raise ValueError("That photo has changed in the folder for deleted photos, so it was not put back")
+                raise ValueError("That photo has changed in the folder for deleted media, so it was not put back")
             if os.statvfs(root).f_flag & os.ST_RDONLY:
                 raise ValueError(f"The source {item['source']} is read-only now, so the photo can't be put back")
             folder = self.make_folder(root, item["inside"] or ".", made)
@@ -2222,7 +2222,7 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
             self.json({"id": item["id"], "count": len(self.deleted(client))})
 
         def after_delete(self, path, version):
-            print(f"Moved to the deleted photos: {path}")
+            print(f"Moved to the deleted media: {path}")
             cache.remove([copy_name(path, version, size) for size in {*GRID_SIZES, settings["maxImageSize"]}] + Previews.names(path, version))
 
         def delete_many(self, path, body):
@@ -2290,7 +2290,7 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
             self.json({"photo": item["photo"], "count": len(self.deleted(client))})
 
         def show_deleted(self, name, client):
-            """The list of deleted photos, or with a name the preview of one."""
+            """The list of deleted media, or with a name the preview of one."""
             if not settings["destructive"]:
                 return self.send(b"Destructive mode is off", "text/plain", 403)
             items = self.deleted(client)

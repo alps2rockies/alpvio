@@ -9,11 +9,12 @@
   :root { color-scheme: light dark; accent-color: var(--accent); }
   :root[data-theme=day] { color-scheme: light; }
   :root[data-theme=night] { color-scheme: dark; }
-  body { font: 16px system-ui, sans-serif; max-width: 32rem; margin: 2rem auto; padding: 0 16px; }
+  body { font: 16px system-ui, sans-serif; max-width: 32rem; margin: 2rem auto 1rem; padding: 0 16px; }
   label, .field { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin: .6rem 0; }
   input, select, button { font: inherit; padding: .35rem .6rem; }
   input:not([type=checkbox]), select { width: 12rem; box-sizing: border-box; }
   fieldset { border: 1px solid #8886; border-radius: 8px; margin: 0 0 1rem; min-width: 0; }
+  fieldset > :last-child { margin-bottom: 0; }
   output { font-variant-numeric: tabular-nums; margin-left: auto; }
   .grow { flex: 1; min-width: 0; margin: 0; }
   #theme { flex: none; line-height: 0; }
@@ -45,11 +46,11 @@
   /* Checkboxes side by side, each in front of its text */
   .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 0 1rem; }
   .pair .field { flex-direction: row-reverse; justify-content: flex-end; gap: .75rem; }
-  /* Zoom and Pan */
-  .halves { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
-  .halves .hint { grid-column: 1 / -1; margin: -.5rem 0 0; }
-  .halves .field:has(:disabled) { opacity: .5; }
-  .halves .field { flex-direction: row-reverse; justify-content: flex-end; gap: .75rem; margin: 0; }
+  /* Zoom, Pan and Fill */
+  .in-row { display: flex; flex-wrap: wrap; gap: .5rem 2rem; margin: .6rem 0; }
+  .in-row .hint { width: 100%; margin: 0; }
+  .in-row .field:has(:disabled) { opacity: .5; }
+  .in-row .field { flex-direction: row-reverse; justify-content: flex-end; gap: .75rem; margin: 0; }
   /* The main sliders: "Text: value" with the full width below for the slider */
   .stacked { flex-wrap: wrap; justify-content: flex-start; gap: .3rem; }
   .stacked > span:first-child::after { content: ":"; }
@@ -68,20 +69,19 @@
     input[type=range]::-moz-range-thumb { width: 1.75rem; height: 1.75rem; border: 0; border-radius: 50%; background: var(--accent); }
   }
   .hint { font-size: .85rem; opacity: .75; }
-  /* Wide displays: screens on the left, their settings in one list on the right */
+  /* Wide displays: screens, photos and the buttons on the left, the settings in one list on the right */
   @media (min-width: 60rem) {
     body.signed-in { max-width: 80rem; padding: 0 2rem; }
-    #settings { display: grid; grid-template-columns: minmax(24rem, 2fr) 3fr; grid-template-rows: auto 1fr; gap: 0 1.5rem; align-items: start; }
-    #fields { grid-area: 1 / 2 / span 2; }
-    #settings .actions { grid-column: 1 / -1; }
+    #settings { display: grid; grid-template-columns: minmax(24rem, 2fr) 3fr; grid-template-rows: auto auto 1fr; gap: 0 1.5rem; align-items: start; }
+    #fields { grid-area: 1 / 2 / span 3; }
   }
-  .actions { display: flex; flex-wrap: wrap; gap: .5rem 2rem; margin: 1rem 0; }
-  .actions > :last-child { margin-left: auto; }
-  /* Phones: all four buttons on one line */
+  .buttons { display: flex; flex-wrap: wrap; gap: .5rem; }
+  #actions { margin-top: -.5rem; }
+  .buttons .hint { width: 100%; margin: 0; }
+  /* Phones: each row of buttons on one line */
   @media (max-width: 30rem) {
-    .actions, .actions span { gap: .35rem; }
-    .actions span { display: flex; }
-    .actions button { font-size: .8rem; padding: .35rem .3rem; min-height: 2.75rem; white-space: nowrap; }
+    .buttons { gap: .35rem; }
+    .buttons button { flex: 1 1 auto; min-height: 2.75rem; padding: .35rem .3rem; font-size: .8rem; white-space: nowrap; }
   }
   .with-text { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .75rem; margin: .6rem 0; }
   .with-text span { flex: 1 1 9rem; }
@@ -103,7 +103,9 @@
   #deleted li div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   #deleted img { flex: none; width: 4rem; height: 4rem; object-fit: cover; border-radius: 6px; background: #8883; }
   #deleted small { display: block; opacity: .75; }
-  #message { min-height: 1.4em; }
+  #message { margin: 0; }
+  /* Always in view, because it can be about something further up */
+  #message:not(:empty) { position: sticky; bottom: 0; padding: .6rem 0; background: Canvas; }
 </style>
 <form id="login">
   <label>Admin password <input type="password" id="password" required autocomplete="current-password"></label>
@@ -111,7 +113,7 @@
   <button>Sign in</button>
 </form>
 <div id="panel" hidden>
-  <form id="settings">
+  <form id="settings" novalidate>
     <fieldset>
       <legend>Screens</legend>
       <div class="field">
@@ -121,10 +123,11 @@
       <p class="hint" id="target-hint"></p>
       <div id="device" hidden>
         <label>Screen name <input id="name" maxlength="40"></label>
-        <p>
-          <button type="button" id="reset">Use shared settings</button>
-          <button type="button" id="remove">Remove screen</button>
-        </p>
+      </div>
+      <div class="buttons">
+        <button type="button" id="reset">Use shared settings</button>
+        <button type="button" id="remove">Remove screen</button>
+        <button>Save</button>
       </div>
     </fieldset>
     <div id="fields"></div>
@@ -134,15 +137,14 @@
         <span id="sources-title">Photo sources</span>
         <p id="problem" role="alert" hidden></p>
         <div id="sources" class="sources"></div>
-        <p class="hint" id="default-hint">A screen shows only the Default source while the shield in its menu at the top left is on.</p>
       </div>
       <div role="group" aria-labelledby="video-sources-title" id="videos" hidden>
         <span id="video-sources-title">Video sources</span>
         <div id="video-sources" class="sources"></div>
-        <p class="hint" id="video-hint">Videos are in the gallery only. While the shield is on, a screen shows only the Default video source, or no videos if none is chosen.</p>
       </div>
+      <p class="hint" id="default-hint">While the shield is on, a screen shows only the Default photo source and the Default video source, or no videos if none is chosen.</p>
       <label>Destructive mode <input type="checkbox" id="destructive"></label>
-      <p class="hint">Moves photos and videos to your folder for deleted photos: with the Delete key or the trash button when one is open, or in the gallery. Folders of photos can be deleted as a whole, but not folders of videos. Works only in browsers signed in here.</p>
+      <p class="hint">Moves photos and videos to your designated folder for deleted media.</p>
       <p class="hint" id="delete-problem" role="status" hidden></p>
       <p id="deleted-row"><button type="button" id="show-deleted"></button> <button type="button" id="clear-deleted">Clear list</button></p>
       <label class="field"><span>Check for new photos every</span>
@@ -165,25 +167,24 @@
         <span id="cache-used"></span>
       </div>
     </fieldset>
-    <div class="actions">
-      <span><button>Save</button> <button type="button" id="open">Back to Photos</button></span>
-      <span>
-        <button type="button" id="logout">Sign out</button>
-        <button type="button" id="logout-all">Sign out all</button>
-      </span>
+    <div class="buttons" id="actions">
+      <button type="button" id="open">Back to Media</button>
+      <button type="button" id="logout">Sign out</button>
+      <button type="button" id="logout-all">Sign out all</button>
+      <p class="hint">These save your changes first, and so does choosing another screen. Ctrl+S saves at any time.</p>
     </div>
   </form>
 </div>
 <p id="message" role="status"></p>
 <dialog id="deleted" aria-labelledby="deleted-title">
   <header>
-    <h2 id="deleted-title">Deleted photos</h2>
+    <h2 id="deleted-title">Deleted media</h2>
     <button type="button" id="close-deleted">Close</button>
   </header>
   <p id="deleted-message" role="status"></p>
   <ul id="deleted-photos"></ul>
   <p id="deleted-empty">Nothing to put back.</p>
-  <p class="hint">Shows the last 50. Older ones are still in your folder for deleted photos.</p>
+  <p class="hint">Shows the last 50. Older ones are still in your folder for deleted media.</p>
 </dialog>
 <script>
 const SHAPES = { "9:16": 9 / 16, "2:3": 2 / 3, "3:4": 3 / 4, "4:5": 4 / 5, "1:1": 1, "5:4": 5 / 4, "4:3": 4 / 3,
@@ -312,7 +313,7 @@ const GROUPS = {
     ["borderSize", "Border size", "range", { max: 40 }],
     ["imageZoom", "Zoom", "checkbox"],
     ["imagePan", "Pan", "checkbox"],
-    ["imageFill", "Crop Images / Fill Frame", "checkbox"],
+    ["imageFill", "Fill", "checkbox"],
   ],
   Favorites: [
     ["favoriteOrder", "Order of the types", "order"], // changed with the arrows in the list below
@@ -560,11 +561,11 @@ for (const [title, fields] of Object.entries(GROUPS)) {
   }
 }
 
-const zoomAndPan = Object.assign(document.createElement("div"), { className: "halves" });
-labels.imageZoom.before(zoomAndPan);
-zoomAndPan.append(labels.imageZoom, labels.imagePan);
-const movingHint = Object.assign(document.createElement("p"), { id: "moving-hint", className: "hint", textContent: "Off at grid size 17 and up" });
-zoomAndPan.append(movingHint);
+const moving = Object.assign(document.createElement("div"), { className: "in-row" });
+labels.imageZoom.before(moving);
+moving.append(labels.imageZoom, labels.imagePan, labels.imageFill);
+const movingHint = Object.assign(document.createElement("p"), { id: "moving-hint", className: "hint", textContent: "Zoom and Pan are off at grid size 17 and up" });
+moving.append(movingHint);
 
 inputs.cacheLimit = $("cache-limit");
 labels.cacheLimit = $("cache-limit").parentElement;
@@ -695,7 +696,7 @@ function render() {
   $("target").replaceChildren(new Option("All screens (shared settings)", ""), ...data.devices.map((item) =>
     new Option(item.name + (item.id === thisScreen ? " (this browser)" : ""), item.id)));
   $("target").value = target;
-  $("device").hidden = !device;
+  $("device").hidden = $("reset").hidden = $("remove").hidden = !device;
   $("name").required = !!device;
   $("name").value = device ? device.name : "";
   $("target-hint").textContent = device
@@ -774,7 +775,7 @@ function showList(kind) {
   const looking = isPhotos ? data.looking : data.videosLooking;
   const chosen = kind.chosen ?? data.settings[kind.main];
   const hasShield = data.sources.length !== 1; // it has nothing to hide otherwise
-  $(isPhotos ? "default-hint" : "video-hint").hidden = !hasShield;
+  $("default-hint").hidden = !hasShield;
   // One that isn't there now is listed too, so that it can be cleared
   const missing = hasShield && chosen && !sources.some(({ name }) => name === chosen) ? [{ name: chosen, missing: true }] : [];
   $(isPhotos ? "sources" : "video-sources").replaceChildren(...[...sources, ...missing].map((source) => {
@@ -853,18 +854,18 @@ async function run(path, body, done) {
     $("message").textContent = done || "";
     return true;
   } catch (error) {
-    $("message").textContent = error.message;
+    $("message").textContent = error instanceof TypeError ? "No connection to the server." : error.message;
     return false;
   }
 }
 
-// For buttons that act at once: keeps other edits that have not been saved yet
-async function runKeepingEdits(path, body, done) {
-  const edits = Object.values(inputs).filter((input) => read(input) !== input.shown)
+// For buttons that act at once: keeps other edits that have not been saved yet, or only those of some settings
+async function runKeepingEdits(path, body, done, keys = Object.keys(inputs)) {
+  const edits = keys.map((key) => inputs[key]).filter((input) => read(input) !== input.shown)
     .map((input) => [input, input.type === "checkbox" ? input.checked : input === inputs.transition ? read(input) : input.value]);
   const name = $("name").value;
   const before = KINDS.map(({ edits, chosen }) => ({ edits, chosen }));
-  await run(path, body, done);
+  const worked = await run(path, body, done);
   KINDS.forEach((kind, i) => Object.assign(kind, before[i]));
   showSources();
   for (const [input, value] of edits) {
@@ -875,6 +876,7 @@ async function runKeepingEdits(path, body, done) {
   if (target) $("name").value = name;
   showAccent();
   showLayout();
+  return worked;
 }
 
 $("login").onsubmit = async (event) => {
@@ -895,48 +897,111 @@ $("login").onsubmit = async (event) => {
   }
   run("settings");
 };
+
+const isRenamed = () => !!target && $("name").value !== data.devices.find((item) => item.id === target)?.name;
+const hasChanges = () => isRenamed() || Object.values(inputs).some((input) => read(input) !== input.shown)
+  || Object.keys(changedSources()).length > 0;
+
+// Returns whether everything is saved. If not, the edits are still there and the message says why.
+async function save() {
+  $("message").textContent = "";
+  if (!hasChanges()) return true;
+  const wrong = $("settings").querySelector("input:invalid");
+  if (wrong) {
+    $("message").textContent = `${wrong.labels[0].textContent.trim()}: ${wrong.validationMessage}`;
+    return false;
+  }
+  const own = {}, shared = changedSources();
+  for (const [key, input] of Object.entries(inputs)) {
+    // Only what was changed, so that a screen follows the shared settings otherwise
+    if (read(input) === input.shown) continue;
+    (target && !SERVER_ONLY.includes(key) ? own : shared)[key] = input.isList ? listOf(input) : read(input);
+  }
+  const done = "Saved. Frames will update within a minute.";
+  // The shared settings aren't part of a screen's, so they are saved on their own
+  if (isRenamed() || Object.keys(own).length) {
+    const body = { id: target, name: $("name").value, settings: own };
+    if (!await runKeepingEdits("device", body, done, SERVER_ONLY)) return false;
+  }
+  return !Object.keys(shared).length || run("settings", shared, done);
+}
+
+// Nothing can be changed meanwhile, because the page shows the server's answer after that
+async function saveNow() {
+  const focused = document.activeElement;
+  $("settings").inert = true;
+  const saved = await save();
+  $("settings").inert = false;
+  if (!saved && session) $("message").textContent = `Not saved. ${$("message").textContent}`;
+  const wrong = !saved && $("settings").querySelector("input:invalid");
+  if (wrong) wrong.reportValidity();
+  else focused?.focus({ preventScroll: true });
+  return saved;
+}
+
 $("settings").onsubmit = async (event) => {
   event.preventDefault();
-  const changes = {};
-  const toSend = (input) => (input.isList ? listOf(input) : read(input));
-  for (const [key, input] of Object.entries(inputs)) {
-    if (target && SERVER_ONLY.includes(key)) continue;
-    // Only what was changed, so that a screen follows the shared settings otherwise
-    if (read(input) !== input.shown) changes[key] = toSend(input);
-  }
-  const sources = changedSources();
-  const done = "Saved. Frames will update within a minute.";
-  if (!target) return run("settings", { ...changes, ...sources }, done);
-  // These aren't part of a screen's settings, so they are saved on their own
-  const shared = SERVER_ONLY.filter((key) => read(inputs[key]) !== inputs[key].shown)
-    .map((key) => [key, toSend(inputs[key])]);
-  shared.push(...Object.entries(sources));
-  const saved = await run("device", { id: target, name: $("name").value, settings: changes }, done);
-  if (!shared.length || !saved) return;
-  await run("settings", Object.fromEntries(shared), done);
+  if (await saveNow() && !$("message").textContent) $("message").textContent = "Everything is saved.";
 };
+window.addEventListener("keydown", (event) => {
+  if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== "s" || $("panel").hidden) return;
+  event.preventDefault(); // the browser would save the page
+  if (!event.repeat && !$("settings").inert && !$("deleted").open) $("settings").requestSubmit();
+});
+$("settings").addEventListener("input", () => ($("message").textContent = "")); // it was about what was there before
+
+// Saves before something that would lose the edits. If that fails, the same again does it without saving.
+let failed = ""; // what was tried, and with which edits
+async function saveBefore(what, action) {
+  const attempt = () => JSON.stringify([what, target, $("name").value, Object.values(inputs).map(read), KINDS]);
+  if (failed !== attempt()) {
+    if (!await saveNow()) {
+      if (!session) return; // the sign-in has ended
+      failed = attempt();
+      $("message").textContent += ` To ${what} without saving, do it again.`;
+      return;
+    }
+  }
+  failed = "";
+  await action();
+}
+
+let leaving = false; // with the button, so there is nothing to ask
+window.addEventListener("pageshow", () => (leaving = false));
+window.addEventListener("beforeunload", (event) => {
+  if (leaving || $("panel").hidden || !hasChanges()) return;
+  event.preventDefault();
+  event.returnValue = true; // for older browsers
+});
+
 $("target").onchange = () => {
-  target = $("target").value;
-  forgetSources();
-  $("message").textContent = "";
-  render();
+  const next = $("target").value, name = $("target").selectedOptions[0].text;
+  $("target").value = target; // until the edits are saved
+  saveBefore(`open ${name}`, () => {
+    target = next;
+    forgetSources();
+    render();
+  });
 };
 $("theme").onclick = () => {
   const theme = MODES[mode].next;
   runKeepingEdits(target ? "device" : "settings", target ? { id: target, settings: { theme } } : { theme },
     "Saved. Frames will update within a minute.");
 };
-$("open").onclick = () => (location.href = "/");
-$("reset").onclick = () => run("device", { id: target, reset: true }, "This screen now follows the shared settings.");
-$("remove").onclick = () => run("device/remove", { id: target },
-  "Removed. A screen that is still open comes back with the shared settings.");
+$("open").onclick = () => saveBefore("go back", () => {
+  leaving = true;
+  location.href = "/";
+});
+$("reset").onclick = () => runKeepingEdits("device", { id: target, reset: true }, "This screen now follows the shared settings.", SERVER_ONLY);
+$("remove").onclick = () => runKeepingEdits("device/remove", { id: target },
+  "Removed. A screen that is still open comes back with the shared settings.", SERVER_ONLY);
 for (const button of document.querySelectorAll("[data-action]")) {
   button.onclick = () => runKeepingEdits(button.dataset.action, {}, "Done.");
 }
-// The deleted photos, to put back
+// The deleted media, to put back
 function showDeletedCount() {
   $("deleted-row").hidden = !data.settings.destructive;
-  $("show-deleted").textContent = `Deleted photos (${data.deleted})`;
+  $("show-deleted").textContent = `Deleted media (${data.deleted})`;
   $("clear-deleted").hidden = !data.deleted;
 }
 
@@ -1022,7 +1087,7 @@ $("clear-deleted").onclick = async () => {
   try {
     data.deleted = (await (await askDeleted("clear-deleted", {})).json()).count;
     showDeletedCount();
-    $("message").textContent = "List cleared. The photos are still in your folder for deleted photos.";
+    $("message").textContent = "List cleared. The files are still in your folder for deleted media.";
   } catch (error) {
     $("message").textContent = error.message;
   }
@@ -1041,8 +1106,8 @@ async function signOut(path, done) {
     $("message").textContent = "Not signed out. " + error.message;
   }
 }
-$("logout").onclick = () => signOut("logout", "Signed out.");
-$("logout-all").onclick = () => signOut("logout-all", "Signed out on every browser.");
+$("logout").onclick = () => saveBefore("sign out", () => signOut("logout", "Signed out."));
+$("logout-all").onclick = () => saveBefore("sign out all", () => signOut("logout-all", "Signed out on every browser."));
 if (session) run("settings");
 </script>
 </html>

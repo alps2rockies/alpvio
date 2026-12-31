@@ -214,7 +214,7 @@ const checkedAdminRequest = async (path: string, body?: object) => {
 	return res;
 };
 
-/** Returns its id in the list of deleted photos, and how many are in there. */
+/** Returns its id in the list of deleted media, and how many are in there. */
 export const deletePhoto = async (id: string, version: string): Promise<{ id: string; count: number }> =>
 	(await checkedAdminRequest('delete', { id, version })).json();
 
@@ -239,7 +239,7 @@ export interface Job {
 	failed: number;
 	reason: string; // why the last one failed
 	running: boolean;
-	item: string; // its id in the list of deleted photos
+	item: string; // its id in the list of deleted media
 	photos: string[]; // their ids, at the end
 	videos: boolean; // it is about videos
 	size: number; // of all files, in bytes

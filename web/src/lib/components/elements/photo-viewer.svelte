@@ -1105,7 +1105,7 @@
 		hideWhenStill();
 	}
 
-	// The symbol for deleted photos and its list are beside this, not in it
+	// The symbol for deleted media and its list are beside this, not in it
 	function onDeletedMove(event: Event) {
 		if ($viewedPhoto && (event.target as Element | null)?.closest?.('[data-deleted-photos]')) onPointerMove(event as PointerEvent);
 	}
