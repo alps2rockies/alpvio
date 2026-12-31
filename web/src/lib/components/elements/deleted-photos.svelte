@@ -12,8 +12,10 @@
 		onundo: (photo: string) => void;
 		/** Whether the symbol shows on a large photo. Without it, it shows with the menu button. */
 		symbol?: boolean;
+		/** How much higher the line with Undo is, because the trash can below it is */
+		lift?: string;
 	}
-	let { onundo, symbol }: Props = $props();
+	let { onundo, symbol, lift = '0px' }: Props = $props();
 
 	const UNDO_MS = 2000; // on a large photo
 	const UNDO_GALLERY_MS = 3000;
@@ -353,6 +355,7 @@
 			id="undo-line"
 			role="status"
 			class:in-gallery={$galleryOpen && !$viewedPhoto}
+			style:--lift={lift}
 			class="fixed left-1/2 z-1150 flex w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-4 rounded-lg px-4 py-1"
 			onpointerenter={onLineHover}
 			onpointerleave={onLineHover}
@@ -450,7 +453,7 @@
 	}
 	/* Above the trash can of a large photo, with a gap so that nobody presses the wrong one */
 	#undo-line {
-		bottom: 6.5rem;
+		bottom: calc(6.5rem + var(--lift));
 		background: rgb(0 0 0 / 80%);
 		color: #fff;
 		text-shadow: 0 0 3px rgb(0 0 0 / 80%);

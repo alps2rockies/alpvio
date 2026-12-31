@@ -501,8 +501,10 @@
 	function flyAway(photo: ViewedPhoto) {
 		gone = photo;
 		const { left, top, width: w, height: h } = box;
+		const can = document.getElementById('delete-photo')?.getBoundingClientRect();
+		const trashY = can ? can.top + can.height / 2 : height - trashBottom;
 		const from = `translate(${place.x}px, ${place.y}px) scale(${zoom})`;
-		const to = `translate(${width / 2 - left - w / 2}px, ${height - TRASH_BOTTOM - top - h / 2}px) scale(${30 / Math.max(w, h)})`;
+		const to = `translate(${width / 2 - left - w / 2}px, ${trashY - top - h / 2}px) scale(${30 / Math.max(w, h)})`;
 		flying = {
 			src: still ? '' : (preview?.url ?? shown?.url ?? photo.src),
 			style: `left: ${left}px; top: ${top}px; width: ${w}px; height: ${h}px; --from: ${from}; --to: ${to}; animation-duration: ${TRASH_MS}ms`
@@ -794,14 +796,23 @@
 	let controls = $state(false);
 	// The heart is at the top, and the position is below it
 	const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
-	const TRASH_BOTTOM = 3.2 * rem; // the middle of the trash can, from the bottom
+	// The "i" is at the bottom right, above the bar of a phone for swiping, and the names are at its left.
+	// The trash can goes up when they reach it.
+	const BOTTOM = 'max(0.75rem, env(safe-area-inset-bottom, 0px) + 0.25rem)';
+	const NAME_RIGHT = 3.35; // in rem
+	let nameWidth = $state(0);
+	const raised = $derived(
+		canDelete && nameShown && !!folder && width - NAME_RIGHT * rem - nameWidth < width / 2 + 2.5 * rem
+	);
+	const lift = $derived(raised ? `calc(${BOTTOM} + 0.75rem)` : '0px');
+	const trashBottom = $derived((raised ? 4.7 : 3.2) * rem); // its middle, from the bottom
 	let pointer: Point | undefined = $state.raw(); // the mouse
 	const middles = $derived({
 		previous: { x: 3 * rem, y: height / 2 },
 		next: { x: width - 3 * rem, y: height / 2 },
 		heart: { x: width / 2, y: 2.5 * rem },
-		folder: { x: width - 1.8 * rem, y: 1.8 * rem },
-		trash: { x: width / 2, y: height - TRASH_BOTTOM },
+		folder: { x: width - 1.8 * rem, y: height - 1.8 * rem },
+		trash: { x: width / 2, y: height - trashBottom },
 		deleted: { x: 1.8 * rem, y: 1.8 * rem }
 	});
 	const shows = (button: keyof typeof middles) => {
@@ -1031,7 +1042,7 @@
 
 <svelte:window bind:innerWidth={width} bind:innerHeight={height} />
 
-<DeletedPhotos bind:this={deletedPhotos} symbol={deletedShown} onundo={showAgain} />
+<DeletedPhotos bind:this={deletedPhotos} symbol={deletedShown} {lift} onundo={showAgain} />
 
 {#snippet arrow(way: 'previous' | 'next', label: string, path: string, position: string)}
 	<!-- Larger than the symbol, so that it is easy to hit. The same as those of the slideshow. -->
@@ -1113,9 +1124,9 @@
 			{@render arrow('next', 'Next photo in this folder', mdiChevronRight, 'right-0')}
 		{/if}
 		{#if folder && shows('folder')}
-			<!-- In line with the symbol for deleted photos. A click just beside it does nothing. -->
+			<!-- A click just beside it does nothing. -->
 			<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-			<div data-control="top" class="absolute top-0 right-0 p-3 pb-6 pl-6" onclick={(event) => use(event)} out:fade={leave}>
+			<div data-control="bottom" class="absolute right-0 bottom-0 pt-6 pr-3 pl-6" style="padding-bottom: {BOTTOM}" onclick={(event) => use(event)} out:fade={leave}>
 				<button
 					type="button"
 					id="show-folder"
@@ -1142,12 +1153,13 @@
 			</p>
 		{/if}
 		{#if nameShown && folder}
-			<!-- Beside the trash can, also on a narrow screen -->
+			<!-- At the left of the "i", also while that is hidden, and across the whole screen if needed -->
 			<p
 				id="folder-name"
 				role="status"
-				class="pointer-events-none absolute right-3 flex w-max items-center gap-[0.4em] rounded-md bg-frame-panel/65 px-1.5 py-0.5 text-[0.55rem] whitespace-nowrap text-frame-panel-text"
-				style="bottom: max(0.75rem, env(safe-area-inset-bottom, 0px) + 0.25rem); max-width: {canDelete ? 'calc(50vw - 3.75rem)' : 'calc(100vw - 1.5rem)'}"
+				bind:offsetWidth={nameWidth}
+				class="pointer-events-none absolute flex w-max translate-y-1/2 items-center gap-[0.4em] rounded-md bg-frame-panel/65 px-1.5 py-0.5 whitespace-nowrap text-frame-panel-text {isTouchDevice ? 'text-[0.55rem]' : 'text-[0.733rem]'}"
+				style="right: {NAME_RIGHT}rem; bottom: calc({BOTTOM} + 1.05rem); max-width: calc(100vw - {NAME_RIGHT + 0.75}rem)"
 				out:fade={{ duration: 500 }}
 			>
 				{#if parent}
@@ -1175,7 +1187,8 @@
 			<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 			<div
 				data-control="bottom"
-				class="absolute bottom-2 left-1/2 -translate-x-1/2 p-4"
+				class="absolute left-1/2 -translate-x-1/2 p-4 transition-[bottom] duration-200"
+				style="bottom: calc(0.5rem + {lift})"
 				onclick={(event) => use(event)}
 				out:fade={leave}
 			>
@@ -1187,7 +1200,7 @@
 				id="photo-message"
 				role="status"
 				class="pointer-events-none absolute left-1/2 w-max max-w-[90vw] -translate-x-1/2 rounded-lg bg-frame-panel px-4 py-2 text-center text-frame-panel-text"
-				style="bottom: {deletedPhotos?.isLineShown() ? 11 : 6}rem"
+				style="bottom: calc({deletedPhotos?.isLineShown() ? 11 : 6}rem + {lift})"
 			>
 				{message}
 			</p>
