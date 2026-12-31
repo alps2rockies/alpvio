@@ -7,7 +7,7 @@
 	import { cubicOut } from 'svelte/easing';
 	import { fade } from 'svelte/transition';
 	import { galleryState, onStep } from '$lib/hooks/galleryHistory';
-	import { MAC_NOTCH, WHEEL_CLOSES, WHEEL_PAUSE_MS, WHEEL_ROW_MS } from '$lib/constants/pinch';
+	import { isMouseWheel, MAC_NOTCH, RED_MS, TRASH_MS, wheelClicks, WHEEL_CLOSES, WHEEL_PAUSE_MS, WHEEL_ROW_MS } from '$lib/constants/pinch';
 	import { configStore } from '$lib/stores/config.store';
 	import { authSecretStore, clientIdentifierStore } from '$lib/stores/persist.store';
 	import { shieldPending } from '$lib/stores/shield.store';
@@ -29,6 +29,10 @@
 	const NAME_MS = 3000;
 	const IDLE_MS = 30000; // without any input, the slideshow goes on
 	const DOUBLE_CLICK_MS = 500;
+	const NEAR = 200; // how close the mouse comes to a button until it shows, in pixels, and less in a small window
+	const PAGE_STEP = 100; // how far a touchpad scrolls for one photo, in pixels
+	const PAGE_MS = 250; // and the shortest time between two of them
+	const MOST_PAGES = 5; // clicks of the wheel that wait for their photo
 	const MAX_BORDER = 40; // between photos, in pixels
 
 	const isTouchDevice = window.matchMedia('(hover: none) and (pointer: coarse)').matches;
@@ -86,7 +90,6 @@
 	let shownAt = Infinity; // when the photo was really drawn
 	let failed = false; // the photo from the slideshow can't be loaded again
 	let busy = $state(false); // going to another photo, or deleting this one
-	let deleting = $state(false);
 	let around: Promise<api.PhotoAround> | undefined; // the photos beside the one on screen
 	const loaded = new Map<string, Promise<Copy>>(); // the photos beside it, so that they show at once
 
@@ -113,17 +116,30 @@
 
 	async function toggleHeart() {
 		const photo = $viewedPhoto;
-		if (!photo || favorite === undefined || invisible) return;
+		if (photo && favorite === undefined) await around?.catch(() => {}); // the photo has just appeared
+		if (!photo || $viewedPhoto !== photo || favorite === undefined || invisible) return;
 		const on = !favorite;
 		favorite = on;
+		flashHeart(on);
 		try {
 			await api.markFavorites([], [photo.id], on);
 			$heartChanged = { photo: photo.id, on };
 		} catch (err) {
 			if ($viewedPhoto !== photo) return;
 			favorite = !on;
+			flash = undefined;
 			say((err as Error).message);
 		}
+	}
+
+	// It shows for a moment when the key F has changed it, and is red after it was given
+	let flash: 'on' | 'off' | undefined = $state();
+	let flashTimer: number | undefined;
+
+	function flashHeart(on: boolean) {
+		flash = on ? 'on' : 'off';
+		window.clearTimeout(flashTimer);
+		flashTimer = window.setTimeout(() => (flash = undefined), RED_MS);
 	}
 
 	let canDelete = $state(false);
@@ -131,6 +147,8 @@
 	let messageTimer: number | undefined;
 
 	function open(photo: ViewedPhoto) {
+		pages = 0;
+		flash = undefined;
 		closable = false;
 		hidden = false;
 		shown = undefined;
@@ -281,6 +299,7 @@
 				await image.decode();
 				if (!still()) return true;
 				loaded.delete(id);
+				flash = undefined;
 				const photo = { ...from!, id, src: copy.url, ratio: image.naturalWidth / image.naturalHeight };
 				$viewedPhoto = photo;
 				show(copy);
@@ -324,6 +343,38 @@
 		} finally {
 			busy = false;
 		}
+	}
+
+	// The wheel goes one photo for each click, also when it turns faster than they load
+	let pages = 0;
+	let paging = false;
+	let scrolled = 0;
+	let pagedAt = -Infinity;
+
+	async function turnPages(count: number) {
+		if (pages * count < 0) pages = 0;
+		pages = Math.max(-MOST_PAGES, Math.min(MOST_PAGES, pages + count));
+		if (paging) return;
+		paging = true;
+		while (pages && $viewedPhoto && !busy) {
+			const way = Math.sign(pages);
+			pages -= way;
+			await go(way > 0 ? 'next' : 'previous');
+		}
+		pages = 0;
+		paging = false;
+	}
+
+	function scrollPages(event: WheelEvent) {
+		if (isMouseWheel(event)) return turnPages(wheelClicks(event));
+		const now = performance.now();
+		if (now - pagedAt < PAGE_MS) return;
+		if (scrolled * event.deltaY < 0) scrolled = 0;
+		scrolled += event.deltaY;
+		if (Math.abs(scrolled) < PAGE_STEP) return;
+		turnPages(Math.sign(scrolled));
+		scrolled = 0;
+		pagedAt = now;
 	}
 
 	function startScrub() {
@@ -437,12 +488,36 @@
 		}, () => {});
 	}
 
+	// A copy of the photo shrinks into the trash can, so that nothing has to wait for it
+	interface Flying {
+		src: string;
+		style: string;
+	}
+	let flying: Flying | undefined = $state.raw();
+	let flyingTimer: number | undefined;
+	let gone: ViewedPhoto | undefined = $state.raw(); // hidden, because it is deleted or makes way for another one
+	const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+	function flyAway(photo: ViewedPhoto) {
+		gone = photo;
+		const { left, top, width: w, height: h } = box;
+		const from = `translate(${place.x}px, ${place.y}px) scale(${zoom})`;
+		const to = `translate(${width / 2 - left - w / 2}px, ${height - TRASH_BOTTOM - top - h / 2}px) scale(${30 / Math.max(w, h)})`;
+		flying = {
+			src: still ? '' : (preview?.url ?? shown?.url ?? photo.src),
+			style: `left: ${left}px; top: ${top}px; width: ${w}px; height: ${h}px; --from: ${from}; --to: ${to}; animation-duration: ${TRASH_MS}ms`
+		};
+		window.clearTimeout(flyingTimer);
+		flyingTimer = window.setTimeout(() => (flying = undefined), 2 * TRASH_MS);
+	}
+
 	async function remove() {
 		const photo = $viewedPhoto;
 		if (!photo || !isDeletable()) return;
 		if (!shown) return say(failed ? "This photo can't be loaded, so it can't be deleted." : 'One moment, the photo is still loading.');
-		busy = deleting = true;
+		busy = true;
 		message = '';
+		flyAway(photo);
 		try {
 			const next = (await around!.catch(() => undefined))?.next ?? '';
 			if ($viewedPhoto !== photo || invisible) return;
@@ -451,14 +526,15 @@
 			removed = photo;
 			deletedPhotos?.deleted(id, photo.id, count);
 			if ($viewedPhoto !== photo) return;
-			deleting = false;
 			// It is gone, so it must not stay on screen without another one
 			if (!(await goTo(next, 'next'))) close();
 			else if ($viewedPhoto === photo) close();
 		} catch (err) {
+			flying = undefined;
 			if ($viewedPhoto) say((err as Error).message);
 		} finally {
-			busy = deleting = false;
+			busy = false;
+			gone = undefined;
 		}
 	}
 
@@ -471,10 +547,12 @@
 		loaded.delete(id);
 		if ($viewedPhoto) {
 			busy = true;
+			gone = $viewedPhoto; // so that the other one fades in
 			try {
 				await goTo(id, 'next');
 			} finally {
 				busy = false;
+				gone = undefined;
 			}
 		} else if (removed?.id === id) {
 			const copy = await loadBeside(id).catch(() => undefined);
@@ -567,15 +645,16 @@
 		wait();
 	}
 
-	// Pinching on a touchpad arrives as the wheel with Control, in small steps
+	// With Control it zooms. Pinching on a touchpad arrives as that too, in small steps.
 	function onWheel(event: WheelEvent) {
 		event.preventDefault();
 		let pixels = event.deltaY;
 		if (event.deltaMode !== WheelEvent.DOM_DELTA_PIXEL) pixels *= 33;
 		else if (pixels % MAC_NOTCH === 0) pixels = Math.sign(pixels) * Math.max(100, Math.abs(pixels));
 		if (!pixels || invisible) return;
-		if (closesByWheel(event.ctrlKey && Math.abs(pixels) < 50 ? pixels * 5 : pixels)) return close();
-		const step = Math.max(-0.4, Math.min(0.4, -pixels * (event.ctrlKey ? 0.01 : 0.002)));
+		if (!event.ctrlKey) return scrollPages(event);
+		if (closesByWheel(Math.abs(pixels) < 50 ? pixels * 5 : pixels)) return close();
+		const step = Math.max(-0.4, Math.min(0.4, -pixels * (isMouseWheel(event) ? 0.002 : 0.01)));
 		const at = { x: event.clientX, y: event.clientY };
 		zoomTo(zoom * Math.exp(step), at, at);
 		startGesture(); // the mouse button may be down
@@ -713,20 +792,38 @@
 		if (nameShown) nameTimer = window.setTimeout(() => (nameShown = false), NAME_MS);
 	}
 
-	// The arrows and the other buttons show while the mouse moves, or is on one of them. On touch
-	// screens, they show at first and after a tap on the photo.
+	// Each arrow and button shows while the mouse moves close to it, or is on it. On touch screens, all of
+	// them show at first and after a tap on the photo.
 	let others = $state(false); // there are more photos in this folder
 	let controls = $state(false);
 	// The heart is at the top, below the line with Undo, and the names and the position are below both, in rem
 	const lineHeight = $derived(deletedPhotos?.isLineShown() ? 4.25 : 0);
-	const heartShown = $derived(favorite !== undefined && controls);
-	const textTop = $derived(lineHeight + (heartShown ? 5 : 0.75));
+	const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+	const TRASH_BOTTOM = 3.2 * rem; // the middle of the trash can, from the bottom
+	let pointer: Point | undefined = $state.raw(); // the mouse
+	const middles = $derived({
+		previous: { x: 3 * rem, y: height / 2 },
+		next: { x: width - 3 * rem, y: height / 2 },
+		heart: { x: width / 2, y: (lineHeight + 2.5) * rem },
+		folder: { x: width - 1.8 * rem, y: 1.8 * rem },
+		trash: { x: width / 2, y: height - TRASH_BOTTOM }
+	});
+	const shows = (button: keyof typeof middles) => {
+		if (!controls || !pointer) return controls;
+		const { x, y } = middles[button];
+		return Math.hypot(pointer.x - x, pointer.y - y) < Math.min(NEAR, 0.3 * Math.min(width, height));
+	};
+	const heartShown = $derived(favorite !== undefined && (!!flash || shows('heart')));
+	const trashShown = $derived(canDelete && (!!flying || shows('trash')));
+	// With a mouse, there is always room for the heart, so that the text doesn't jump when it comes and goes
+	const textTop = $derived(lineHeight + (heartShown || pointer || !isTouchDevice ? 5 : 0.75));
 	// Phones have their camera at the top, and most of them say how much room it needs
 	const belowCamera = isTouchDevice ? 'max(12px, env(safe-area-inset-top, 0px))' : '0px';
 	let controlsTimer: number | undefined;
 	let onControl = false; // a finger is on one of them
 
 	function showControls() {
+		pointer = undefined;
 		controls = true;
 		window.clearTimeout(controlsTimer);
 		controlsTimer = window.setTimeout(() => {
@@ -745,6 +842,7 @@
 		controls = true;
 		window.clearTimeout(controlsTimer);
 		const { clientX: x, clientY: y } = event;
+		pointer = { x, y };
 		controlsTimer = window.setTimeout(() => {
 			controls = !!document.elementFromPoint(x, y)?.closest('#photo-viewer [data-control]');
 		}, CONTROLS_MS);
@@ -878,6 +976,9 @@
 		else if (event.key === 'ArrowLeft') go('previous');
 		else if (event.key === 'Delete') {
 			if (!event.repeat) deleteKey();
+		} else if (event.key.toLowerCase() === 'f' && !event.ctrlKey && !event.altKey && !event.metaKey) {
+			if ((event.target as Element | null)?.closest?.('input, select')) return;
+			if (!event.repeat) toggleHeart();
 		} else if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
 		// The slideshow behind it waits
 		event.preventDefault();
@@ -908,7 +1009,7 @@
 			for (const [name, listener] of listeners) window.removeEventListener(name, listener, true);
 			stopPress();
 			window.clearTimeout(messageTimer);
-			window.clearTimeout(controlsTimer);
+			for (const timer of [controlsTimer, flashTimer, flyingTimer]) window.clearTimeout(timer);
 			window.clearTimeout(nameTimer);
 			close();
 		};
@@ -942,7 +1043,7 @@
 	</button>
 {/snippet}
 
-{#snippet round(id: string, label: string, path: string, action: () => void, pressed?: boolean)}
+{#snippet round(id: string, label: string, path: string, action: () => void, pressed?: boolean, red = false)}
 	<button
 		type="button"
 		{id}
@@ -957,7 +1058,7 @@
 		onmousedown={keepFocus}
 		onclick={(event) => use(event, action)}
 	>
-		<Icon {path} size="1.8rem" ariaHidden />
+		<span class="transition-colors duration-200" class:red><Icon {path} size="1.8rem" ariaHidden /></span>
 	</button>
 {/snippet}
 
@@ -983,18 +1084,21 @@
 	>
 		<div class="backdrop absolute inset-0" in:fade={{ duration: GROW_MS }}></div>
 		<img
-			class="absolute max-w-none object-cover transition-opacity select-none {deleting ? 'opacity-40' : ''}"
+			class="absolute max-w-none object-cover transition-opacity select-none {gone === $viewedPhoto ? 'opacity-0 duration-0' : 'duration-250'}"
 			style="left: {box.left}px; top: {box.top}px; width: {box.width}px; height: {box.height}px; transform: translate({place.x}px, {place.y}px) scale({zoom});"
 			src={preview?.url ?? shown?.url ?? $viewedPhoto.src}
 			alt=""
 			draggable="false"
 			in:grow={$viewedPhoto.from}
 		/>
-		{#if others && controls}
+		{#if flying?.src}<img class="flying" src={flying.src} style={flying.style} alt="" />{/if}
+		{#if others && shows('previous')}
 			{@render arrow('previous', 'Previous photo in this folder', mdiChevronLeft, 'left-0')}
+		{/if}
+		{#if others && shows('next')}
 			{@render arrow('next', 'Next photo in this folder', mdiChevronRight, 'right-0')}
 		{/if}
-		{#if folder && controls}
+		{#if folder && shows('folder')}
 			<!-- In line with the symbol for deleted photos. A click just beside it does nothing. -->
 			<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 			<div data-control="top" class="absolute top-0 right-0 p-3 pb-6 pl-6" onclick={(event) => use(event)} out:fade={leave}>
@@ -1018,7 +1122,7 @@
 			<p
 				id="photo-position"
 				role="status"
-				class="pointer-events-none absolute left-1/2 w-max -translate-x-1/2 rounded-lg bg-frame-panel/80 px-3 py-1 text-frame-panel-text" style="top: calc({textTop}rem + {heartShown ? belowCamera : '0px'})"
+				class="pointer-events-none absolute left-1/2 w-max -translate-x-1/2 rounded-lg bg-frame-panel/80 px-3 py-1 text-frame-panel-text" style="top: calc({textTop}rem + {heartShown || pointer ? belowCamera : '0px'})"
 			>
 				{position}
 			</p>
@@ -1027,7 +1131,7 @@
 			<p
 				id="folder-name"
 				role="status"
-				class="pointer-events-none absolute left-1/2 flex w-max h-[2.1rem] max-w-[calc(100vw-7.5rem)] -translate-x-1/2 items-center gap-[0.5em] rounded-lg bg-frame-panel/80 px-3 text-[0.5rem] whitespace-nowrap text-frame-panel-text" style="top: calc({textTop}rem + {heartShown ? belowCamera : '0px'})"
+				class="pointer-events-none absolute left-1/2 flex w-max h-[2.1rem] max-w-[calc(100vw-7.5rem)] -translate-x-1/2 items-center gap-[0.5em] rounded-lg bg-frame-panel/80 px-3 text-[0.5rem] whitespace-nowrap text-frame-panel-text" style="top: calc({textTop}rem + {heartShown || pointer ? belowCamera : '0px'})"
 				out:fade={{ duration: 500 }}
 			>
 				{#if parent}
@@ -1047,10 +1151,10 @@
 				onclick={(event) => use(event)}
 				out:fade={leave}
 			>
-				{@render round('favorite-photo', favorite ? 'Remove from favorites' : 'Add to favorites', favorite ? mdiHeart : mdiHeartOutline, toggleHeart, favorite)}
+				{@render round('favorite-photo', favorite ? 'Remove from favorites' : 'Add to favorites', favorite ? mdiHeart : mdiHeartOutline, toggleHeart, favorite, flash === 'on')}
 			</div>
 		{/if}
-		{#if canDelete && controls}
+		{#if trashShown}
 			<!-- A click just beside a button does nothing -->
 			<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 			<div
@@ -1059,7 +1163,7 @@
 				onclick={(event) => use(event)}
 				out:fade={leave}
 			>
-				{@render round('delete-photo', 'Delete this photo', mdiTrashCanOutline, remove)}
+				{@render round('delete-photo', 'Delete this photo', mdiTrashCanOutline, remove, undefined, !!flying)}
 			</div>
 		{/if}
 		{#if message}
@@ -1078,6 +1182,28 @@
 	#photo-viewer {
 		touch-action: none;
 		-webkit-touch-callout: none;
+	}
+	.red {
+		color: #ef4444;
+	}
+	.flying {
+		position: absolute;
+		max-width: none;
+		object-fit: cover;
+		pointer-events: none;
+		animation: fly ease-in forwards;
+	}
+	@keyframes fly {
+		from {
+			transform: var(--from);
+		}
+		60% {
+			opacity: 1;
+		}
+		to {
+			transform: var(--to);
+			opacity: 0;
+		}
 	}
 	.zoomed {
 		cursor: grab;

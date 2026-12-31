@@ -18,6 +18,18 @@ export const WHEEL_CLOSES = 4;
 export const WHEEL_ROW_MS = 1000;
 export const WHEEL_PAUSE_MS = 400;
 
+const wheelUnits = (event: WheelEvent) => (event as WheelEvent & { wheelDeltaY?: number }).wheelDeltaY ?? 0;
+
+/** A mouse sends large steps, and a touchpad many small ones */
+export const isMouseWheel = (event: WheelEvent) =>
+	event.deltaMode !== WheelEvent.DOM_DELTA_PIXEL ||
+	(wheelUnits(event) !== 0 && wheelUnits(event) % 120 === 0 && Math.abs(event.deltaY) >= 30) ||
+	event.deltaY % MAC_NOTCH === 0;
+
+/** Of a mouse. More than 0 is down. Browsers send several as one when it turns fast. */
+export const wheelClicks = (event: WheelEvent) =>
+	Math.sign(event.deltaY) * Math.max(1, Math.round(Math.abs(wheelUnits(event)) / 120));
+
 const STEP = Math.log(1.22); // how much closer or further apart the fingers are for one step
 
 interface Step {
@@ -71,3 +83,7 @@ export function stepTarget(settings: ClientSettingsDto, move: number, width: num
 	const step = steps[Math.max(0, Math.min(steps.length - 1, index + move))];
 	return isNow(step) ? { text } : { text: step.text, changes: step.changes };
 }
+
+/** How long something takes to shrink into the trash can, and how long a heart or trash can is red, in ms */
+export const TRASH_MS = 330;
+export const RED_MS = 1000;

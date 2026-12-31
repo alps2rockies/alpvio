@@ -18,7 +18,7 @@
 	import IndexQuestion from './index-question.svelte';
 	import { galleryLayout, sizeSteps, stepOf, tilesBetween } from '$lib/constants/gallery';
 	import { galleryState, goBackTo, onStep, push, stayInGallery } from '$lib/hooks/galleryHistory';
-	import { MAC_NOTCH } from '$lib/constants/pinch';
+	import { MAC_NOTCH, RED_MS, TRASH_MS } from '$lib/constants/pinch';
 	import { configStore } from '$lib/stores/config.store';
 	import { deletingMany, galleryBars, galleryOpen, heartChanged, inFavorites, photoDeleted, removedPhotos, undoLineShown, viewedPhoto, wheelTaken } from '$lib/stores/viewer.store';
 	import { Thumbnails } from './thumbnails';
@@ -106,6 +106,7 @@
 			const at = from ? way.findIndex((x) => x.id === from) : -1;
 			const path = at < 0 ? answer.path : [way[0], { id: api.FAVORITES, name: 'Favorites' }, ...way.slice(at)];
 			folder = { ...answer, path };
+			trashed = new Set([...trashed].filter((x) => x === deletingPhoto));
 			start = from;
 			$inFavorites = wanted === api.FAVORITES;
 			if (!keepPlace && (answer.total ?? 0) > answer.photos.length)
@@ -175,6 +176,9 @@
 		}
 	}
 
+	let redHearts: ReadonlySet<string> = $state.raw(new Set()); // those just given
+	let redTimer: number | undefined;
+
 	function setHearts(ids: ReadonlySet<string>, on: boolean) {
 		const update = <T extends { id: string; favorite: boolean }>(items: T[]) =>
 			items.map((x) => (ids.has(x.id) ? { ...x, favorite: on } : x));
@@ -184,7 +188,11 @@
 	async function mark(folders: string[], photos: string[], on: boolean) {
 		try {
 			await api.markFavorites(folders, photos, on);
-			setHearts(new Set([...folders, ...photos]), on);
+			const ids = new Set([...folders, ...photos]);
+			setHearts(ids, on);
+			redHearts = on ? ids : new Set();
+			window.clearTimeout(redTimer);
+			redTimer = window.setTimeout(() => (redHearts = new Set()), RED_MS);
 			return true;
 		} catch (err) {
 			say((err as Error).message);
@@ -219,7 +227,7 @@
 	let signedIn = $state(false); // which is enough to index
 	let canDelete = $state(false);
 	const deletable = $derived(canDelete && folder.path.length > 0);
-	let asking: { title: string; plan?: api.DeletePlan; problem?: string } | undefined = $state.raw();
+	let asking: { title: string; ids: string[]; plan?: api.DeletePlan; problem?: string } | undefined = $state.raw();
 
 	function clearChosen() {
 		chosen = new Set();
@@ -309,12 +317,13 @@
 			folders.length === 1 && !photos.length
 				? `Delete the folder “${folders[0].name}”?`
 				: `Delete ${[...count(folders.length, 'folder'), ...count(photos.length, 'photo')].join(' and ')}?`;
-		const question = (asking = { title });
+		const ids = [...folders.map((x) => x.id), ...photos];
+		const question = (asking = { title, ids });
 		try {
 			const plan = await api.planDelete(folders.map((x) => x.id), photos);
-			if (asking === question) asking = { title, plan };
+			if (asking === question) asking = { title, ids, plan };
 		} catch (err) {
-			if (asking === question) asking = { title, problem: (err as Error).message };
+			if (asking === question) asking = { title, ids, problem: (err as Error).message };
 		}
 	}
 
@@ -325,14 +334,21 @@
 		const question = asking;
 		try {
 			$deletingMany = await api.deleteMany(plan);
+			// The folder on screen is one of them if the trash can of a photo was held down
+			const here = question?.ids.includes(id) ? [...folder.folders, ...folder.photos].map((x) => x.id) : [];
+			trashed = new Set([...trashed, ...(question?.ids ?? []), ...here]);
 			clearChosen();
 		} catch (err) {
-			if (asking === question && question) asking = { title: question.title, problem: (err as Error).message };
+			if (asking === question && question) asking = { ...question, problem: (err as Error).message };
 		}
 	}
 
 	// One photo, without a question
-	let deletingPhoto = $state('');
+	let deletingPhoto = '';
+	// These have shrunk into their trash cans, until the folder is loaded without them
+	let trashed: ReadonlySet<string> = $state.raw(new Set());
+	let closing = $state(false); // the others move together
+	let closingTimer: number | undefined;
 	let settledAt = 0;
 	let notice = $state('');
 	let noticeTimer: number | undefined;
@@ -382,12 +398,16 @@
 		// The second click of a double click would delete the photo that has moved here
 		if (event.detail > 1 || deletingPhoto || performance.now() - settledAt < SETTLE_MS) return;
 		deletingPhoto = id;
+		trashed = new Set([...trashed, id]);
+		const shrunk = new Promise((resolve) => window.setTimeout(resolve, TRASH_MS));
 		try {
 			const { version } = await api.getPhotoAround(id);
 			const { id: item, count } = await api.deletePhoto(id, version);
+			await shrunk;
 			$removedPhotos = new Set([...$removedPhotos, id]);
 			$photoDeleted = { item, photo: id, count };
 		} catch (err) {
+			trashed = new Set([...trashed].filter((x) => x !== id));
 			say((err as Error).message);
 		} finally {
 			deletingPhoto = '';
@@ -526,7 +546,11 @@
 		const removed = $removedPhotos;
 		if (removed === removedBefore) return;
 		removedBefore = removed;
-		untrack(() => show(id, true));
+		untrack(() => {
+			closing = true;
+			window.clearTimeout(closingTimer);
+			show(id, true).finally(() => (closingTimer = window.setTimeout(() => (closing = false), 300)));
+		});
 	});
 
 	// What is in the middle of the screen stays there when the tiles change their size
@@ -648,6 +672,7 @@
 		if (event.key === 'Escape' && document.getElementById('quick-settings')) return;
 		if (event.key === 'Escape' && chosen.size) clearChosen();
 		else if (event.key === 'Backspace') goUp();
+		else if (event.key.toLowerCase() === 'i' && !event.repeat) toggleNames();
 		else if (event.key === '+') zoom(-1);
 		else if (event.key === '-') zoom(1);
 	}
@@ -717,7 +742,7 @@
 			window.removeEventListener('click', onAnyClick, true);
 			for (const name of ['pointerup', 'pointercancel']) window.removeEventListener(name, stopTrash, true);
 			for (const name of ['pointerdown', 'pointermove'] as const) window.removeEventListener(name, onPointer, true);
-			for (const timer of [topTimer, zoomTimer, cacheTimer, noticeTimer, trashTimer, hold?.timer]) window.clearTimeout(timer);
+			for (const timer of [topTimer, zoomTimer, cacheTimer, noticeTimer, trashTimer, redTimer, closingTimer, hold?.timer]) window.clearTimeout(timer);
 			$galleryBars = true;
 			window.removeEventListener('wheel', onWheel, true);
 			for (const name of touches) window.removeEventListener(name, onTouch, true);
@@ -779,6 +804,7 @@
 		tabindex="-1"
 		class:selecting={chosen.size}
 		class:tools={names}
+		class:closing
 		class="relative h-full overflow-x-hidden overflow-y-scroll overscroll-contain outline-none"
 		onscroll={onScroll}
 		onclick={(event) => {
@@ -796,7 +822,7 @@
 			{#each folderTiles as { index, x, y } (folder.folders[index].id)}
 				{@const { id, name, count, cover, favorite, where, source } = folder.folders[index]}
 				{@const { tile } = layout.sections[0]}
-				<div class="cell" data-cell={id} data-hold class:leaving={$inFavorites && !favorite} style="left: {x}px; top: {y}px; width: {tile}px; height: {tile}px;">
+				<div class="cell" data-cell={id} data-hold class:leaving={$inFavorites && !favorite} class:trashed={trashed.has(id)} style="left: {x}px; top: {y}px; width: {tile}px; height: {tile}px;">
 				<button
 					type="button"
 					class="tile"
@@ -822,6 +848,7 @@
 					type="button"
 					class="corner heart"
 					class:on={favorite && !$inFavorites}
+					class:red={redHearts.has(id)}
 					data-bar
 					aria-label="{favorite ? 'Remove' : 'Add'} {name} {favorite ? 'from' : 'to'} favorites"
 					title={favorite ? 'Remove from favorites' : 'Add to favorites'}
@@ -848,7 +875,7 @@
 			{#each photoTiles as { index, x, y } (folder.photos[index].id)}
 				{@const { id, name, favorite, where } = folder.photos[index]}
 				{@const { tile } = layout.sections[1]}
-				<div class="cell" data-cell={id} data-hold class:leaving={deletingPhoto === id || ($inFavorites && !flat && !favorite)} style="left: {x}px; top: {y}px; width: {tile}px; height: {tile}px;">
+				<div class="cell" data-cell={id} data-hold class:leaving={$inFavorites && !flat && !favorite} class:trashed={trashed.has(id)} style="left: {x}px; top: {y}px; width: {tile}px; height: {tile}px;">
 				<div
 					class="tile"
 					role="button"
@@ -866,6 +893,7 @@
 					type="button"
 					class="corner heart"
 					class:on={favorite && !$inFavorites}
+					class:red={redHearts.has(id)}
 					data-bar
 					aria-label="{favorite ? 'Remove' : 'Add'} {name} {favorite ? 'from' : 'to'} favorites"
 					title={favorite ? 'Remove from favorites' : 'Add to favorites'}
@@ -1303,6 +1331,52 @@
 		}
 		.tools:not(.selecting) :is(.heart, .trash) {
 			display: grid;
+		}
+	}
+	.heart {
+		transition: color 0.2s;
+	}
+	#gallery-list .heart.red {
+		display: grid;
+		color: #ef4444;
+		opacity: 1;
+	}
+	/* Into the trash can at its top right */
+	.trashed {
+		pointer-events: none;
+	}
+	.trashed .tile {
+		opacity: 0;
+		transform: scale(0);
+		transform-origin: calc(100% - 1.05rem) 1.05rem;
+		transition:
+			transform 0.33s ease-in,
+			opacity 0.1s 0.23s;
+	}
+	#gallery-list .trashed :is(.heart, .check) {
+		display: none;
+	}
+	#gallery-list .trashed .trash {
+		display: grid;
+		color: #ef4444;
+		opacity: 0;
+		animation: trashed 0.6s;
+	}
+	@keyframes trashed {
+		0%,
+		60% {
+			opacity: 1;
+		}
+	}
+	.closing .cell {
+		transition:
+			left 0.2s,
+			top 0.2s;
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.trashed .tile,
+		.closing .cell {
+			transition: none;
 		}
 	}
 	.leaving {

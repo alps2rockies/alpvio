@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte';
 	import type { ClientSettingsDto } from '$lib/immichFrameApi';
 	import { slideshowWaits, wheelTaken } from '$lib/stores/viewer.store';
-	import { MAC_NOTCH, pinchTarget, stepTarget } from '$lib/constants/pinch';
+	import { isMouseWheel, pinchTarget, stepTarget, wheelClicks } from '$lib/constants/pinch';
 
 	interface Props {
 		values: ClientSettingsDto;
@@ -96,14 +96,9 @@
 
 	// A mouse sends large steps, and a touchpad many small ones
 	function wheelNotches(event: WheelEvent) {
-		const units = (event as WheelEvent & { wheelDeltaY?: number }).wheelDeltaY ?? 0;
-		const isMouse =
-			event.deltaMode !== WheelEvent.DOM_DELTA_PIXEL ||
-			(units !== 0 && units % 120 === 0 && Math.abs(event.deltaY) >= 30) ||
-			event.deltaY % MAC_NOTCH === 0;
-		if (isMouse) {
+		if (isMouseWheel(event)) {
 			scrolled = 0;
-			return Math.sign(event.deltaY) * Math.max(1, Math.round(Math.abs(units) / 120));
+			return wheelClicks(event);
 		}
 		if (scrolled * event.deltaY < 0) scrolled = 0;
 		scrolled += event.deltaY;

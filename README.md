@@ -149,7 +149,7 @@ choice, and never empties that folder.
 3. On the admin page, turn on **Destructive mode**. It is off at first.
 
 Then [open a photo](#open-one-photo) in a browser that is signed in to the admin page, and press the Delete
-key or the trash button. It shows when you move the mouse, and always on a touch screen. The photo is deleted
+key or the trash button. It shows when the mouse comes close to it, at the bottom. The photo is deleted
 without a question, and the next one of the folder follows.
 
 In the [gallery](#gallery), you can delete without opening a photo:
@@ -311,13 +311,14 @@ The left and right arrow keys, or swiping sideways, go through the photos in the
 the [favorites](#favorites) if you opened it there. To
 pass several photos at once on a touch screen, drag sideways and keep your finger down. A label shows where you
 are in the folder.
-You can also use the arrows. They show when you move the mouse. On a touch screen, all buttons show for 2
-seconds, and a tap on the photo brings them back. While they show, a tap closes the photo. A tap outside the
+With a mouse, the **scroll wheel** goes to the next or previous photo, and there are arrows at both sides. Each arrow and
+button shows when the mouse comes close to it. **F** makes the photo a [favorite](#favorites), or no longer one. On a touch
+screen, all buttons show for 2 seconds, and a tap on the photo brings them back. While they show, a tap closes the photo. A tap outside the
 photo always closes it.
 
-To look closer, turn the scroll wheel or pinch, up to 8 times. Then drag to move around. At normal
+To look closer, hold Ctrl and turn the scroll wheel, or pinch, up to 8 times. Then drag to move around. At normal
 size, pinching the fingers together closes the photo, and so do four clicks of the scroll wheel in a row, turning
-out. After zooming out to normal size, wait a moment first. Zooming loads your
+out with Ctrl. After zooming out to normal size, wait a moment first. Zooming loads your
 original file, so it can take a moment to get sharp.
 
 The "i" button at the top right shows the photo's folder and the one above it for 3 seconds.
@@ -338,7 +339,8 @@ while you look through your folders. The picture frame in the same place goes ba
 - **A click or a tap** opens a photo in the [large view](#open-one-photo), with everything it can do there.
 - **To zoom,** pinch, hold Ctrl and turn the scroll wheel, or use the slider at the bottom right. Each screen remembers
   its size.
-- **The "i" button** beside the slider shows or hides the names of folders and photos. On touch screens,
+- **The "i" button** beside the slider shows or hides the names of folders and photos, like the
+  key I. On touch screens,
   the hearts and trash cans go with the names.
 - **The controls** are over the photos. With a mouse, they go away 1.6 seconds after you stop moving it, and
   the bar at the top only shows when you move near the top. On a touch screen,
@@ -381,7 +383,7 @@ the same favorites.
 
 - **In the gallery,** press the heart at the top left of a photo or folder. With a mouse, it shows when you point at it,
   and on a touch screen while the "i" beside the slider is on. Those that have one show it filled.
-- **On an open photo,** press the heart at the top.
+- **On an open photo,** press the heart at the top, or F on a keyboard.
 - **Several at once:** select them in the gallery and press the heart at the top right. If all of them already have one,
   it takes the hearts away.
 
