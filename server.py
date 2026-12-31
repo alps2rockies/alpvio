@@ -227,9 +227,12 @@ class Library:
         root = os.path.normpath(self.roots[source])
         # Nothing above a source is shown
         name, above = [source if x == root else os.path.basename(x) for x in (folder, os.path.dirname(folder))]
+        inside = "" if folder == root else folder[len(root):].replace(os.sep, "/").strip("/")
+        with self.lock:
+            folder_id = self.tree(source).ids.get(inside, "") if inside else ""
         return {"previous": before[0] if before else "", "next": after[0] if after else "", "version": version_of(path),
                 "before": before, "after": after, "position": at + 1, "count": len(ids),
-                "folder": name, "parent": "" if folder == root else above, "favorite": key in self.favorites.photos}
+                "folder": name, "folderId": folder_id, "parent": "" if folder == root else above, "favorite": key in self.favorites.photos}
 
     def delete(self, key, version, default_only):
         """Moves a photo to the trash folder. Returns its entry in the list of deleted photos.

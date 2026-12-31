@@ -147,6 +147,7 @@ export interface PhotoAround {
 	count: number; // of the photos in the folder
 	version: string; // changes when the file does
 	folder: string; // only its name
+	folderId: string; // for the gallery, or empty at the top of a source
 	parent: string; // the name of the folder above it, or empty at the top of a source
 	favorite: boolean;
 	destructive: boolean; // photos can be deleted, by those who are signed in

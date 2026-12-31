@@ -26,7 +26,7 @@
 	import { gridSpeeds, gridTiming, photoTime, slideFade } from '$lib/constants/timing';
 	import { shieldPending } from '$lib/stores/shield.store';
 	import { gridPhotoCount } from '$lib/stores/grid.store';
-	import { galleryBars, galleryOpen, menuButtonShown, viewedPhoto } from '$lib/stores/viewer.store';
+	import { galleryBars, galleryOpen, leftFullscreen, menuButtonShown, viewedPhoto } from '$lib/stores/viewer.store';
 	import { backgrounds } from '$lib/hooks/useTheme';
 	import { watchMouse } from '$lib/hooks/mouseOver';
 
@@ -205,9 +205,12 @@
 	async function toggleFullscreen() {
 		try {
 			if (document.fullscreenElement) {
-				byButton = true;
+				byButton = $leftFullscreen = true;
 				await document.exitFullscreen();
-			} else await document.documentElement.requestFullscreen();
+			} else {
+				$leftFullscreen = false;
+				await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+			}
 			close();
 		} catch (err) {
 			message = `Full screen isn't available. ${(err as Error).message}`;

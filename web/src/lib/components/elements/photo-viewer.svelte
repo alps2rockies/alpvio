@@ -717,6 +717,9 @@
 	// screens, they show at first and after a tap on the photo.
 	let others = $state(false); // there are more photos in this folder
 	let controls = $state(false);
+	// The heart is at the top, below the line with Undo, and the names and the position are below both, in rem
+	const lineHeight = $derived(deletedPhotos?.isLineShown() ? 4.25 : 0);
+	const textTop = $derived(lineHeight + (favorite !== undefined && controls ? 5 : 0.75));
 	let controlsTimer: number | undefined;
 	let onControl = false; // a finger is on one of them
 
@@ -1012,9 +1015,7 @@
 			<p
 				id="photo-position"
 				role="status"
-				class="pointer-events-none absolute left-1/2 w-max -translate-x-1/2 rounded-lg bg-frame-panel/80 px-3 py-1 text-frame-panel-text {deletedPhotos?.isLineShown()
-					? 'top-20'
-					: 'top-3'}"
+				class="pointer-events-none absolute left-1/2 w-max -translate-x-1/2 rounded-lg bg-frame-panel/80 px-3 py-1 text-frame-panel-text" style="top: {textTop}rem"
 			>
 				{position}
 			</p>
@@ -1023,9 +1024,7 @@
 			<p
 				id="folder-name"
 				role="status"
-				class="pointer-events-none absolute left-1/2 flex w-max h-[2.1rem] max-w-[calc(100vw-7.5rem)] -translate-x-1/2 items-center gap-[0.5em] rounded-lg bg-frame-panel/80 px-3 text-[0.5rem] whitespace-nowrap text-frame-panel-text {deletedPhotos?.isLineShown()
-					? 'top-20'
-					: 'top-3'}"
+				class="pointer-events-none absolute left-1/2 flex w-max h-[2.1rem] max-w-[calc(100vw-7.5rem)] -translate-x-1/2 items-center gap-[0.5em] rounded-lg bg-frame-panel/80 px-3 text-[0.5rem] whitespace-nowrap text-frame-panel-text" style="top: {textTop}rem"
 				out:fade={{ duration: 500 }}
 			>
 				{#if parent}
@@ -1036,21 +1035,28 @@
 				<span class="truncate">{folder}</span>
 			</p>
 		{/if}
-		{#if (canDelete || favorite !== undefined) && controls}
+		{#if favorite !== undefined && controls}
+			<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+			<div
+				data-control="top"
+				class="absolute left-1/2 -translate-x-1/2 p-3"
+				style="top: {lineHeight}rem"
+				onclick={(event) => use(event)}
+				out:fade={leave}
+			>
+				{@render round('favorite-photo', favorite ? 'Remove from favorites' : 'Add to favorites', favorite ? mdiHeart : mdiHeartOutline, toggleHeart, favorite)}
+			</div>
+		{/if}
+		{#if canDelete && controls}
 			<!-- A click just beside a button does nothing -->
 			<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 			<div
 				data-control="bottom"
-				class="absolute bottom-2 left-1/2 flex -translate-x-1/2 gap-4 p-4"
+				class="absolute bottom-2 left-1/2 -translate-x-1/2 p-4"
 				onclick={(event) => use(event)}
 				out:fade={leave}
 			>
-				{#if favorite !== undefined}
-					{@render round('favorite-photo', favorite ? 'Remove from favorites' : 'Add to favorites', favorite ? mdiHeart : mdiHeartOutline, toggleHeart, favorite)}
-				{/if}
-				{#if canDelete}
-					{@render round('delete-photo', 'Delete this photo', mdiTrashCanOutline, remove)}
-				{/if}
+				{@render round('delete-photo', 'Delete this photo', mdiTrashCanOutline, remove)}
 			</div>
 		{/if}
 		{#if message}

@@ -4,7 +4,7 @@ const MAX_SIZE = 24;
 const MIN_TILE = 98; // in pixels
 const PHONE = 500; // the longest short side of one, in pixels
 const PHONE_TILES = 5; // the most along that side
-const HEADING = 16; // between the folders and the photos
+const SECTION_GAP = 16; // between the folders and the photos
 
 const columnsFor = (size: number, width: number, height: number) =>
 	Math.max(1, Math.round((width * size) / (Math.max(width, height) || 1)));
@@ -57,13 +57,16 @@ interface Around {
 	/** Free space above and below, so that everything can be scrolled out from under the controls */
 	above: number;
 	below: number;
+	/** Room for a heading above the folders, and above the photos */
+	heading: number;
 }
 
 /** Where everything is. `size` is the number of tiles along the longer side of the window. */
-export function galleryLayout(size: number, folders: number, photos: number, { width, height, above, below }: Around) {
+export function galleryLayout(size: number, folders: number, photos: number, { width, height, above, below, heading }: Around) {
 	const columns = columnsFor(size, width, height);
-	const first = section(above, width, columns, folders);
-	const top = above + first.height + (folders && photos ? HEADING : 0);
+	const start = above + (folders ? heading : 0);
+	const first = section(start, width, columns, folders);
+	const top = start + first.height + (folders && photos ? SECTION_GAP : 0) + (photos ? heading : 0);
 	const second = section(top, width, columns, photos);
 	return { sections: [first, second], height: top + second.height + below };
 }

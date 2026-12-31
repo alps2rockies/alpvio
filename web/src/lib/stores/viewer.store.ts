@@ -40,5 +40,8 @@ export const deletingMany = writable<Job | undefined>(undefined);
 // Ids of photos deleted here, which the slideshow must not show again
 export const removedPhotos = writable<ReadonlySet<string>>(new Set());
 
+// Full screen was ended with its button in the menu, so a tap doesn't bring it back
+export const leftFullscreen = writable(false);
+
 // While the wheel that has closed a large photo still turns, which is not for the gallery or the grid behind it
 export const wheelTaken = writable(false);
