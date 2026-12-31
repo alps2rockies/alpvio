@@ -12,26 +12,30 @@ const ACCENTS: Record<string, [number, number, number]> = {
 	darkgrey: [0, 0, 0.33]
 };
 
-/** For the quick settings, in the same order as on the admin page */
-export const accentNames: Record<string, string> = {
-	blue: 'Blue',
-	teal: 'Teal',
-	green: 'Green',
-	yellow: 'Yellow',
-	orange: 'Orange',
-	red: 'Red',
-	pink: 'Pink',
-	purple: 'Purple',
-	lightgrey: 'Light grey',
-	darkgrey: 'Dark grey',
-	contrast: 'White or black'
-};
+/** In the order of the slider in the quick settings */
+export const accentNames = [
+	['contrast', 'White or black'],
+	['lightgrey', 'Light grey'],
+	['darkgrey', 'Dark grey'],
+	['red', 'Red'],
+	['orange', 'Orange'],
+	['yellow', 'Yellow'],
+	['green', 'Green'],
+	['teal', 'Teal'],
+	['blue', 'Blue'],
+	['purple', 'Purple'],
+	['pink', 'Pink']
+] as const;
 
-/** What its button looks like. The one for "contrast" depends on the background. */
-export function accentLook(name: string) {
-	if (!(name in ACCENTS)) return '';
-	const [hue, saturation, light] = ACCENTS[name];
-	return `hsl(${hue} ${saturation * 100}% ${light * 100}%)`;
+/** Equal blocks of all of them for its track. Black or white depends on the background. */
+export function accentTrack() {
+	const blocks = accentNames.map(([name], i) => {
+		const [hue, saturation, light] = ACCENTS[name] ?? [];
+		const color = name in ACCENTS ? `hsl(${hue} ${saturation * 100}% ${light * 100}%)` : 'var(--contrast-color)';
+		const at = (step: number) => `${(step / accentNames.length) * 100}%`;
+		return `${color} ${at(i)} ${at(i + 1)}`;
+	});
+	return `linear-gradient(to right, ${blocks.join(', ')})`;
 }
 
 function rgb(hue: number, saturation: number, lightness: number) {

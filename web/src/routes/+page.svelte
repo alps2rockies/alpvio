@@ -11,7 +11,7 @@
 	import TokenWarning from '$lib/components/elements/token-warning.svelte';
 	import { configStore } from '$lib/stores/config.store';
 	import { followGallery } from '$lib/hooks/galleryHistory';
-	import { galleryOpen } from '$lib/stores/viewer.store';
+	import { accentTried, galleryOpen } from '$lib/stores/viewer.store';
 	import { shieldPending } from '$lib/stores/shield.store';
 	import { clientIdentifierStore } from '$lib/stores/persist.store';
 	import { applyTheme, inGallery } from '$lib/hooks/useTheme';
@@ -50,8 +50,8 @@
 	// Followed by the automatic mode, also when it changes during the day
 	const deviceIsDark = new MediaQuery('(prefers-color-scheme: dark)');
 	$effect(() => {
-		const { background } = $configStore;
-		applyTheme({ ...$configStore, background: $galleryOpen ? inGallery(background) : background }, deviceIsDark.current);
+		const { background, accent } = $configStore;
+		applyTheme({ ...$configStore, accent: $accentTried ?? accent, background: $galleryOpen ? inGallery(background) : background }, deviceIsDark.current);
 	});
 
 	// Picks up changes made on the admin page. Reloading would leave full screen, so that is only
