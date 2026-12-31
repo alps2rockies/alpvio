@@ -1,6 +1,7 @@
 <script lang="ts">
 	import * as api from '$lib/index';
 	import { onMount, untrack } from 'svelte';
+	import { fade } from 'svelte/transition';
 	import {
 		mdiClose,
 		mdiCog,
@@ -36,6 +37,8 @@
 	const SHIELD_FLASH_MS = 1000;
 	const TAPS = 3; // in one place turn on the shield
 	const SHIELD_OFF_MS = 1000; // how long Ctrl, Shift and the left button turn it off
+	const RING_AFTER_MS = 150; // a click shows nothing
+	const RING_SIZE = 5.5; // in rem
 	const HOLD_MOVE = 10; // in pixels
 	const NEXT_TAP_MS = 350; // between two taps, and the longest a tap can be
 	const NEXT_TAP_DISTANCE = 40;
@@ -429,13 +432,40 @@
 		const timer = window.setTimeout(() => {
 			if (!shield) return;
 			toggleShield();
+			unlocking = false;
 			flash('off');
 		}, SHIELD_OFF_MS);
+		// At the mouse, but all of it stays on the screen
+		const edge = (RING_SIZE / 2) * parseFloat(getComputedStyle(document.documentElement).fontSize) + 8;
+		const inside = (at: number, size: number) => Math.max(edge, Math.min(size - edge, at));
+		ringAt = { x: inside(event.clientX, window.innerWidth), y: inside(event.clientY, window.innerHeight) };
+		ringTimer = window.setTimeout(() => (unlocking = true), RING_AFTER_MS);
 		offPress = { x: event.clientX, y: event.clientY, timer };
 		return true;
 	}
 
-	const stopOffPress = () => window.clearTimeout(offPress?.timer);
+	// A ring fills around the shield meanwhile. It runs back when the button is let go too early.
+	let unlocking = $state(false);
+	let ringAt = $state.raw({ x: 0, y: 0 });
+	let ringTimer: number | undefined;
+	let ring: Animation | undefined;
+
+	function fillRing(circle: SVGCircleElement) {
+		ring = circle.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], {
+			duration: SHIELD_OFF_MS - RING_AFTER_MS,
+			fill: 'forwards'
+		});
+		return { destroy: () => (ring = undefined) };
+	}
+
+	function stopOffPress() {
+		window.clearTimeout(offPress?.timer);
+		window.clearTimeout(ringTimer);
+		if (!ring || ring.playbackRate < 0) return;
+		ring.onfinish = () => (unlocking = false);
+		ring.updatePlaybackRate(-4);
+		ring.play();
+	}
 
 	function onOffMove(event: PointerEvent) {
 		if (offPress && Math.hypot(event.clientX - offPress.x, event.clientY - offPress.y) > HOLD_MOVE) stopOffPress();
@@ -589,12 +619,29 @@
 	</label>
 {/snippet}
 
-{#if shieldFlash}
+{#if unlocking || shieldFlash === 'off'}
+	<div
+		id="shield-ring"
+		class="pointer-events-none fixed z-1200 grid -translate-1/2 place-items-center rounded-full bg-frame-secondary/60 text-frame-primary"
+		style="left: {ringAt.x}px; top: {ringAt.y}px; width: {RING_SIZE}rem; height: {RING_SIZE}rem"
+		out:fade={{ duration: unlocking ? 0 : 250 }}
+	>
+		<Icon path={unlocking ? mdiShieldCheck : mdiShieldOffOutline} size="3rem" ariaHidden />
+		<svg class="absolute inset-0 -rotate-90" viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="6" aria-hidden="true">
+			<circle cx="50" cy="50" r="46" opacity="0.2" />
+			{#if unlocking}
+				<circle use:fillRing cx="50" cy="50" r="46" pathLength="1" stroke-dasharray="1 1" stroke-dashoffset="1" />
+			{:else}
+				<circle cx="50" cy="50" r="46" />
+			{/if}
+		</svg>
+	</div>
+{:else if shieldFlash}
 	<div
 		id="shield-flash"
 		class="pointer-events-none fixed top-1/2 left-1/2 z-1200 grid size-28 -translate-1/2 place-items-center rounded-full bg-frame-secondary/60 text-frame-primary"
 	>
-		<Icon path={shieldFlash === 'on' ? mdiShieldCheck : mdiShieldOffOutline} size="4.5rem" ariaHidden />
+		<Icon path={mdiShieldCheck} size="4.5rem" ariaHidden />
 	</div>
 {:else if message && $shieldPending && !open}
 	<p
