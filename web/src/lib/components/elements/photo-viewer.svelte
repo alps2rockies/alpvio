@@ -1,7 +1,7 @@
 <script lang="ts">
 	import * as api from '$lib/index';
 	import { onMount, tick, untrack } from 'svelte';
-	import { mdiChevronLeft, mdiChevronRight, mdiInformationVariant, mdiPause, mdiPlay, mdiTrashCanOutline } from '@mdi/js';
+	import { mdiChevronLeft, mdiChevronRight, mdiClose, mdiInformationVariant, mdiPause, mdiPlay, mdiTrashCanOutline } from '@mdi/js';
 	import DeletedPhotos from './deleted-photos.svelte';
 	import Mark from './mark.svelte';
 	import { markLabel, nextMark, typeOfKey, type FavoriteType } from '$lib/constants/favorites';
@@ -10,7 +10,7 @@
 	import { cubicOut } from 'svelte/easing';
 	import { fade } from 'svelte/transition';
 	import { galleryState, onStep } from '$lib/hooks/galleryHistory';
-	import { isNear } from '$lib/constants/near';
+	import { isNear, isNearTop } from '$lib/constants/near';
 	import { pickPlay, PLAY_MS, playDelays, playFrames, playTransitions, type PlayKind } from '$lib/constants/play';
 	import { isMouseWheel, MAC_NOTCH, RED_MS, TRASH_MS, wheelClicks, WHEEL_CLOSES, WHEEL_PAUSE_MS, WHEEL_ROW_MS } from '$lib/constants/pinch';
 	import { configStore } from '$lib/stores/config.store';
@@ -412,8 +412,9 @@
 	let menuHeld = false; // this press has opened the menu, so its end is not a click
 
 	function togglePlay() {
-		if (menuHeld) return;
+		if (menuHeld || justOpened()) return;
 		playMenu = false;
+		if (pointer) hideWhenStill();
 		if ($playingPhotos) return ($playingPhotos = false);
 		if (zoom > 1) glideTo(1, { x: width / 2, y: height / 2 });
 		$playingPhotos = true;
@@ -657,9 +658,10 @@
 		gone = photo;
 		const { left, top, width: w, height: h } = box;
 		const can = document.getElementById('delete-photo')?.getBoundingClientRect();
-		const trashY = can ? can.top + can.height / 2 : height - trashBottom;
+		const trashX = can ? can.left + can.width / 2 : width - 5.6 * rem;
+		const trashY = can ? can.top + can.height / 2 : 2 * rem;
 		const from = `translate(${place.x}px, ${place.y}px) scale(${zoom})`;
-		const to = `translate(${width / 2 - left - w / 2}px, ${trashY - top - h / 2}px) scale(${30 / Math.max(w, h)})`;
+		const to = `translate(${trashX - left - w / 2}px, ${trashY - top - h / 2}px) scale(${30 / Math.max(w, h)})`;
 		const flight = {
 			src: still ? '' : (preview?.url ?? shown?.url ?? photo.src),
 			style: `left: ${left}px; top: ${top}px; width: ${w}px; height: ${h}px; --from: ${from}; --to: ${to}; animation-duration: ${TRASH_MS}ms`
@@ -888,7 +890,8 @@
 
 	function onTwoFingersDown(event: PointerEvent) {
 		if (event.isPrimary) twoFingers = { since: event.timeStamp, from: new Map(), zoomed: zoom > 1 };
-		if (event.pointerType !== 'touch' || (event.target as Element).closest('button, a')) twoFingers = undefined;
+		// The play button is where the photo is tapped too
+		if (event.pointerType !== 'touch' || (event.target as Element).closest('button:not(#play-photos), a')) twoFingers = undefined;
 		twoFingers?.from.set(event.pointerId, { x: event.clientX, y: event.clientY });
 	}
 
@@ -982,15 +985,19 @@
 		const y = event.clientY - swipe.y;
 		swipe = undefined;
 		if (event.pointerType !== 'touch') return;
-		if (!gestured && (event.target as Element).tagName === 'IMG') return onTap(event);
+		// A double tap zooms on the play button too, which appears with the first one
+		const at = event.target as Element;
+		if (!gestured && (at.tagName === 'IMG' || at.closest('#play-photos'))) return onTap(event);
 		lastTap = undefined;
 		if (zoom > 1) return;
 		if (Math.abs(x) > SWIPE_MIN && Math.abs(x) > 2 * Math.abs(y)) go(x < 0 ? 'next' : 'previous');
 	}
 
+	// The second click of a double click that opened it doesn't count
+	const justOpened = () => performance.now() - openedAt < DOUBLE_CLICK_MS;
+
 	function onClick(event: MouseEvent) {
-		// The second click of a double click that opened it doesn't count
-		if (event.detail > 1 && performance.now() - openedAt < DOUBLE_CLICK_MS) return;
+		if (event.detail > 1 && justOpened()) return;
 		if (!closable || gestured) return;
 		const onPhoto = (event.target as Element).tagName === 'IMG';
 		if (press.type === 'touch' && !controlsAtPress && onPhoto) showControls();
@@ -1021,54 +1028,44 @@
 
 	const toggleName = () => (nameShown = !nameShown);
 
-	// Each arrow and button shows while the mouse moves close to it, or is on it. On touch screens, all of
+	// Each arrow and button shows while the mouse moves close to it, or is on it, and those at the top close to that edge. On touch screens, all of
 	// them show at first and after a tap on the photo.
 	let others = $state(false); // there are more photos in this folder
 	let controls = $state(false);
-	// The heart is at the top, and the position is below it
 	const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
 	// The "i" is at the bottom right, above the bar of a phone for swiping, and the names are at its left.
-	// The trash can goes up when they reach it.
 	const BOTTOM = 'max(0.75rem, env(safe-area-inset-bottom, 0px) + 0.25rem)';
 	const NAME_RIGHT = 3.35; // in rem
-	const PLAY_RIGHT = 4.75; // the end of the play button, with a gap
-	let nameWidth = $state(0);
-	const raised = $derived(
-		canDelete && namesShown && !!folder && width - NAME_RIGHT * rem - nameWidth < width / 2 + 2.5 * rem
-	);
-	const lift = $derived(raised ? `calc(${BOTTOM} + 0.75rem)` : '0px');
-	const trashBottom = $derived((raised ? 4.7 : 3.2) * rem); // its middle, from the bottom
 	let pointer: Point | undefined = $state.raw(); // the mouse
 	const middles = $derived({
 		previous: { x: 3 * rem, y: height / 2 },
 		next: { x: width - 3 * rem, y: height / 2 },
-		heart: { x: width / 2, y: 2.5 * rem },
 		folder: { x: width - 1.8 * rem, y: height - 1.8 * rem },
-		trash: { x: width / 2, y: height - trashBottom },
-		play: { x: 2.75 * rem, y: height - 3.2 * rem },
-		filter: { x: 1.8 * rem, y: 1.8 * rem }
+		play: { x: width / 2, y: height / 2 }
 	});
 	const shows = (button: keyof typeof middles) => {
 		if (!controls || !pointer) return controls;
 		const { x, y } = middles[button];
 		return isNear(pointer.x - x, pointer.y - y);
 	};
-	const heartShown = $derived(mark !== undefined && (!!flash || shows('heart')));
+	// The heart, the trash can, the X and the symbol for the filter menu show together
+	const topShown = $derived(controls && (!pointer || isNearTop(pointer.y, rem)));
+	const heartShown = $derived(mark !== undefined && (!!flash || topShown));
 	// The symbol for the filter menu is not part of this, but shows the same way. On touch screens, it comes
-	// and goes with the other buttons, also over a video. After the Tab key, which is the only way to it without a
+	// and goes with the other buttons, and over a video with those at the top. After the Tab key, which is the only way to it without a
 	// mouse, it shows with the menu button.
 	let tabbed = $state(false);
 	const filterShown = $derived.by(() => {
-		if ($viewedVideo) return isTouchDevice ? $videoControls : undefined;
+		if ($viewedVideo) return $videoControls;
 		if (!$viewedPhoto || tabbed) return undefined;
-		return isTouchDevice && !pointer ? controls : !!pointer && shows('filter');
+		return isTouchDevice && !pointer ? controls : !!pointer && topShown;
 	});
-	const trashShown = $derived(canDelete && (!!flying.length || shows('trash')));
-	// With a mouse, there is always room for the heart, so that the text doesn't jump
-	const heartRoom = $derived(heartShown || !!pointer || !isTouchDevice);
-	const textTop = $derived(heartRoom ? 5 : 0.75); // in rem
-	// Phones have their camera at the top, and most of them say how much room it needs
-	const belowCamera = isTouchDevice ? 'max(12px, env(safe-area-inset-top, 0px))' : '0px';
+	const trashShown = $derived(canDelete && (!!flying.length || topShown));
+	// The position is at the top middle, and on a narrow screen below the buttons. Phones have their camera at
+	// the top, and most of them say how much room it needs.
+	const positionTop = $derived(
+		width < 34 * rem ? 'calc(4rem + env(safe-area-inset-top, 0px))' : 'max(0.75rem, env(safe-area-inset-top, 0px))'
+	);
 	let controlsTimer: number | undefined;
 	let onControl = false; // a finger is on one of them
 
@@ -1081,6 +1078,19 @@
 			else controls = false;
 		}, CONTROLS_MS);
 	}
+	// While it plays, the mouse often stays on the play button, which is over the photo. It can't be seen then,
+	// but a click still pauses.
+	let resting = $state(false);
+
+	function hideWhenStill() {
+		resting = false;
+		window.clearTimeout(controlsTimer);
+		controlsTimer = window.setTimeout(() => {
+			const { x, y } = pointer ?? { x: -1, y: -1 };
+			controls = !!document.elementFromPoint(x, y)?.closest('#photo-viewer [data-control], #filter-button');
+			resting = true;
+		}, CONTROLS_MS);
+	}
 	const leave = { duration: isTouchDevice ? 200 : 0 };
 	let mouseAt = '';
 
@@ -1090,13 +1100,9 @@
 		if (at === mouseAt) return; // see onMove
 		mouseAt = at;
 		controls = true;
-		window.clearTimeout(controlsTimer);
-		const { clientX: x, clientY: y } = event;
-		pointer = { x, y };
+		pointer = { x: event.clientX, y: event.clientY };
 		tabbed = false;
-		controlsTimer = window.setTimeout(() => {
-			controls = !!document.elementFromPoint(x, y)?.closest('#photo-viewer [data-control], #filter-button');
-		}, CONTROLS_MS);
+		hideWhenStill();
 	}
 
 	// The symbol for deleted photos and its list are beside this, not in it
@@ -1281,7 +1287,7 @@
 
 <svelte:window bind:innerWidth={width} bind:innerHeight={height} />
 
-<DeletedPhotos bind:this={deletedPhotos} symbol={filterShown} {lift} onundo={showAgain} />
+<DeletedPhotos bind:this={deletedPhotos} symbol={filterShown} onundo={showAgain} />
 
 {#snippet arrow(way: 'previous' | 'next', label: string, path: string, position: string)}
 	<!-- Larger than the symbol, so that it is easy to hit. The same as those of the slideshow. -->
@@ -1313,7 +1319,7 @@
 		tabindex="-1"
 		data-control={id}
 		data-shown
-		class="relative grid size-14 cursor-pointer place-items-center rounded-full inset-ring-2 inset-ring-frame-primary/50 bg-frame-secondary/50 text-frame-primary transition before:absolute hover:bg-frame-secondary/80 pointer-coarse:before:-inset-[0.175rem] {isTouchDevice
+		class="relative grid {id === 'play-photos' ? 'size-14' : 'size-11'} cursor-pointer place-items-center rounded-full inset-ring-2 inset-ring-frame-primary/50 bg-frame-secondary/50 text-frame-primary transition before:absolute hover:bg-frame-secondary/80 pointer-coarse:before:-inset-[0.175rem] {isTouchDevice
 			? 'opacity-60 active:opacity-100'
 			: ''}"
 		aria-label={label}
@@ -1322,7 +1328,7 @@
 		onmousedown={keepFocus}
 		onclick={(event) => use(event, action)}
 	>
-		{#if type === undefined}<Icon {path} size="1.8rem" ariaHidden />{:else}<Mark mark={type} size="1.8rem" {given} />{/if}
+		{#if type === undefined}<Icon {path} size={id === 'play-photos' ? '2.2rem' : '1.5rem'} ariaHidden />{:else}<Mark mark={type} size="1.5rem" {given} />{/if}
 	</button>
 {/snippet}
 
@@ -1404,7 +1410,7 @@
 			<p
 				id="photo-position"
 				role="status"
-				class="pointer-events-none absolute left-1/2 w-max -translate-x-1/2 rounded-lg bg-frame-panel/80 px-3 py-1 text-frame-panel-text" style="top: calc({textTop}rem + {heartRoom ? belowCamera : '0px'})"
+				class="pointer-events-none absolute left-1/2 w-max -translate-x-1/2 rounded-lg bg-frame-panel/80 px-3 py-1 text-frame-panel-text" style="top: {positionTop}"
 			>
 				{position}
 			</p>
@@ -1414,9 +1420,8 @@
 			<p
 				id="folder-name"
 				role="status"
-				bind:offsetWidth={nameWidth}
 				class="pointer-events-none absolute flex w-max translate-y-1/2 items-center gap-[0.4em] rounded-md bg-frame-panel/65 px-1.5 py-0.5 whitespace-nowrap text-frame-panel-text {isTouchDevice ? 'text-[0.55rem]' : 'text-[0.733rem]'}"
-				style="right: {NAME_RIGHT}rem; bottom: calc({BOTTOM} + 1.05rem); max-width: calc(100vw - {NAME_RIGHT + (others ? PLAY_RIGHT : 0.75)}rem)"
+				style="right: {NAME_RIGHT}rem; bottom: calc({BOTTOM} + 1.05rem); max-width: calc(100vw - {NAME_RIGHT + 0.75}rem)"
 				out:fade={{ duration: 500 }}
 			>
 				{#if parent}
@@ -1427,38 +1432,39 @@
 				<span class="truncate">{folder}</span>
 			</p>
 		{/if}
-		{#if heartShown}
+		{#if topShown || heartShown || trashShown}
+			<!-- In the same places as those of a video. A click just beside them does nothing. -->
 			<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 			<div
 				data-control="top"
-				class="absolute left-1/2 -translate-x-1/2 p-3"
-				style="top: {belowCamera}"
+				class="absolute top-0 right-0 flex gap-3 pr-3 pb-3 pl-3"
+				style="padding-top: max(0.6rem, env(safe-area-inset-top, 0px))"
 				onclick={(event) => use(event)}
 				out:fade={leave}
 			>
-				{@render round('favorite-photo', markLabel(mark ?? '', $configStore.favoriteTypes), '', changeMark, mark ?? '', flash === 'on')}
+				{#if mark !== undefined}
+					<div class:invisible={!heartShown}>
+						{@render round('favorite-photo', markLabel(mark, $configStore.favoriteTypes), '', changeMark, mark, flash === 'on')}
+					</div>
+				{/if}
+				{#if canDelete}
+					<div class:invisible={!trashShown}>
+						{@render round('delete-photo', 'Delete this photo', mdiTrashCanOutline, remove)}
+					</div>
+				{/if}
+				<div class:invisible={!topShown}>
+					{@render round('close-photo', 'Close the photo', mdiClose, () => !justOpened() && close())}
+				</div>
 			</div>
 		{/if}
-		{#if trashShown}
-			<!-- A click just beside a button does nothing -->
+		{#if others && zoom === 1 && (playMenu || shows('play'))}
+			<!-- In the middle, like that of the slideshow. A click just beside the button does nothing -->
 			<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 			<div
-				data-control="bottom"
-				class="absolute left-1/2 -translate-x-1/2 p-4 transition-[bottom] duration-200"
-				style="bottom: calc(0.5rem + {lift})"
-				onclick={(event) => use(event)}
-				out:fade={leave}
-			>
-				{@render round('delete-photo', 'Delete this photo', mdiTrashCanOutline, remove)}
-			</div>
-		{/if}
-		{#if others && (playMenu || shows('play'))}
-			<!-- A click just beside the button does nothing -->
-			<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-			<div
-				data-control="bottom"
+				data-control="middle"
 				data-play
-				class="absolute bottom-2 left-0 p-4"
+				class="absolute top-1/2 left-1/2 -translate-1/2 p-2 transition-opacity"
+				class:opacity-0={resting && !!pointer && $playingPhotos && !playMenu}
 				onclick={(event) => use(event)}
 				onpointerup={() => window.clearTimeout(holdTimer)}
 				onpointercancel={() => window.clearTimeout(holdTimer)}
@@ -1466,7 +1472,7 @@
 				out:fade={leave}
 			>
 				{#if playMenu}
-					<div id="play-menu" class="absolute bottom-full left-4" transition:fade={{ duration: 100 }}>
+					<div id="play-menu" class="absolute bottom-full left-1/2 -translate-x-1/2" transition:fade={{ duration: 100 }}>
 						<PlayMenu
 							transition={playTransition}
 							delay={playDelay}
@@ -1485,7 +1491,7 @@
 				id="photo-message"
 				role="status"
 				class="pointer-events-none absolute left-1/2 w-max max-w-[90vw] -translate-x-1/2 rounded-lg bg-frame-panel px-4 py-2 text-center text-frame-panel-text"
-				style="bottom: calc({deletedPhotos?.isLineShown() ? 11 : 6}rem + {lift})"
+				style="bottom: {deletedPhotos?.isLineShown() ? 11 : 6}rem"
 			>
 				{message}
 			</p>

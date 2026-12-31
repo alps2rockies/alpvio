@@ -410,24 +410,24 @@
 	// Already here, because the filter menu keeps the key from listeners that are added after its own
 	window.addEventListener('keydown', onEscape, true);
 
-	// On a large photo, a right click goes back to the slideshow or the gallery, and holding the button shows
-	// the names of its folders. Browsers send contextmenu when it is pressed or only when it is released.
+	// On a large photo or a video, a right click goes back to the slideshow or the gallery, and holding the button shows
+	// the names of its folders, or that of the video. Browsers send contextmenu when it is pressed or only when it is released.
 	let onPhoto = false; // where the last press of the right button was
 	let namesTimer: number | undefined;
 
 	function onRightPress(event: PointerEvent) {
 		endRightPress();
-		onPhoto = !!$viewedPhoto && event.pointerType !== 'touch' && event.button === 2;
+		onPhoto = !!($viewedPhoto || $viewedVideo) && event.pointerType !== 'touch' && event.button === 2;
 		if (!onPhoto || (event.target as Element).closest('[data-quick-settings], input')) return (onPhoto = false);
 		namesTimer = window.setTimeout(() => {
 			namesTimer = undefined;
-			$namesHeld = !!$viewedPhoto;
+			$namesHeld = !!$viewedPhoto || !!$viewedVideo;
 		}, NAMES_AFTER_MS);
 	}
 
 	function onRightRelease(event: PointerEvent) {
 		if (event.button !== 2) return;
-		if (namesTimer) $viewedPhoto = undefined; // it was a click
+		if (namesTimer) $viewedPhoto = $viewedVideo = undefined; // it was a click
 		endRightPress();
 	}
 
