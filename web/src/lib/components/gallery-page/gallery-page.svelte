@@ -97,8 +97,10 @@
 			const top = keepPlace ? list.scrollTop : (places.get(wanted) ?? 0);
 			if (!keepPlace && loaded) places.set(id, list.scrollTop);
 			// The way to a favorite folder leads through the favorites, like the history of the browser
-			const at = from ? answer.path.findIndex((x) => x.id === from) : -1;
-			const path = at < 0 ? answer.path : [answer.path[0], { id: api.FAVORITES, name: 'Favorites' }, ...answer.path.slice(at)];
+			const whole = answer.from && from === answer.from.id && answer.path[1]?.id !== from ? [answer.from] : [];
+			const way = [answer.path[0], ...whole, ...answer.path.slice(1)];
+			const at = from ? way.findIndex((x) => x.id === from) : -1;
+			const path = at < 0 ? answer.path : [way[0], { id: api.FAVORITES, name: 'Favorites' }, ...way.slice(at)];
 			folder = { ...answer, path };
 			start = from;
 			$inFavorites = wanted === api.FAVORITES;
@@ -778,14 +780,14 @@
 				{/each}
 			{/if}
 			{#each folderTiles as { index, x, y } (folder.folders[index].id)}
-				{@const { id, name, count, cover, favorite, where } = folder.folders[index]}
+				{@const { id, name, count, cover, favorite, where, source } = folder.folders[index]}
 				{@const { tile } = layout.sections[0]}
 				<div class="cell" data-cell={id} data-hold class:leaving={$inFavorites && !favorite} style="left: {x}px; top: {y}px; width: {tile}px; height: {tile}px;">
 				<button
 					type="button"
 					class="tile"
 					data-folder={id}
-					title={where ?? name}
+					title={where ?? (source ? `${name} (${source})` : name)}
 					use:thumbnail={{ photo: cover, size: tile }}
 					onmousedown={keepFocus}
 					onclick={() => open(id)}
@@ -795,7 +797,9 @@
 						{#if tile >= MIN_FOLDER_ICON}
 							<Icon path={mdiFolderOutline} size="0.75rem" class="flex-none" ariaHidden />
 						{/if}
-						<span class="min-w-0 flex-auto truncate">{names ? name : ''}</span>
+						<span class="min-w-0 flex-auto truncate">
+							{#if names}{name}{#if source}<span class="source"> {source}</span>{/if}{/if}
+						</span>
 						<span class="flex-none">{count.toLocaleString()}</span>
 					</span>
 				</button>
@@ -893,7 +897,7 @@
 						<span class="crumb" aria-current="page">{name}</span>
 					{/if}
 				{:else}
-					<span class="crumb">{loaded ? 'All sources' : ''}</span>
+					<span class="crumb">{loaded ? 'All folders' : ''}</span>
 				{/each}
 			</nav>
 		</div>
@@ -1355,6 +1359,11 @@
 		color: rgb(255 255 255 / 80%);
 		font-size: 0.57rem;
 		text-align: left;
+	}
+	.source {
+		margin-left: 0.3em;
+		font-size: 0.85em;
+		opacity: 0.75;
 	}
 	.name.photo {
 		pointer-events: none;

@@ -69,8 +69,10 @@ const deviceRequest = async (body?: string, path = '/api/Device', values: Record
 export const getDevice = (): Promise<{ name: string }> => deviceRequest();
 
 export interface GalleryFolder {
-	path: { id: string; name: string }[]; // from the top to this folder
-	folders: GalleryItem<{ count: number; cover: string }>[]; // the cover is the id of a photo
+	path: { id: string; name: string }[]; // from the top to this folder, without its source
+	from?: { id: string; name: string } | null; // its source
+	/** The cover is the id of a photo. The source is only there if another folder has the same name. */
+	folders: GalleryItem<{ count: number; cover: string; source?: string }>[];
 	photos: GalleryItem[];
 	total?: number; // of the photos in the favorites, which can be more than are listed
 }

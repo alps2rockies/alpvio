@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Alpvio: serves the ImmichFrame slideshow UI from a folder tree (GPL-3.0)."""
 import argparse, errno, hashlib, hmac, io, json, math, mimetypes, os, random, re, secrets, shutil, stat, sys, threading, time, uuid
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from contextlib import contextmanager
 from datetime import datetime
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
@@ -270,36 +270,39 @@ class Library:
     def browse(self, key, default_only):
         """What the gallery shows in a folder: the way to it, its folders, and its photos by file name.
 
-        Without a key, it is the list of sources, or the only source. Nothing on disk is read.
+        Without a key, it is the first level of all sources together. A path doesn't name the source, except the
+        path of a source itself, which can be a favorite. Nothing on disk is read.
         """
         with self.lock:
-            names = [self.default] if default_only else sorted((x for x in self.sources if x not in self.off), key=natural)
-            trees = {}
-            for name in names:
-                if self.folders_in.get(name):
-                    trees[name] = self.tree(name)
+            trees = {name: self.tree(name) for name in sorted(self.visible(default_only), key=natural) if self.folders_in.get(name)}
+            path, from_source = [{"id": "", "name": TOP}], None
             if key:
                 source = next((name for name, tree in trees.items() if key in tree.folders), None)
                 if source is None:
                     raise ValueError("That folder isn't there anymore")
+                tree, inside = trees[source], trees[source].folders[key]
+                from_source = {"id": tree.ids[""], "name": readable(source)}
+                parts = inside.split("/") if inside else []
+                path += [{"id": tree.ids["/".join(parts[:i + 1])], "name": readable(part)} for i, part in enumerate(parts)]
+                if not inside:
+                    path.append(from_source)
+                places = [(source, inside)]
             else:
-                source = next(iter(trees)) if len(trees) == 1 else None
-            if source is None:
-                return {"path": [], "photos": [],
-                        "folders": [self.folder_tile(name, tree, "") for name, tree in trees.items()]}
-            tree, found = trees[source], self.sources[source]
-            inside = tree.folders[key] if key else ""
-            path = [{"id": tree.ids[""], "name": readable(source)}]
-            parts = inside.split("/") if inside else []
-            path += [{"id": tree.ids["/".join(parts[:i + 1])], "name": readable(part)} for i, part in enumerate(parts)]
-            if len(trees) > 1:
-                path.insert(0, {"id": "", "name": "All sources"})
-            folders = [self.folder_tile(source, tree, x) for x in tree.children.get(inside, ())]
-            photos = [(k, os.path.basename(found[k])) for k in self.folders_in[source].get(inside, ())]
-        folders.sort(key=lambda x: natural(x["name"]))
+                places = [(name, "") for name in trees]
+            folders, photos = [], []
+            for source, inside in places:
+                found = self.sources[source]
+                folders += [{**self.folder_tile(source, trees[source], x), "source": readable(source)}
+                            for x in trees[source].children.get(inside, ())]
+                photos += [(k, os.path.basename(found[k])) for k in self.folders_in[source].get(inside, ())]
+        folders.sort(key=lambda x: (natural(x["name"]), natural(x["source"])))
         photos.sort(key=lambda x: natural(x[1]))
+        names = Counter(x["name"].lower() for x in folders)
+        for folder in folders:  # the source only tells those with the same name apart
+            if names[folder["name"].lower()] < 2:
+                del folder["source"]
         marked = self.favorites.photos
-        return {"path": path, "folders": folders,
+        return {"path": path, "from": from_source, "folders": folders,
                 "photos": [{"id": k, "name": readable(name), "favorite": k in marked} for k, name in photos]}
 
     def visible(self, default_only):
@@ -322,8 +325,7 @@ class Library:
                     photos.append({"id": key, "name": readable(os.path.basename(path)), "favorite": key in self.favorites.photos,
                                    "where": readable(source + path[len(str(self.roots[source])):].replace(os.sep, "/"))})
         folders.sort(key=lambda x: (natural(x["name"]), natural(x["where"])))
-        top = readable(names[0]) if len(names) == 1 else "All sources"
-        return {"path": [{"id": "", "name": top}, {"id": FAVORITES, "name": "Favorites"}], "folders": folders, "photos": photos,
+        return {"path": [{"id": "", "name": TOP}, {"id": FAVORITES, "name": "Favorites"}], "folders": folders, "photos": photos,
                 "total": total}
 
     def list_favorites(self, default_only, flat):
@@ -425,7 +427,7 @@ class Library:
                     raise ValueError("A photo isn't there anymore. Open the folder again.")
                 chosen.append((source, os.path.relpath(self.sources[source][key], self.roots[source]), False))
         if len({source for source, *_ in chosen}) != 1:
-            raise ValueError("Choose photos or folders of one source")
+            raise ValueError("These are from more than one photo source. Delete those of each source separately.")
         source = chosen[0][0]
         root = str(self.roots[source])
         if os.statvfs(root).f_flag & os.ST_RDONLY:
@@ -751,6 +753,7 @@ OTHERS_NAMED = 500  # files that the app doesn't show, in the question before th
 GIVE_UP_AFTER = 10  # files in a row that can't be deleted or put back
 
 
+TOP = "All folders"  # the name of the first page of the gallery
 FAVORITES = "favorites"  # stands for the id of a folder
 FAVORITES_SHOWN = 50_000  # more would be too much for a browser
 

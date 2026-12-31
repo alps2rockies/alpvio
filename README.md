@@ -164,7 +164,8 @@ In the [gallery](#gallery), you can delete without opening a photo:
 - **Several photos and folders:** tick the box at the top left of each. With a mouse, it shows when you point at the
   tile. On a touch screen, press and hold a photo or folder. That selects it, and then a tap
   selects more. While something is selected, the trash cans are hidden there. To select many in a row, tick the first one, then hold Shift and click the last one, or press and hold
-  the last one on a touch screen. Then press Delete at the top right. Opening another folder clears the selection.
+  the last one on a touch screen. Then press Delete at the top right. At the top of the gallery, folders from different
+  sources have to be deleted separately. Opening another folder clears the selection.
 - **A question comes first** for folders and selections, with the number of photos. If a folder has files that the app doesn't show, such as
   videos, the question lists their names. "Delete anyway" moves them as well, so that nothing is left.
 - **This can take a while,** because each file is copied and compared. A line at the bottom shows how far it is, with a
@@ -327,6 +328,8 @@ Move the mouse or tap the slideshow, then press the gallery button left of the m
 while you look through your folders. The picture frame in the same place goes back to the slideshow, and so do
 10 minutes without any input.
 
+- **At the top** are the first folders of all your [photo sources](#photo-sources) in one list. If two have the same name,
+  each shows its source in small text. Photos that are directly in a source come below the folders.
 - **Folders** come first, each with a picture from it and the number of photos in it and further inside. Then
   come the photos, by file name. Files that the app can't show, such as videos, are left out.
 - **To go back up,** use the back button of your mouse, the browser or Android, press a name in the path at the
@@ -350,8 +353,8 @@ text at the top says so.
 To make them before anyone looks, index your folders. This needs a browser that is signed in to the admin page:
 
 1. Tick the box at the top left of each folder or photo. On a touch screen, press and hold one, or turn on the "i" beside the slider.
-   Folders include everything further inside, and at the top you
-   can tick whole sources. Shift selects many in a row, as for [deleting](#delete-photos).
+   Folders include everything further inside. To index everything,
+   tick all folders at the top. Shift selects many in a row, as for [deleting](#delete-photos).
 2. Press **Index** at the top right, and choose what to make:
    - **Small copies** are for the gallery and grids. They need about 0.1 to 0.2 MB for each photo.
    - **Small and large copies** are also for the slideshow and for opening a photo. They need roughly 0.4 to 1 MB for
