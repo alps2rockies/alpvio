@@ -1,17 +1,19 @@
 <script lang="ts">
 	import * as api from '$lib/index';
-	import { onMount, untrack } from 'svelte';
-	import { mdiClose, mdiTrashCanOutline } from '@mdi/js';
+	import { onMount, tick, untrack } from 'svelte';
+	import { mdiClose, mdiMagnify, mdiShieldCheck, mdiShieldOutline, mdiTrashCanOutline } from '@mdi/js';
 	import Icon from './icon.svelte';
+	import { favoriteTypes } from '$lib/constants/favorites';
 	import { isNear } from '$lib/constants/near';
 	import { watchMouse } from '$lib/hooks/mouseOver';
-	import { shieldPending } from '$lib/stores/shield.store';
-	import { deletingMany, galleryOpen, menuButtonShown, photoDeleted, removedPhotos, undoLineShown, viewedPhoto } from '$lib/stores/viewer.store';
+	import { configStore } from '$lib/stores/config.store';
+	import { shieldPending, shieldPressed, shieldProblem } from '$lib/stores/shield.store';
+	import { deletedShown, deletingMany, galleryOpen, menuButtonShown, photoDeleted, removedPhotos, undoLineShown, viewedPhoto } from '$lib/stores/viewer.store';
 
 	interface Props {
 		/** Shows a photo that was put back with Undo */
 		onundo: (photo: string) => void;
-		/** Whether the symbol shows on a large photo. Without it, it depends on the menu button. */
+		/** Whether the symbols show on a large photo. Without it, it depends on the menu button. */
 		symbol?: boolean;
 		/** How much higher the line with Undo is, because the trash can below it is */
 		lift?: string;
@@ -39,19 +41,48 @@
 	let onLine = false;
 	let lineTimer: number | undefined;
 
-	// The symbol at the top left, and its list
+	// The symbols at the top left, and their menu: the shield, the filter and the list of deleted photos
 	let count = $state(0);
-	// In the slideshow, a mouse has to come close to it. A finger or the Tab key shows it with the menu button.
+	// In the slideshow, a mouse has to come close to them. A finger or the Tab key shows them with the menu button.
 	let mouseAway = $state(!window.matchMedia('(hover: none)').matches);
-	const MIDDLE = 1.8; // of the symbol, in rem from both edges
-	const symbolVisible = $derived(
-		(symbol ?? ($menuButtonShown && ($galleryOpen || !mouseAway))) && count > 0 && $shieldPending === undefined
-	);
+	const MIDDLE = 1.8; // of the first symbol, in rem from both edges
+	const symbolsVisible = $derived(symbol ?? ($menuButtonShown && ($galleryOpen || !mouseAway)));
+	const canPutBack = $derived(count > 0 && $shieldPending === undefined);
+	$effect(() => deletedShown.set(canPutBack));
+
+	const shield = $derived($shieldPending ?? !!$configStore.defaultOnly);
+	const types = $derived(favoriteTypes($configStore.favoriteTypes));
+	let wanted: string[] | undefined = $state.raw(); // the filter, until it is saved
+	const filter = $derived(wanted ?? $configStore.favoriteFilter ?? []);
+	let filterProblem = $state('');
+	let savingFilter = false;
+
+	async function toggleType(type: string) {
+		onActivity();
+		filterProblem = '';
+		wanted = types.map(({ id }) => id).filter((id) => filter.includes(id) !== (id === type));
+		if (savingFilter) return;
+		savingFilter = true;
+		try {
+			// Again if another one was pressed meanwhile
+			for (let saved; wanted && saved !== wanted; ) {
+				saved = wanted;
+				const config = await api.saveDeviceSettings({ favoriteFilter: saved });
+				if (saved === wanted) configStore.ps(config);
+			}
+		} catch (err) {
+			filterProblem = `Not saved. ${(err as Error).message}`;
+		} finally {
+			wanted = undefined;
+			savingFilter = false;
+		}
+	}
 
 	function onPointer(event: PointerEvent) {
 		if (event.pointerType === 'touch') return (mouseAway = false);
 		const middle = MIDDLE * parseFloat(getComputedStyle(document.documentElement).fontSize);
-		mouseAway = !isNear(event.clientX - middle, event.clientY - middle);
+		// The trash can is to its right
+		mouseAway = !isNear(Math.max(0, event.clientX - middle * (canPutBack ? 2.7 : 1)), event.clientY - middle);
 	}
 
 	function onTab(event: KeyboardEvent) {
@@ -184,6 +215,11 @@
 		}
 	}
 
+	async function loadAgain() {
+		await updateCount();
+		if (open && count) load();
+	}
+
 	async function putBack(item: string) {
 		const answer = await api.undeletePhoto(item);
 		if ('kind' in answer) {
@@ -225,7 +261,6 @@
 		problem = '';
 		try {
 			await putBack(item);
-			if (!items.length) close();
 		} catch (err) {
 			problem = (err as Error).message;
 		} finally {
@@ -243,12 +278,15 @@
 		}
 	}
 
-	async function toggle() {
+	async function toggle(toList = false) {
 		if (open) return close();
-		problem = '';
-		await load();
+		problem = filterProblem = '';
 		open = true;
 		onActivity();
+		if (!canPutBack) return;
+		await load();
+		await tick();
+		if (toList) root.querySelector('#deleted-list')?.scrollIntoView({ block: 'nearest' });
 	}
 
 	function close() {
@@ -294,7 +332,7 @@
 				if (!blob || gone) return;
 				image.src = url = URL.createObjectURL(blob);
 			},
-			{ root: image.closest('#deleted-list'), rootMargin: '200px' }
+			{ root: image.closest('#filter-menu'), rootMargin: '200px' }
 		);
 		observer.observe(image);
 		return {
@@ -308,9 +346,11 @@
 
 	// The shield decides what is in the list
 	$effect(() => {
-		if ($shieldPending === undefined) return;
+		if ($shieldPending === undefined) {
+			if (untrack(() => open)) untrack(loadAgain);
+			return;
+		}
 		if (untrack(() => line) !== 'job') hideLine();
-		open = fading = false;
 		items = [];
 		count = 0;
 		countedAt = -Infinity;
@@ -349,7 +389,7 @@
 		window.addEventListener('pointerdown', onPress, true);
 		window.addEventListener('click', onClick, true);
 		window.addEventListener('keydown', onKey, true);
-		const inList = (element: Element) => !!element.closest('#deleted-list, #deleted-photos');
+		const inList = (element: Element) => !!element.closest('#filter-menu, #filter-button, #deleted-photos');
 		const stopWatching = watchMouse(inList, onMouseOver);
 		return () => {
 			stopWatching();
@@ -403,28 +443,36 @@
 		</div>
 	{/if}
 
-	{#if symbolVisible || open}
+	{#snippet button(id: string, position: string, label: string, title: string, path: string, action: () => void)}
 		<button
 			type="button"
-			id="deleted-photos"
-			class="fixed top-3 left-3 z-1150 grid size-[2.1rem] cursor-pointer place-items-center rounded-lg bg-frame-secondary/50 text-frame-primary before:absolute before:-inset-[0.45rem] hover:bg-frame-secondary/80 pointer-coarse:before:-inset-[0.6rem]"
-			aria-label={open ? 'Close the deleted photos' : `Deleted photos: ${count}`}
+			{id}
+			class="fixed top-3 {position} z-1150 grid size-[2.1rem] cursor-pointer place-items-center rounded-lg bg-frame-secondary/50 text-frame-primary before:absolute before:-inset-[0.45rem] hover:bg-frame-secondary/80"
+			aria-label={label}
 			aria-expanded={open}
-			title="Deleted photos"
+			{title}
 			onmousedown={keepFocus}
-			onclick={toggle}
+			onclick={action}
 		>
-			<Icon path={open ? mdiClose : mdiTrashCanOutline} size="1.4rem" ariaHidden />
-			{#if !open}<span class="count">{count}</span>{/if}
+			<Icon {path} size="1.4rem" ariaHidden />
+			{#if id === 'deleted-photos'}<span class="count">{count}</span>{:else if filter.length && !open}<span class="dot"></span>{/if}
 		</button>
+	{/snippet}
+
+	{#if symbolsVisible || open}
+		{@const names = types.filter(({ id }) => filter.includes(id)).map(({ name }) => name).join(', ')}
+		{@render button('filter-button', 'left-3', open ? 'Close the filter' : names ? `Filter: ${names}` : 'Filter', names ? `Filter: ${names}` : 'Filter', open ? mdiClose : mdiMagnify, () => toggle())}
+		{#if canPutBack}
+			{@render button('deleted-photos', 'left-[3.75rem]', `Deleted photos: ${count}`, 'Deleted photos', mdiTrashCanOutline, () => toggle(true))}
+		{/if}
 	{/if}
 
 	{#if open}
 		<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 		<div
-			id="deleted-list"
+			id="filter-menu"
 			role="dialog"
-			aria-label="Deleted photos"
+			aria-label="Filter"
 			tabindex="-1"
 			class:fading
 			class="fixed top-16 left-3 z-1150 max-h-[calc(100dvh-5rem)] w-96 max-w-[calc(100vw-1.5rem)] overflow-y-auto overscroll-contain rounded-xl bg-frame-panel/75 backdrop-blur-[10px] p-4 text-frame-panel-text shadow-2xl"
@@ -432,6 +480,55 @@
 			onscroll={onActivity}
 			onwheel={onActivity}
 		>
+			{#if $configStore.defaultSource || shield}
+				<button
+					type="button"
+					id="shield"
+					class="switch mb-4"
+					role="switch"
+					aria-checked={shield}
+					onmousedown={keepFocus}
+					onclick={() => {
+						onActivity();
+						$shieldPressed = true;
+					}}
+				>
+					<Icon path={shield ? mdiShieldCheck : mdiShieldOutline} size="1.6rem" class="flex-none" ariaHidden />
+					<span class="flex-auto">Only show the default source</span>
+					<span class="track"></span>
+				</button>
+				{#if $shieldProblem}<p role="alert" class="mb-3 text-sm font-semibold">{$shieldProblem}</p>{/if}
+			{/if}
+			<h2 class="text-lg font-semibold">Show only</h2>
+			<div class="mt-2 flex flex-col gap-2">
+				{#each types as { id, name, icon } (id)}
+					<button
+						type="button"
+						class="switch"
+						role="switch"
+						data-type={id}
+						aria-checked={filter.includes(id)}
+						onmousedown={keepFocus}
+						onclick={() => toggleType(id)}
+					>
+						<Icon path={icon} size="1.6rem" class="flex-none" ariaHidden />
+						<span class="flex-auto">{name}</span>
+						<span class="track"></span>
+					</button>
+				{/each}
+			</div>
+			<p id="filter-hint" role="status" class="mt-2 text-sm opacity-75">
+				{#if !filter.length}
+					All are off, so everything shows on this screen.
+				{:else if $configStore.noFavorites && !wanted}
+					No photos{shield ? ' in the default source' : ''} are marked with these yet, so the slideshow plays {shield ? 'everything in it' : 'all photos'}.
+				{:else}
+					This screen shows only photos marked with these.
+				{/if}
+			</p>
+			{#if filterProblem}<p role="alert" class="mt-2 text-sm font-semibold">{filterProblem}</p>{/if}
+			{#if canPutBack || items.length || problem}
+			<div id="deleted-list" class="mt-4">
 			<h2 class="text-lg font-semibold">Deleted photos</h2>
 			{#if problem}<p role="alert" class="mt-2 text-sm font-semibold">{problem}</p>{/if}
 			<ul class="mt-2 flex flex-col gap-2">
@@ -453,10 +550,10 @@
 							Undelete
 						</button>
 					</li>
-				{:else}
-					<li>Nothing to put back.</li>
 				{/each}
 			</ul>
+			</div>
+			{/if}
 		</div>
 	{/if}
 </div>
@@ -466,8 +563,56 @@
 		opacity: 0;
 		transition: opacity 2.25s linear;
 	}
-	#deleted-list {
+	#filter-menu {
 		touch-action: pan-y;
+	}
+	.switch {
+		display: flex;
+		align-items: center;
+		gap: 0.75rem;
+		width: 100%;
+		min-height: 2.75rem;
+		padding: 0.35rem 0.75rem;
+		border-radius: 0.5rem;
+		text-align: left;
+		cursor: pointer;
+		background: color-mix(in srgb, currentColor 14%, transparent);
+	}
+	.track {
+		position: relative;
+		flex: none;
+		width: 2.4rem;
+		height: 1.35rem;
+		border-radius: 1rem;
+		background: color-mix(in srgb, currentColor 30%, transparent);
+	}
+	.track::after {
+		position: absolute;
+		top: 0.2rem;
+		left: 0.2rem;
+		width: 0.95rem;
+		height: 0.95rem;
+		border-radius: 50%;
+		background: var(--panel-text-color);
+		content: '';
+		transition: translate 0.15s;
+	}
+	[aria-checked='true'] .track {
+		background: var(--panel-accent-color);
+	}
+	[aria-checked='true'] .track::after {
+		background: var(--panel-color);
+		translate: 1.05rem;
+	}
+	.dot {
+		position: absolute;
+		top: -0.15rem;
+		right: -0.15rem;
+		width: 0.65rem;
+		height: 0.65rem;
+		border-radius: 50%;
+		background: var(--panel-text-color);
+		box-shadow: 0 0 0 1px var(--panel-color);
 	}
 	/* Above the trash can of a large photo, with a gap so that nobody presses the wrong one */
 	#undo-line {

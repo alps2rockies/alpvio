@@ -11,7 +11,6 @@
 		mdiMenu,
 		mdiShieldCheck,
 		mdiShieldOffOutline,
-		mdiShieldOutline,
 		mdiThemeLightDark,
 		mdiWeatherNight,
 		mdiWhiteBalanceSunny
@@ -26,7 +25,7 @@
 	import { layouts } from '$lib/constants/pinch';
 	import { transitions } from '$lib/constants/transitions';
 	import { gridSpeeds, gridTiming, photoTime, slideFade } from '$lib/constants/timing';
-	import { shieldPending } from '$lib/stores/shield.store';
+	import { shieldPending, shieldPressed, shieldProblem } from '$lib/stores/shield.store';
 	import { gridPhotoCount } from '$lib/stores/grid.store';
 	import { colorsTried, favoritesAgain, galleryAtTop, galleryBars, galleryOpen, holdingShield, inFavorites, leftFullscreen, menuButtonShown, namesHeld, viewedPhoto } from '$lib/stores/viewer.store';
 	import { accentColors, accentNames } from '$lib/hooks/accent';
@@ -323,6 +322,13 @@
 		saveShield();
 	}
 
+	$effect(() => {
+		if (!$shieldPressed) return;
+		$shieldPressed = false;
+		untrack(toggleShield);
+	});
+	$effect(() => shieldProblem.set(message && !open ? message : ''));
+
 	function saveShield() {
 		window.clearTimeout(shieldTimer);
 		saving = saving.then(async () => {
@@ -382,7 +388,7 @@
 
 	function countEscape() {
 		const now = performance.now();
-		if ($galleryOpen && (!$galleryAtTop || $viewedPhoto || open || document.getElementById('deleted-list'))) {
+		if ($galleryOpen && (!$galleryAtTop || $viewedPhoto || open || document.getElementById('filter-menu'))) {
 			escapes = 0;
 			return;
 		}
@@ -399,7 +405,7 @@
 		if (event.key !== 'Escape' || event.repeat || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
 		countEscape();
 	}
-	// Already here, because the list of deleted photos keeps the key from listeners that are added after its own
+	// Already here, because the filter menu keeps the key from listeners that are added after its own
 	window.addEventListener('keydown', onEscape, true);
 
 	// On a large photo, a right click goes back to the slideshow or the gallery, and holding the button shows
@@ -705,7 +711,7 @@
 	});
 </script>
 
-{#snippet checkbox(key: 'imageZoom' | 'imagePan' | 'imageFill' | 'favoritesOnly', text: string, disabled = false)}
+{#snippet checkbox(key: 'imageZoom' | 'imagePan' | 'imageFill', text: string, disabled = false)}
 	<label class="flex items-center gap-3" class:opacity-50={disabled}>
 		<input
 			class="size-5"
@@ -958,56 +964,29 @@
 				</label>
 			{/if}
 			{/if}
-			<div class="flex items-center gap-3">
-				<div class="flex min-w-0 flex-auto flex-col gap-3">
-					{#if $galleryOpen}
-						<span>{$configStore.defaultSource || shield ? 'Only show the default source' : ''}</span>
-					{:else}
-					<div>
-						<div class="grid grid-cols-2 gap-3">
-							{@render checkbox('imageZoom', 'Zoom', !canMove(values))}
-							{@render checkbox('imagePan', 'Pan', !canMove(values))}
-						</div>
-						{#if !canMove(values)}
-							<p class="mt-1 text-sm opacity-75">Off at grid size 17 and up</p>
-						{/if}
-					</div>
-					{#if isGrid}
-						<label class="flex items-center gap-3">
-							<input
-								class="size-5"
-								type="checkbox"
-								checked={values.gridWideCells !== false}
-								onchange={(event) => change({ gridWideCells: event.currentTarget.checked })}
-							/>
-							Photos can take two frames
-						</label>
-					{/if}
-					{@render checkbox('imageFill', 'Crop Images / Fill Frame')}
-					<div>
-						{@render checkbox('favoritesOnly', 'Only favorites')}
-						{#if values.favoritesOnly && $configStore.noFavorites}
-							<p id="no-favorites" class="mt-1 text-sm opacity-75">
-								{shield ? 'None in the default source yet, so all of its photos play.' : 'There are none yet, so all photos play.'}
-							</p>
-						{/if}
-					</div>
-					{/if}
+			{#if !$galleryOpen}
+			<div>
+				<div class="grid grid-cols-2 gap-3">
+					{@render checkbox('imageZoom', 'Zoom', !canMove(values))}
+					{@render checkbox('imagePan', 'Pan', !canMove(values))}
 				</div>
-				{#if $configStore.defaultSource || shield}
-					<button
-						type="button"
-						id="shield"
-						class="action flex-none"
-						title="Only show the default source"
-						aria-label="Only show the default source"
-						aria-pressed={shield}
-						onclick={toggleShield}
-					>
-						<Icon path={shield ? mdiShieldCheck : mdiShieldOutline} size="1.8rem" ariaHidden />
-					</button>
+				{#if !canMove(values)}
+					<p class="mt-1 text-sm opacity-75">Off at grid size 17 and up</p>
 				{/if}
 			</div>
+			{#if isGrid}
+				<label class="flex items-center gap-3">
+					<input
+						class="size-5"
+						type="checkbox"
+						checked={values.gridWideCells !== false}
+						onchange={(event) => change({ gridWideCells: event.currentTarget.checked })}
+					/>
+					Photos can take two frames
+				</label>
+			{/if}
+			{@render checkbox('imageFill', 'Crop Images / Fill Frame')}
+			{/if}
 
 			<p role="status" class="text-sm font-semibold empty:hidden">{message}</p>
 		</div>
@@ -1046,9 +1025,6 @@
 	}
 	.action:hover {
 		background: color-mix(in srgb, currentColor 24%, transparent);
-	}
-	#shield[aria-pressed='true'] {
-		color: var(--panel-accent-color);
 	}
 	#quick-settings {
 		/* Everything in it at 90%, but still as high as the window allows */

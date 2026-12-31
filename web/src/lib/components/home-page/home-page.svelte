@@ -16,7 +16,7 @@
 	import CacheMessage from '../elements/cache-message.svelte';
 	import Swipes from '../elements/swipes.svelte';
 	import ClickControls from '../elements/click-controls.svelte';
-	import { followHearts } from '$lib/hooks/favoritesOnly';
+	import { followFavorites } from '$lib/hooks/favoriteFilter';
 	import { removedPhotos, showPause, slideshowWaits } from '$lib/stores/viewer.store';
 	import { page } from '$app/state';
 	import { ProgressBarStatus } from '../elements/progress-bar.types';
@@ -236,7 +236,7 @@
 	});
 
 	onMount(() =>
-		followHearts(
+		followFavorites(
 			() => assetBacklog.map(({ id }) => id),
 			(gone) => (assetBacklog = assetBacklog.filter(({ id }) => !gone.has(id)))
 		)

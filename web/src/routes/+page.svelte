@@ -33,6 +33,7 @@
 		'galleryNames',
 		'favoritesFlat',
 		'favoritesVersion',
+		'favoriteTypes',
 		'noFavorites',
 		'fadeTime',
 		'transition',
@@ -74,12 +75,12 @@
 		}
 	}
 
-	// Hearts can have changed in the gallery or on a large photo
+	// Favorites can have changed in the gallery or on a large photo
 	let waited = false;
 	$effect(() => {
 		const waits = $slideshowWaits;
 		untrack(() => {
-			if (waited && !waits && $configStore.favoritesOnly) checkConfig();
+			if (waited && !waits && $configStore.favoriteFilter?.length) checkConfig();
 			waited = waits;
 		});
 	});

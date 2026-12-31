@@ -80,17 +80,22 @@ export interface GalleryFolder {
 type GalleryItem<T = object> = T & {
 	id: string;
 	name: string;
-	favorite: boolean;
+	mark: string; // the type of favorite that it is, or empty
 	where?: string; // its path, in the favorites
 };
 
 export const FAVORITES = 'favorites'; // stands for the id of a folder
 
-/** Gives folders and photos a heart, or takes it away. This is the same on all screens. */
-export const markFavorites = (folders: string[], photos: string[], on: boolean): Promise<unknown> =>
-	deviceRequest(JSON.stringify({ folders, photos, on }), '/api/Favorites');
+// One after the other, so that quick clicks arrive in their order
+let marking: Promise<unknown> = Promise.resolve();
 
-/** Those of the photos that a slideshow of only favorites still plays */
+/** Makes folders and photos this type of favorite, or none if it is empty. This is the same on all screens. */
+export function markFavorites(folders: string[], photos: string[], mark: string): Promise<unknown> {
+	const send = () => deviceRequest(JSON.stringify({ folders, photos, mark }), '/api/Favorites');
+	return (marking = marking.then(send, send));
+}
+
+/** Those of the photos that a slideshow with a filter still plays */
 export const stillPlaying = async (photos: string[]): Promise<Set<string>> =>
 	new Set((await deviceRequest(JSON.stringify({ photos }), '/api/Playing')).photos);
 
@@ -155,7 +160,7 @@ export interface PhotoAround {
 	folder: string; // only its name
 	folderId: string; // for the gallery, or empty at the top of a source
 	parent: string; // the name of the folder above it, or empty at the top of a source
-	favorite: boolean;
+	mark: string; // the type of favorite that it is, or empty
 	destructive: boolean; // photos can be deleted, by those who are signed in
 }
 
@@ -207,6 +212,7 @@ export const deletePhoto = async (id: string, version: string): Promise<{ id: st
 export interface DeletePlan {
 	id: string;
 	photos: number;
+	hidden: number; // of those, by the filter
 	folders: number; // inside of the chosen ones
 	others: number; // files that the app doesn't show
 	names: string[]; // of the first ones of those

@@ -1,9 +1,10 @@
 <script lang="ts">
 	import * as api from '$lib/index';
 	import { onMount, untrack } from 'svelte';
-	import { mdiChevronLeft, mdiChevronRight, mdiHeart, mdiInformationVariant, mdiTrashCanOutline } from '@mdi/js';
+	import { mdiChevronLeft, mdiChevronRight, mdiInformationVariant, mdiTrashCanOutline } from '@mdi/js';
 	import DeletedPhotos from './deleted-photos.svelte';
-	import Heart from './heart.svelte';
+	import Mark from './mark.svelte';
+	import { markLabel, nextMark } from '$lib/constants/favorites';
 	import Icon from './icon.svelte';
 	import { cubicOut } from 'svelte/easing';
 	import { fade } from 'svelte/transition';
@@ -14,7 +15,7 @@
 	import { configStore } from '$lib/stores/config.store';
 	import { authSecretStore, clientIdentifierStore } from '$lib/stores/persist.store';
 	import { shieldPending } from '$lib/stores/shield.store';
-	import { galleryOpen, heartChanged, inFavorites, namesHeld, removedPhotos, viewedPhoto, wheelTaken, type ViewedPhoto } from '$lib/stores/viewer.store';
+	import { galleryOpen, markChanged, inFavorites, namesHeld, removedPhotos, viewedPhoto, wheelTaken, type ViewedPhoto } from '$lib/stores/viewer.store';
 
 	const LONG_PRESS_MS = 500;
 	const LONG_PRESS_MOVE = 10; // in pixels. More is not a press but a swipe.
@@ -119,35 +120,56 @@
 
 	const lookAround = (id: string) => api.getPhotoAround(id, $galleryOpen && $inFavorites);
 
-	let favorite: boolean | undefined = $state(); // once it is known
+	let mark: string | undefined = $state(); // the type of favorite that it is or empty for none, once it is known
 
-	async function toggleHeart() {
+	async function changeMark() {
 		const photo = $viewedPhoto;
-		if (photo && favorite === undefined) await around?.catch(() => {}); // the photo has just appeared
-		if (!photo || $viewedPhoto !== photo || favorite === undefined || invisible) return;
-		const on = !favorite;
-		favorite = on;
-		flashHeart(on);
+		if (photo && mark === undefined) await around?.catch(() => {}); // the photo has just appeared
+		if (!photo || $viewedPhoto !== photo || mark === undefined || invisible) return;
+		const before = mark;
+		const now = (mark = nextMark(before, $configStore.favoriteTypes));
+		flashMark(!!now);
 		try {
-			await api.markFavorites([], [photo.id], on);
-			$heartChanged = { photo: photo.id, on };
+			await api.markFavorites([], [photo.id], now);
+			$markChanged = { photo: photo.id, mark: now };
 		} catch (err) {
-			if ($viewedPhoto !== photo) return;
-			favorite = !on;
+			if ($viewedPhoto !== photo || mark !== now) return;
+			mark = before;
 			flash = undefined;
 			say((err as Error).message);
 		}
 	}
 
-	// It shows for a moment when the key F has changed it, and is red after it was given
+	// It shows for a moment when the key F has changed it, and is in its color after it was given
 	let flash: 'on' | 'off' | undefined = $state();
 	let flashTimer: number | undefined;
 
-	function flashHeart(on: boolean) {
+	function flashMark(on: boolean) {
 		flash = on ? 'on' : 'off';
 		window.clearTimeout(flashTimer);
 		flashTimer = window.setTimeout(() => (flash = undefined), RED_MS);
 	}
+
+	// Another filter also changes which photos are beside this one
+	const filterNow = $derived(`${$configStore.favoriteFilter} ${$configStore.favoriteTypes}`);
+	let filterBefore = '';
+	$effect(() => {
+		const changed = filterBefore && filterBefore !== filterNow;
+		filterBefore = filterNow;
+		const photo = $viewedPhoto;
+		if (!changed || !photo) return;
+		untrack(() => {
+			const asked = (around = lookAround(photo.id));
+			asked.then(
+				(names) => {
+					if ($viewedPhoto !== photo || around !== asked) return;
+					({ mark } = names);
+					others = !!names.next;
+				},
+				() => {}
+			);
+		});
+	});
 
 	let canDelete = $state(false);
 	let message = $state('');
@@ -171,12 +193,12 @@
 		$viewedPhoto = photo;
 		appeared();
 		if (isTouchDevice) showControls();
-		favorite = undefined;
+		mark = undefined;
 		around = lookAround(photo.id);
 		around.then(
 			({ next, ...names }) => {
 				if ($viewedPhoto !== photo) return;
-				favorite = names.favorite;
+				({ mark } = names);
 				others = !!next;
 				({ folder, parent } = names);
 			},
@@ -321,12 +343,12 @@
 				show(copy);
 				appeared();
 				loadLarge(photo);
-				favorite = undefined;
+				mark = undefined;
 				around = lookAround(id);
 				around.then(
 					({ next, previous, ...names }) => {
 						if ($viewedPhoto !== photo) return;
-						favorite = names.favorite;
+						({ mark } = names);
 						others = !!next;
 						({ folder, parent } = names);
 						keepOnly([next, previous]);
@@ -896,16 +918,16 @@
 		heart: { x: width / 2, y: 2.5 * rem },
 		folder: { x: width - 1.8 * rem, y: height - 1.8 * rem },
 		trash: { x: width / 2, y: height - trashBottom },
-		deleted: { x: 1.8 * rem, y: 1.8 * rem }
+		deleted: { x: 3.3 * rem, y: 1.8 * rem } // and the filter
 	});
 	const shows = (button: keyof typeof middles) => {
 		if (!controls || !pointer) return controls;
 		const { x, y } = middles[button];
 		return isNear(pointer.x - x, pointer.y - y);
 	};
-	const heartShown = $derived(favorite !== undefined && (!!flash || shows('heart')));
-	// The symbol for deleted photos is not part of this, but shows the same way. On touch screens, it comes and
-	// goes with the menu button, and also after the Tab key, which is the only way to it without a mouse.
+	const heartShown = $derived(mark !== undefined && (!!flash || shows('heart')));
+	// The symbols for the filter and deleted photos are not part of this, but show the same way. On touch screens, they come and
+	// go with the menu button, and also after the Tab key, which is the only way to them without a mouse.
 	let tabbed = $state(false);
 	const deletedShown = $derived(
 		!$viewedPhoto || (isTouchDevice && !pointer) || tabbed ? undefined : !!pointer && shows('deleted')
@@ -942,7 +964,7 @@
 		pointer = { x, y };
 		tabbed = false;
 		controlsTimer = window.setTimeout(() => {
-			controls = !!document.elementFromPoint(x, y)?.closest('#photo-viewer [data-control], #deleted-photos');
+			controls = !!document.elementFromPoint(x, y)?.closest('#photo-viewer [data-control], #deleted-photos, #filter-button');
 		}, CONTROLS_MS);
 	}
 
@@ -1082,7 +1104,7 @@
 			if (!event.repeat) deleteKey();
 		} else if (event.key.toLowerCase() === 'f' && !event.ctrlKey && !event.altKey && !event.metaKey) {
 			if ((event.target as Element | null)?.closest?.('input, select')) return;
-			if (!event.repeat) toggleHeart();
+			if (!event.repeat) changeMark();
 		} else if (event.key.toLowerCase() === 'i' && !event.ctrlKey && !event.altKey && !event.metaKey) {
 			if ((event.target as Element | null)?.closest?.('input, select')) return;
 			if (!event.repeat) toggleName();
@@ -1150,7 +1172,7 @@
 	</button>
 {/snippet}
 
-{#snippet round(id: string, label: string, path: string, action: () => void, pressed?: boolean, given = false)}
+{#snippet round(id: string, label: string, path: string, action: () => void, type?: string, given = false)}
 	<button
 		type="button"
 		{id}
@@ -1161,12 +1183,12 @@
 			? 'opacity-60 active:opacity-100'
 			: ''}"
 		aria-label={label}
-		aria-pressed={pressed}
+		title={type !== undefined && !isTouchDevice ? label : undefined}
 		style:opacity={given ? 1 : undefined}
 		onmousedown={keepFocus}
 		onclick={(event) => use(event, action)}
 	>
-		{#if pressed === undefined}<Icon {path} size="1.8rem" ariaHidden />{:else}<Heart on={pressed} size="1.8rem" {given} />{/if}
+		{#if type === undefined}<Icon {path} size="1.8rem" ariaHidden />{:else}<Mark mark={type} size="1.8rem" {given} />{/if}
 	</button>
 {/snippet}
 
@@ -1265,7 +1287,7 @@
 				onclick={(event) => use(event)}
 				out:fade={leave}
 			>
-				{@render round('favorite-photo', favorite ? 'Remove from favorites' : 'Add to favorites', mdiHeart, toggleHeart, favorite, flash === 'on')}
+				{@render round('favorite-photo', markLabel(mark ?? '', $configStore.favoriteTypes), '', changeMark, mark ?? '', flash === 'on')}
 			</div>
 		{/if}
 		{#if trashShown}

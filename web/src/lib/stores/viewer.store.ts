@@ -22,8 +22,8 @@ export const galleryBars = writable(true);
 // Whether the gallery shows the favorites, so that the large view goes through those
 export const inFavorites = writable(false);
 
-// A photo that was given a heart in the large view, or whose heart was taken away
-export const heartChanged = writable<{ photo: string; on: boolean } | undefined>(undefined);
+// A photo that was made another type of favorite in the large view, or none
+export const markChanged = writable<{ photo: string; mark: string } | undefined>(undefined);
 
 // The line at the bottom of the gallery with Undo or the progress is there
 export const undoLineShown = writable(false);
@@ -31,8 +31,11 @@ export const undoLineShown = writable(false);
 // A photo that was just deleted with the trash can on its tile
 export const photoDeleted = writable<{ item: string; photo: string; count: number } | undefined>(undefined);
 
-// Whether the quick settings button shows. The symbol for deleted photos shows with it.
+// Whether the quick settings button shows. The symbols for the filter and deleted photos show with it.
 export const menuButtonShown = writable(false);
+
+// Whether the trash can for deleted photos is there, at the right of the one for the filter
+export const deletedShown = writable(false);
 
 // Set when many files begin to be deleted. The line at the top then shows how far it is.
 export const deletingMany = writable<Job | undefined>(undefined);
