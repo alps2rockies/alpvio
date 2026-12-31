@@ -213,13 +213,14 @@
 
 <div
 	id="video-player"
+	role="group"
+	aria-label="Video"
 	class="fixed inset-0 z-1100 text-frame-primary"
 	class:cursor-none={!controlsShown}
 	onpointermove={showControls}
 	onpointerdown={showControls}
 	transition:fade={{ duration: 150 }}
 >
-	<!-- svelte-ignore a11y_media_has_caption -->
 	<video
 		bind:this={video}
 		class="absolute inset-0 size-full object-contain"

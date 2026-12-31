@@ -110,7 +110,7 @@ class Library:
         finally:
             self.scanned = time.time()
         if first:
-            if self.problem():
+            if self.problem() and (self.sources or self.WORD == "photo"):  # most have no videos
                 print(f"WARNING: {self.problem()}")
             print(f"Found {len(self.ids)} {self.WORD}s")
             self.tidy_after_restart()
