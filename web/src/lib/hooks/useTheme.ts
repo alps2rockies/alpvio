@@ -11,9 +11,13 @@ export const backgrounds = [
 	['white', 'White']
 ] as const;
 
+/** The gallery has nothing to blur, so it is black instead */
+export const inGallery = (background: ClientSettingsDto['background']) =>
+	(background ?? 'blur') === 'blur' ? 'black' : background;
+
 const lightBackgrounds = ['grey', 'lightgrey', 'white'];
 // The same colors as in app.css
-const backgroundColors: Record<string, string> = {
+export const backgroundColors: Record<string, string> = {
 	black: '#000000',
 	offblack: '#141414',
 	darkgrey: '#333333',

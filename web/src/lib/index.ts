@@ -54,9 +54,9 @@ export const setBearer = () => {
 
 export class TokenNeeded extends Error {}
 
-const deviceRequest = async (body?: string, path = '/api/Device') => {
-	const client = encodeURIComponent(get(clientIdentifierStore));
-	const res = await fetch(`${path}?clientIdentifier=${client}`, {
+const deviceRequest = async (body?: string, path = '/api/Device', values: Record<string, string> = {}) => {
+	const query = new URLSearchParams({ clientIdentifier: get(clientIdentifierStore), ...values });
+	const res = await fetch(`${path}?${query}`, {
 		method: body ? 'POST' : 'GET',
 		headers: { Authorization: 'Bearer ' + get(authSecretStore), 'Content-Type': 'application/json' },
 		body
@@ -67,6 +67,31 @@ const deviceRequest = async (body?: string, path = '/api/Device') => {
 };
 
 export const getDevice = (): Promise<{ name: string }> => deviceRequest();
+
+export interface GalleryFolder {
+	path: { id: string; name: string }[]; // from the top to this folder, without its source
+	from?: { id: string; name: string } | null; // its source
+	/** The cover is the id of a photo. The source is only there if another folder has the same name. */
+	folders: GalleryItem<{ count: number; cover: string; source?: string }>[];
+	photos: GalleryItem[];
+	total?: number; // of the photos in the favorites, which can be more than are listed
+}
+
+type GalleryItem<T = object> = T & {
+	id: string;
+	name: string;
+	favorite: boolean;
+	where?: string; // its path, in the favorites
+};
+
+export const FAVORITES = 'favorites'; // stands for the id of a folder
+
+/** Gives folders and photos a heart, or takes it away. This is the same on all screens. */
+export const markFavorites = (folders: string[], photos: string[], on: boolean): Promise<unknown> =>
+	deviceRequest(JSON.stringify({ folders, photos, on }), '/api/Favorites');
+
+/** Without an id, it is the top of the gallery */
+export const getGalleryFolder = (id: string): Promise<GalleryFolder> => deviceRequest(undefined, '/api/Gallery', { folder: id });
 
 // Saves settings for this screen only. Returns the settings it should now use.
 export const saveDeviceSettings = (changes: ClientSettingsDto): Promise<ClientSettingsDto> =>
@@ -124,13 +149,16 @@ export interface PhotoAround {
 	count: number; // of the photos in the folder
 	version: string; // changes when the file does
 	folder: string; // only its name
+	folderId: string; // for the gallery, or empty at the top of a source
 	parent: string; // the name of the folder above it, or empty at the top of a source
+	favorite: boolean;
 	destructive: boolean; // photos can be deleted, by those who are signed in
 }
 
-export const getPhotoAround = async (id: string): Promise<PhotoAround> => {
+/** Beside it in its folder, or in the list of favorites */
+export const getPhotoAround = async (id: string, favorites = false): Promise<PhotoAround> => {
 	const client = encodeURIComponent(get(clientIdentifierStore));
-	const res = await fetch(`/api/Asset/${encodeURIComponent(id)}/Beside?clientIdentifier=${client}`, {
+	const res = await fetch(`/api/Asset/${encodeURIComponent(id)}/Beside?clientIdentifier=${client}${favorites ? '&favorites=1' : ''}`, {
 		headers: { Authorization: 'Bearer ' + get(authSecretStore) }
 	});
 	if (!res.ok) throw new Error(await res.text());
@@ -148,18 +176,21 @@ const adminRequest = (path: string, body?: string) => {
 	});
 };
 
-export const canDeletePhotos = async () => {
+/** Whether this browser is signed in to the admin page, and whether photos can be deleted here */
+export const getRights = async (): Promise<{ signedIn: boolean; canDelete: boolean }> => {
 	try {
 		const res = await adminRequest('destructive');
-		return !!res?.ok && (await res.json()).on;
+		return { signedIn: !!res?.ok, canDelete: !!res?.ok && (await res.json()).on };
 	} catch {
-		return false;
+		return { signedIn: false, canDelete: false };
 	}
 };
 
+export const canDeletePhotos = async () => (await getRights()).canDelete;
+
 const checkedAdminRequest = async (path: string, body?: object) => {
 	const res = await adminRequest(path, body && JSON.stringify({ ...body, client: get(clientIdentifierStore) }));
-	if (!res || res.status === 401) throw new Error('To delete photos, sign in at the admin page in this browser.');
+	if (!res || res.status === 401) throw new Error('Sign in at the admin page in this browser first.');
 	if (!res.ok) throw new Error(await res.text());
 	return res;
 };
@@ -168,8 +199,45 @@ const checkedAdminRequest = async (path: string, body?: object) => {
 export const deletePhoto = async (id: string, version: string): Promise<{ id: string; count: number }> =>
 	(await checkedAdminRequest('delete', { id, version })).json();
 
+// What would be deleted with some folders and photos
+export interface DeletePlan {
+	id: string;
+	photos: number;
+	folders: number; // inside of the chosen ones
+	others: number; // files that the app doesn't show
+	names: string[]; // of the first ones of those
+}
+
+export const planDelete = async (folders: string[], photos: string[]): Promise<DeletePlan> =>
+	(await checkedAdminRequest('delete-many/plan', { folders, photos })).json();
+
+// Work on many files, which goes on in the server
+export interface Job {
+	id: string;
+	kind: 'delete' | 'undelete' | 'index';
+	total: number;
+	done: number;
+	failed: number;
+	reason: string; // why the last one failed
+	running: boolean;
+	item: string; // its id in the list of deleted photos
+	photos: string[]; // their ids, at the end
+	count: number; // how many entries can be put back
+}
+
+export const deleteMany = async (plan: string): Promise<Job> => (await checkedAdminRequest('delete-many', { plan })).json();
+export const getJob = async (kind = 'files'): Promise<Job> =>
+	(await checkedAdminRequest(`job${forClient()}&kind=${kind}`)).json();
+
+/** Makes the resized copies of all photos in these folders and further inside, and of these photos */
+export const startIndex = async (folders: string[], photos: string[], large: boolean): Promise<Job> =>
+	(await checkedAdminRequest('index', { folders, photos, large })).json();
+
+export const stopJob = (id: string) => checkedAdminRequest('job/stop', { id });
+
 export interface DeletedPhoto {
 	id: string;
+	files: number;
 	name: string;
 	folder: string;
 }
@@ -189,6 +257,6 @@ export const countDeletedPhotos = async () => {
 export const getDeletedPreview = async (id: string) =>
 	(await checkedAdminRequest(`deleted/${id}` + forClient())).blob();
 
-/** Puts it back in its folder. Returns the id that the photo itself has. */
-export const undeletePhoto = async (id: string): Promise<{ photo: string; count: number }> =>
+/** Puts it back in its folder. Returns the id that the photo itself has, or the work on many files. */
+export const undeletePhoto = async (id: string): Promise<{ photo: string; count: number } | Job> =>
 	(await checkedAdminRequest('undelete', { id })).json();

@@ -8,10 +8,8 @@
 		back: () => void;
 		pause: () => void;
 		paused: boolean;
-		/** The side whose photos are still loading after a click */
-		loading?: 'left' | 'right';
 	}
-	let { next, back, pause, paused, loading }: Props = $props();
+	let { next, back, pause, paused }: Props = $props();
 
 	const HIDE_MS = 2000; // like the mouse pointer and the menu button
 
@@ -97,14 +95,11 @@
 			class="grid size-14 place-items-center rounded-full bg-frame-secondary/50 text-frame-primary transition group-hover:bg-frame-secondary/80 {place ===
 			'middle'
 				? ''
-				: 'inset-ring-2 inset-ring-frame-primary/50'} {loading ===
-			place
-				? 'animate-pulse'
-				: visible
-					? ''
-					: reminder
-						? 'scale-75 opacity-50'
-						: 'opacity-0'} {!isTouchDevice && (visible || reminder || used === place)
+				: 'inset-ring-2 inset-ring-frame-primary/50'} {visible
+				? ''
+				: reminder
+					? 'scale-75 opacity-50'
+					: 'opacity-0'} {!isTouchDevice && (visible || reminder || used === place)
 				? 'pointer-events-auto'
 				: ''}"
 		>

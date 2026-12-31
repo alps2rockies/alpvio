@@ -4,14 +4,17 @@
 	import { MediaQuery } from 'svelte/reactivity';
 	import HomePage from '$lib/components/home-page/home-page.svelte';
 	import GridPage from '$lib/components/grid-page/grid-page.svelte';
+	import GalleryPage from '$lib/components/gallery-page/gallery-page.svelte';
 	import PhotoViewer from '$lib/components/elements/photo-viewer.svelte';
 	import TouchScreen from '$lib/components/elements/touch-screen.svelte';
 	import QuickSettings from '$lib/components/elements/quick-settings.svelte';
 	import TokenWarning from '$lib/components/elements/token-warning.svelte';
 	import { configStore } from '$lib/stores/config.store';
+	import { followGallery } from '$lib/hooks/galleryHistory';
+	import { colorsTried, galleryOpen } from '$lib/stores/viewer.store';
 	import { shieldPending } from '$lib/stores/shield.store';
 	import { clientIdentifierStore } from '$lib/stores/persist.store';
-	import { applyTheme } from '$lib/hooks/useTheme';
+	import { applyTheme, inGallery } from '$lib/hooks/useTheme';
 
 	const CONFIG_CHECK_MS = 60000;
 
@@ -25,6 +28,10 @@
 		'accent',
 		'fullscreenOnTap',
 		'keepAwake',
+		'openIn',
+		'gallerySize',
+		'galleryNames',
+		'favoritesFlat',
 		'fadeTime',
 		'transition',
 		'imageZoom',
@@ -42,7 +49,13 @@
 
 	// Followed by the automatic mode, also when it changes during the day
 	const deviceIsDark = new MediaQuery('(prefers-color-scheme: dark)');
-	$effect(() => applyTheme($configStore, deviceIsDark.current));
+	$effect(() => {
+		const { accent = $configStore.accent, background = $configStore.background } = $colorsTried;
+		applyTheme(
+			{ ...$configStore, accent, background: $galleryOpen ? inGallery(background) : background },
+			deviceIsDark.current
+		);
+	});
 
 	// Picks up changes made on the admin page. Reloading would leave full screen, so that is only
 	// done when the server was updated and has other settings than this page knows.
@@ -61,7 +74,11 @@
 
 	onMount(() => {
 		const timer = window.setInterval(checkConfig, CONFIG_CHECK_MS);
-		return () => window.clearInterval(timer);
+		const stopFollowing = followGallery();
+		return () => {
+			window.clearInterval(timer);
+			stopFollowing();
+		};
 	});
 </script>
 
@@ -82,6 +99,12 @@
 {/if}
 <QuickSettings />
 <PhotoViewer />
+<!-- After the photo viewer, which gets the keys first. It starts over when the shield changes. -->
+{#if $galleryOpen && $shieldPending === undefined}
+	{#key `${$configStore.defaultOnly} ${$configStore.defaultSource}`}
+		<GalleryPage />
+	{/key}
+{/if}
 <TouchScreen />
 {#if $configStore.tokenMissing}
 	<TokenWarning />

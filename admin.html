@@ -118,7 +118,7 @@
         <p class="hint" id="default-hint">A screen shows only the Default source while the shield in its quick settings is on.</p>
       </div>
       <label>Destructive mode <input type="checkbox" id="destructive"></label>
-      <p class="hint">In the large view of a photo, the Delete key or the trash button moves the photo to your folder for deleted photos. Works only in browsers signed in here.</p>
+      <p class="hint">Moves photos to your folder for deleted photos: with the Delete key or the trash button in the large view, or whole folders and selected photos in the gallery. Works only in browsers signed in here.</p>
       <p class="hint" id="delete-problem" role="status" hidden></p>
       <p id="deleted-row"><button type="button" id="show-deleted"></button> <button type="button" id="clear-deleted">Clear list</button></p>
       <label class="field"><span>Check for new photos every</span>
@@ -181,8 +181,9 @@ function accentOn(name, background) {
     const k = (n + hue / 30) % 12;
     return light - saturation * Math.min(light, 1 - light) * Math.max(-1, Math.min(k - 3, 9 - k, 1));
   });
-  const accents = { blue: [215, 0.8, 0.5], purple: [275, 0.65, 0.5], lightgrey: [0, 0, 0.83],
-    darkgrey: [0, 0, 0.33] };
+  const accents = { blue: [215, 0.8, 0.5], teal: [178, 0.6, 0.48], green: [143, 0.51, 0.5], yellow: [48, 0.95, 0.55],
+    orange: [28, 0.91, 0.57], red: [4, 0.85, 0.6], pink: [330, 0.87, 0.69], purple: [275, 0.65, 0.5],
+    lightgrey: [0, 0, 0.83], darkgrey: [0, 0, 0.33] };
   const behind = luminance([1, 3, 5].map((i) => parseInt(background.slice(i, i + 2), 16) / 255)) + 0.05;
   const onDark = behind < 0.23;
   if (name in accents) {
@@ -246,7 +247,9 @@ const BACKGROUNDS = {
   grey: ["Grey", "#808080"], lightgrey: ["Light grey", "#d3d3d3"], white: ["White", "#ffffff"],
 };
 const ACCENTS = {
-  blue: ["Blue", "hsl(215 80% 50%)"], purple: ["Purple", "hsl(275 65% 50%)"],
+  blue: ["Blue", "hsl(215 80% 50%)"], teal: ["Teal", "hsl(178 60% 48%)"], green: ["Green", "hsl(143 51% 50%)"],
+  yellow: ["Yellow", "hsl(48 95% 55%)"], orange: ["Orange", "hsl(28 91% 57%)"], red: ["Red", "hsl(4 85% 60%)"],
+  pink: ["Pink", "hsl(330 87% 69%)"], purple: ["Purple", "hsl(275 65% 50%)"],
   lightgrey: ["Light grey", "#d3d3d3"], darkgrey: ["Dark grey", "#545454"],
   contrast: ["White", "#ffffff"], // black in day mode, see showAccent
 };
@@ -279,6 +282,9 @@ const GROUPS = {
     ["imageZoom", "Zoom", "checkbox"],
     ["imagePan", "Pan", "checkbox"],
     ["imageFill", "Crop Images / Fill Frame", "checkbox"],
+  ],
+  "When the app opens": [
+    ["openIn", "Open the app in", [["slideshow", "Slideshow"], ["gallery", "Gallery"]]],
   ],
   "Phones and tablets": [
     ["fullscreenOnTap", "Fullscreen on first tap", "checkbox"],
@@ -827,22 +833,32 @@ const previews = new IntersectionObserver((entries) => {
   }
 }, { rootMargin: "200px" });
 
-function deletedRow({ id, name, folder }) {
+function deletedRow({ id, name, folder, files }) {
   const row = document.createElement("li");
   const image = Object.assign(new Image(), { alt: "" });
   image.dataset.id = id;
   previews.observe(image);
   const text = document.createElement("div");
-  text.append(name, Object.assign(document.createElement("small"), { textContent: folder }));
+  text.append(name, Object.assign(document.createElement("small"), { textContent: files > 1 ? `${files} files in ${folder}` : folder }));
   const button = Object.assign(document.createElement("button"), { type: "button", textContent: "Undelete" });
   button.setAttribute("aria-label", "Undelete " + name);
   button.onclick = async () => {
     button.disabled = true;
     $("deleted-message").textContent = "";
     try {
-      data.deleted = (await (await askDeleted("undelete", { id, client: "" })).json()).count;
+      let answer = await (await askDeleted("undelete", { id, client: "" })).json();
+      const job = answer.kind && answer.id; // many files, which takes a while
+      while (job && answer.running && answer.id === job) {
+        $("deleted-message").textContent = `Putting back ${answer.done} of ${answer.total} files.`;
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        answer = await (await askDeleted("job")).json();
+      }
+      data.deleted = answer.count;
+      if (job && answer.done < answer.total) {
+        throw new Error(`${answer.done} of ${answer.total} files are back. The rest is still in the list. ${answer.reason}`);
+      }
       row.remove();
-      $("deleted-message").textContent = `${name} is back in ${folder}.`;
+      $("deleted-message").textContent = `${name} ${job ? "are" : "is"} back in ${folder}.`;
       showDeletedCount();
       $("deleted-empty").hidden = !!$("deleted-photos").children.length;
     } catch (error) {

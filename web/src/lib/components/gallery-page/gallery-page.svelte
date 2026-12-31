@@ -1,0 +1,1513 @@
+<script lang="ts">
+	import * as api from '$lib/index';
+	import { onMount, tick, untrack } from 'svelte';
+	import {
+		mdiArrowUp,
+		mdiCheckboxBlankOutline,
+		mdiCheckboxMarked,
+		mdiFolderOutline,
+		mdiHeart,
+		mdiHeartOutline,
+		mdiImageBrokenVariant,
+		mdiInformationVariant,
+		mdiTrashCanOutline
+	} from '@mdi/js';
+	import Heart from '../elements/heart.svelte';
+	import Icon from '../elements/icon.svelte';
+	import DeleteQuestion from './delete-question.svelte';
+	import IndexLine from './index-line.svelte';
+	import IndexQuestion from './index-question.svelte';
+	import { galleryLayout, sizeSteps, stepOf, tilesBetween } from '$lib/constants/gallery';
+	import { galleryState, goBackTo, onStep, push, stayInGallery } from '$lib/hooks/galleryHistory';
+	import { MAC_NOTCH, RED_MS, TRASH_MS } from '$lib/constants/pinch';
+	import { configStore } from '$lib/stores/config.store';
+	import { deletingMany, favoritesAgain, galleryAtTop, galleryBars, galleryOpen, heartChanged, inFavorites, photoDeleted, removedPhotos, undoLineShown, viewedPhoto, wheelTaken } from '$lib/stores/viewer.store';
+	import { Thumbnails } from './thumbnails';
+
+	const IDLE_MS = 10 * 60000; // without any input, the slideshow goes on
+	const RETRY_MS = 3000; // while the server is still looking for photos
+	const SAVE_MS = 500;
+	const MIN_NAMED = 60; // smaller photos have no room for their name, in pixels
+	const MIN_FOLDER_ICON = 90;
+	const BARS_MS = 1600; // without any movement of the mouse, the controls go away
+	const TOP_AREA = 5.5; // where the mouse shows the bar at the top, in rem
+	const LONG_PRESS_MS = 500;
+	const TRASH_HOLD_MS = 2000; // on the trash can of a photo, for its folder
+	const HEADING = 2; // above the favorite folders and photos, in rem
+	const LONG_PRESS_MOVE = 10; // in pixels
+	const BARS_SCROLL = 10; // in pixels, that a finger scrolls until they go away or come back
+	const SETTLE_MS = 300; // photos that have just moved can't be deleted yet
+	const CACHE_MS = 1500;
+	const CACHE_HOLD_MS = 4000; // the text about the cache stays this long, so that it doesn't flash
+	const PINCH_STEP = Math.log(1.18);
+	const PINCH_UP = Math.log(1.3); // how much closer the fingers come to go up a folder
+	const TOUCHPAD_STEP = 40; // in pixels
+
+	let folder: api.GalleryFolder = $state.raw({ path: [], folders: [], photos: [] });
+	let id = ''; // of the folder on screen, or empty for the top
+	let start = ''; // the favorite folder that was opened, if the way began there
+	let loaded = $state(false);
+	let message = $state('');
+	let request = 0;
+	let stopped = false;
+	let retryTimer: number | undefined;
+	const places = new Map<string, number>(); // how far each folder was scrolled
+
+	const thumbnails = new Thumbnails();
+
+	let list: HTMLElement;
+	let crumbs: HTMLElement;
+	let width = $state(0);
+	let height = $state(0);
+	let scrolled = $state(0);
+
+	let chosen: ReadonlySet<string> = $state.raw(new Set());
+	const chosenCount = $derived(chosen.size);
+	let size = $state($configStore.gallerySize ?? 8);
+	const steps = $derived(sizeSteps(width, height));
+	const step = $derived(stepOf(size, steps, width, height));
+	// The controls are over the photos. On a phone, a selection adds a second row to the bar at the top.
+	const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+	const isNarrow = $derived(width <= 640);
+	const secondRow = $derived(isNarrow && (chosenCount > 0 || $inFavorites));
+	// The text about the cache is in the middle, unless the buttons at the right reach that far, in rem
+	const taken = $derived(isNarrow ? 9 : 13.2 + ($inFavorites ? 6.3 : 0) + (chosenCount ? 20.8 : 0));
+	const crowded = $derived(isNarrow || width / 2 + 8.8 * rem > width - taken * rem);
+	const above = $derived(((secondRow ? 2.8 : 0) + 3.6) * rem);
+	const below = 5 * rem;
+	let flat = $state($configStore.favoritesFlat === true); // all favorite photos, without the folders
+	const heading = $derived($inFavorites && !flat ? HEADING * rem : 0);
+	const layout = $derived(
+		galleryLayout(steps[step], folder.folders.length, folder.photos.length, { width, height, above, below, heading })
+	);
+	const between = (section: number) => tilesBetween(layout.sections[section], scrolled - height / 2, scrolled + height * 2);
+	const folderTiles = $derived(between(0));
+	const photoTiles = $derived(between(1));
+
+	async function show(wanted: string, keepPlace = false, from = start) {
+		window.clearTimeout(retryTimer);
+		const current = ++request;
+		const isOld = () => stopped || current !== request;
+		try {
+			const answer = await api.getGalleryFolder(wanted);
+			if (isOld()) return;
+			message = '';
+			leaving = false;
+			if (!answer.folders.length && !answer.photos.length) {
+				const { problem, looking } = await api.getProblem();
+				if (isOld()) return;
+				const none = $configStore.defaultOnly
+					? 'There are no favorites to show here.'
+					: 'There are no favorites here yet. Press the heart on a photo or folder to add it.';
+				message = problem || (wanted === api.FAVORITES ? none : 'There are no photos here.');
+				if (looking) retryTimer = window.setTimeout(() => show(wanted, true, from), RETRY_MS);
+			}
+			const top = keepPlace ? list.scrollTop : (places.get(wanted) ?? 0);
+			if (!keepPlace && loaded) places.set(id, list.scrollTop);
+			// The way to a favorite folder leads through the favorites, like the history of the browser
+			const whole = answer.from && from === answer.from.id && answer.path[1]?.id !== from ? [answer.from] : [];
+			const way = [answer.path[0], ...whole, ...answer.path.slice(1)];
+			const at = from ? way.findIndex((x) => x.id === from) : -1;
+			const path = at < 0 ? answer.path : [way[0], { id: api.FAVORITES, name: 'Favorites' }, ...way.slice(at)];
+			folder = { ...answer, path };
+			trashed = new Set([...trashed].filter((x) => x === deletingPhoto));
+			start = from;
+			$inFavorites = wanted === api.FAVORITES;
+			if (!keepPlace && (answer.total ?? 0) > answer.photos.length)
+				say(`Showing the first ${answer.photos.length.toLocaleString()} of ${answer.total!.toLocaleString()} photos.`);
+			settledAt = performance.now();
+			if (id !== wanted) clearChosen();
+			else if (chosen.size) {
+				const there = new Set([...answer.folders, ...answer.photos].map((x) => x.id));
+				chosen = new Set([...chosen].filter((x) => there.has(x)));
+			}
+			id = wanted;
+			loaded = true;
+			await tick();
+			place(top);
+			if (!keepPlace) showBars();
+			crumbs.scrollLeft = crumbs.scrollWidth;
+			if (!list.contains(document.activeElement)) list.focus({ preventScroll: true });
+		} catch (err) {
+			if (isOld()) return;
+			// The slideshow asks for the token
+			if (err instanceof api.TokenNeeded) return ($galleryOpen = false);
+			// The last photo of the folder may have been deleted
+			const entries = galleryState().gallery ?? 0;
+			if ((keepPlace || leaving) && entries > 1) {
+				leaving = true;
+				return goBackTo(entries - 1);
+			}
+			message = (err as Error).message;
+			loaded = true;
+		}
+	}
+
+	// Folders open by going through the history, which has one entry for each folder of the path
+	function open(wanted: string) {
+		const from = $inFavorites ? wanted : start;
+		return push({ folder: wanted, start: from }).then(() => show(wanted, false, from));
+	}
+	const goUp = () => folder.path.length > 1 && goBackTo(folder.path.length - 1);
+	let leaving = false; // a folder that was deleted, and those above it with nothing else in them
+
+	function onHistory() {
+		const { gallery, folder: wanted = '', start: from = '' } = galleryState();
+		if (!gallery) stayInGallery();
+		else if (wanted !== id || from !== start) show(wanted, false, from);
+	}
+
+	/** Goes to the favorites, or away from them */
+	async function toggleFavorites() {
+		if ($inFavorites) return goUp();
+		if (start) return goBackTo(2);
+		await goBackTo(1);
+		await push({ folder: api.FAVORITES });
+		show(api.FAVORITES, false, '');
+	}
+
+	async function toggleFlat() {
+		flat = !flat;
+		try {
+			configStore.ps(await api.saveDeviceSettings({ favoritesFlat: flat }));
+			clearChosen();
+			place(0);
+			await show(api.FAVORITES, true);
+			showBars();
+		} catch (err) {
+			flat = !flat;
+			say((err as Error).message);
+		}
+	}
+
+	let redHearts: ReadonlySet<string> = $state.raw(new Set()); // those just given
+	let redTimer: number | undefined;
+
+	function setHearts(ids: ReadonlySet<string>, on: boolean) {
+		const update = <T extends { id: string; favorite: boolean }>(items: T[]) =>
+			items.map((x) => (ids.has(x.id) ? { ...x, favorite: on } : x));
+		folder = { ...folder, folders: update(folder.folders), photos: update(folder.photos) };
+	}
+
+	async function mark(folders: string[], photos: string[], on: boolean) {
+		try {
+			await api.markFavorites(folders, photos, on);
+			const ids = new Set([...folders, ...photos]);
+			setHearts(ids, on);
+			redHearts = on ? ids : new Set();
+			window.clearTimeout(redTimer);
+			redTimer = window.setTimeout(() => (redHearts = new Set()), RED_MS);
+			return true;
+		} catch (err) {
+			say((err as Error).message);
+		}
+	}
+
+	$effect(() => {
+		const change = $heartChanged;
+		if (!change) return;
+		untrack(() => {
+			$heartChanged = undefined;
+			setHearts(new Set([change.photo]), change.on);
+		});
+	});
+
+	const chosenItems = $derived({
+		folders: chosen.size ? folder.folders.filter((x) => chosen.has(x.id)) : [],
+		photos: chosen.size ? folder.photos.filter((x) => chosen.has(x.id)) : []
+	});
+	const allHearts = $derived([...chosenItems.folders, ...chosenItems.photos].every((x) => x.favorite));
+
+	async function markChosen() {
+		const { folders, photos } = chosenItems;
+		const on = !allHearts;
+		if (!(await mark(folders.map((x) => x.id), photos.map((x) => x.id), on))) return;
+		const count = (folders.length + photos.length).toLocaleString();
+		say(on ? `${count} added to favorites` : `${count} removed from favorites`);
+		clearChosen();
+	}
+
+	// Folders and photos can be deleted by those who may delete photos in the large view, but no whole source
+	let signedIn = $state(false); // which is enough to index
+	let canDelete = $state(false);
+	const deletable = $derived(canDelete && folder.path.length > 0);
+	let asking: { title: string; ids: string[]; plan?: api.DeletePlan; problem?: string } | undefined = $state.raw();
+
+	function clearChosen() {
+		chosen = new Set();
+		asking = indexing = undefined;
+	}
+
+	let lastChosen = '';
+
+	function choose(id: string) {
+		const now = new Set(chosen);
+		if (!now.delete(id)) now.add(id);
+		chosen = now;
+		lastChosen = id;
+	}
+
+	/** Also selects everything between this one and the last one, in the order on screen */
+	function chooseUpTo(id: string) {
+		const ids = [...folder.folders, ...folder.photos].map((x) => x.id);
+		const [from, to] = [ids.indexOf(lastChosen), ids.indexOf(id)].sort((a, b) => a - b);
+		if (!chosen.size || from < 0) {
+			if (!chosen.has(id)) choose(id);
+		} else chosen = new Set([...chosen, ...ids.slice(from, to + 1)]);
+	}
+
+	const cellOf = (event: Event) => {
+		const target = event.target as Element;
+		return target.closest('.trash') ? undefined : target.closest<HTMLElement>('.cell')?.dataset.cell;
+	};
+
+	// Once something is selected, a click with Shift and a tap select anywhere on a tile
+	function onListClick(event: MouseEvent) {
+		const id = cellOf(event);
+		if (!id || !chosen.size || !(event.shiftKey || byTouch)) return;
+		event.preventDefault();
+		event.stopPropagation();
+		if (event.shiftKey) chooseUpTo(id);
+		else choose(id);
+	}
+
+	// On a touch screen, the boxes only show after pressing and holding a tile. Holding another one then does
+	// the same as Shift.
+	let hold: { x: number; y: number; timer: number } | undefined;
+	let wasHeld = false;
+
+	function onHoldStart(event: PointerEvent) {
+		stopHold();
+		const id = cellOf(event);
+		if (!id || event.pointerType !== 'touch' || !event.isPrimary) return;
+		const timer = window.setTimeout(() => {
+			wasHeld = true;
+			chooseUpTo(id);
+		}, LONG_PRESS_MS);
+		hold = { x: event.clientX, y: event.clientY, timer };
+	}
+
+	function onHoldMove(event: PointerEvent) {
+		if (hold && Math.hypot(event.clientX - hold.x, event.clientY - hold.y) > LONG_PRESS_MOVE) stopHold();
+	}
+
+	function stopHold() {
+		window.clearTimeout(hold?.timer);
+		hold = undefined;
+	}
+
+	const onPress = () => (wasHeld = false);
+
+	// The end of pressing and holding is not a tap, also when the bar for the selection has come under the finger
+	function onAnyClick(event: MouseEvent) {
+		if (!wasHeld) return;
+		wasHeld = false;
+		event.preventDefault();
+		event.stopPropagation();
+	}
+
+	function selecting(node: HTMLElement) {
+		node.addEventListener('click', onListClick, true); // before the tile opens
+		node.addEventListener('pointerdown', onHoldStart);
+		node.addEventListener('pointermove', onHoldMove);
+		node.addEventListener('pointerup', stopHold);
+		node.addEventListener('pointercancel', stopHold);
+	}
+
+	async function ask(folders: { id: string; name: string }[], photos: string[]) {
+		if (asking) return;
+		const count = (number: number, name: string) => (number ? [`${number.toLocaleString()} ${name}${number > 1 ? 's' : ''}`] : []);
+		const title =
+			folders.length === 1 && !photos.length
+				? `Delete the folder “${folders[0].name}”?`
+				: `Delete ${[...count(folders.length, 'folder'), ...count(photos.length, 'photo')].join(' and ')}?`;
+		const ids = [...folders.map((x) => x.id), ...photos];
+		const question = (asking = { title, ids });
+		try {
+			const plan = await api.planDelete(folders.map((x) => x.id), photos);
+			if (asking === question) asking = { title, ids, plan };
+		} catch (err) {
+			if (asking === question) asking = { title, ids, problem: (err as Error).message };
+		}
+	}
+
+	const askChosen = () =>
+		ask(folder.folders.filter((x) => chosen.has(x.id)), folder.photos.filter((x) => chosen.has(x.id)).map((x) => x.id));
+
+	async function deletePlanned(plan: string) {
+		const question = asking;
+		try {
+			$deletingMany = await api.deleteMany(plan);
+			// The folder on screen is one of them if the trash can of a photo was held down
+			const here = question?.ids.includes(id) ? [...folder.folders, ...folder.photos].map((x) => x.id) : [];
+			trashed = new Set([...trashed, ...(question?.ids ?? []), ...here]);
+			clearChosen();
+		} catch (err) {
+			if (asking === question && question) asking = { ...question, problem: (err as Error).message };
+		}
+	}
+
+	// One photo, without a question
+	let deletingPhoto = '';
+	// These have shrunk into their trash cans, until the folder is loaded without them
+	let trashed: ReadonlySet<string> = $state.raw(new Set());
+	let closing = $state(false); // the others move together
+	let closingTimer: number | undefined;
+	let settledAt = 0;
+	let notice = $state('');
+	let noticeTimer: number | undefined;
+
+	function say(text: string) {
+		notice = text;
+		window.clearTimeout(noticeTimer);
+		noticeTimer = window.setTimeout(() => (notice = ''), 6000);
+	}
+
+	// With a mouse, holding the trash can of a photo down is for its folder
+	let holdingTrash = $state('');
+	let trashTimer: number | undefined;
+	let trashDownAt = -Infinity;
+
+	function onTrashDown(event: PointerEvent, id: string, where?: string) {
+		stopTrash();
+		if (event.pointerType === 'touch' || event.button !== 0) return;
+		trashDownAt = performance.now();
+		holdingTrash = id;
+		trashTimer = window.setTimeout(() => {
+			stopTrash();
+			askFolderOf(id, where);
+		}, TRASH_HOLD_MS);
+	}
+
+	function stopTrash() {
+		window.clearTimeout(trashTimer);
+		holdingTrash = '';
+	}
+
+	async function askFolderOf(photo: string, where?: string) {
+		try {
+			const { folder: name, folderId } = await api.getPhotoAround(photo);
+			if (!folderId) return say("A whole photo source can't be deleted");
+			// In the favorites, photos come from many folders
+			ask([{ id: folderId, name: where?.split('/').slice(0, -1).join(' / ') ?? name }], []);
+		} catch (err) {
+			say((err as Error).message);
+		}
+	}
+
+	async function deletePhoto(event: MouseEvent, id: string) {
+		const heldFor = event.detail ? performance.now() - trashDownAt : 0; // 0 is a key
+		trashDownAt = -Infinity;
+		if (heldFor > LONG_PRESS_MS && heldFor < Infinity) return;
+		// The second click of a double click would delete the photo that has moved here
+		if (event.detail > 1 || deletingPhoto || performance.now() - settledAt < SETTLE_MS) return;
+		deletingPhoto = id;
+		trashed = new Set([...trashed, id]);
+		const shrunk = new Promise((resolve) => window.setTimeout(resolve, TRASH_MS));
+		try {
+			const { version } = await api.getPhotoAround(id);
+			const { id: item, count } = await api.deletePhoto(id, version);
+			await shrunk;
+			$removedPhotos = new Set([...$removedPhotos, id]);
+			$photoDeleted = { item, photo: id, count };
+		} catch (err) {
+			trashed = new Set([...trashed].filter((x) => x !== id));
+			say((err as Error).message);
+		} finally {
+			deletingPhoto = '';
+		}
+	}
+
+	// Making the copies of what is selected before anyone looks at it
+	let indexing: { photos: number; problem?: string } | undefined = $state.raw();
+	let indexLine: IndexLine;
+	let indexLineShown = $state(false);
+
+	function askIndex() {
+		const inside = folder.folders.filter((x) => chosen.has(x.id)).reduce((sum, { count }) => sum + count, 0);
+		indexing = { photos: inside + folder.photos.filter((x) => chosen.has(x.id)).length };
+	}
+
+	async function startIndex(large: boolean) {
+		const question = indexing;
+		const ids = (items: { id: string }[]) => items.map((x) => x.id).filter((id) => chosen.has(id));
+		try {
+			const job = await api.startIndex(ids(folder.folders), ids(folder.photos), large);
+			clearChosen();
+			indexLine.follow(job);
+		} catch (err) {
+			if (indexing === question && question) indexing = { ...question, problem: (err as Error).message };
+		}
+	}
+
+	// The controls go away while someone looks at the photos: with a mouse after a while without moving it, on
+	// a touch screen by scrolling down. With a mouse, the bar at the top only shows when it is moved up there.
+	const touchOnly = window.matchMedia('(hover: none)').matches;
+	let byTouch = touchOnly;
+	let topTimer: number | undefined;
+	let zoomTimer: number | undefined;
+	let zoomVisible = $state(true); // and the line about indexing
+	let pointerOn = ''; // the bar that the mouse is on
+	let mouseAt = '';
+	const held = $derived(chosen.size > 0 || !!asking || !!indexing);
+	const topShown = $derived($galleryBars || held);
+	const zoomShown = $derived(zoomVisible || held);
+	const inUse = () =>
+		held ||
+		!!document.querySelector('#quick-settings, #deleted-list, [data-bar] :focus-visible, [data-bar]:focus-visible');
+
+	function showTop() {
+		$galleryBars = true;
+		window.clearTimeout(topTimer);
+		if (byTouch) return;
+		topTimer = window.setTimeout(() => (pointerOn === 'top' || inUse() ? showTop() : ($galleryBars = false)), BARS_MS);
+	}
+
+	function showZoom() {
+		zoomVisible = true;
+		window.clearTimeout(zoomTimer);
+		if (byTouch) return;
+		zoomTimer = window.setTimeout(() => (pointerOn === 'bottom' || inUse() ? showZoom() : (zoomVisible = false)), BARS_MS);
+	}
+
+	function showBars() {
+		showTop();
+		showZoom();
+	}
+
+	$effect(() => {
+		void held; // both when it begins and when it ends
+		untrack(showBars);
+	});
+
+	function onPointer(event: PointerEvent) {
+		if (event.pointerType === 'touch') {
+			byTouch = true;
+			pointerOn = '';
+			window.clearTimeout(topTimer);
+			return window.clearTimeout(zoomTimer);
+		}
+		const at = `${event.screenX},${event.screenY}`;
+		if (at === mouseAt) return; // Chrome also reports movement when only the photos under the pointer change
+		mouseAt = at;
+		byTouch = false;
+		const atTop = event.clientY < TOP_AREA * rem;
+		const onBar = !!(event.target as Element | null)?.closest?.('[data-quick-settings], [data-bar]:not(.corner)');
+		pointerOn = onBar ? (atTop ? 'top' : 'bottom') : '';
+		if (atTop) showTop();
+		showZoom();
+	}
+
+	let turnedAt = 0; // where the finger last changed its direction
+	let goingDown = false;
+	let placedAt = 0; // when it was scrolled by this page and not by the finger
+
+	function onScroll() {
+		const before = scrolled;
+		scrolled = list.scrollTop;
+		if (!byTouch) return;
+		if (performance.now() - placedAt < 150) return (turnedAt = scrolled);
+		const down = scrolled > before;
+		if (down !== goingDown) turnedAt = before;
+		goingDown = down;
+		if (!down && (scrolled < above || turnedAt - scrolled > BARS_SCROLL)) showTop();
+		else if (down && scrolled - turnedAt > BARS_SCROLL && scrolled > BARS_SCROLL && !inUse()) $galleryBars = false;
+		// The slider shows both ways, and for a moment after that. At the top it stays, like when a folder opens.
+		showZoom();
+		if (scrolled > BARS_SCROLL) zoomTimer = window.setTimeout(() => (inUse() ? undefined : (zoomVisible = false)), BARS_MS);
+	}
+
+	function place(top: number) {
+		placedAt = performance.now();
+		list.scrollTop = top;
+		scrolled = list.scrollTop;
+	}
+
+	// The photos stay in place when the bar at the top gets its second row
+	let aboveBefore = 0;
+	$effect(() => {
+		const change = above - aboveBefore;
+		if (aboveBefore && change) untrack(() => place(list.scrollTop + change));
+		aboveBefore = above;
+	});
+
+	// While the server makes copies, for this screen or another one
+	let caching = $state(false);
+	let cachedAt = -Infinity;
+	let cacheTimer: number | undefined;
+
+	async function watchCache() {
+		const resizing = await api.getCacheStatus().then((x) => x.resizing, () => 0);
+		if (stopped) return;
+		if (resizing) cachedAt = performance.now();
+		caching = performance.now() - cachedAt < CACHE_HOLD_MS;
+		cacheTimer = window.setTimeout(watchCache, CACHE_MS);
+	}
+
+	// Photos were deleted or put back
+	let removedBefore = $removedPhotos;
+	$effect(() => {
+		const removed = $removedPhotos;
+		if (removed === removedBefore) return;
+		removedBefore = removed;
+		untrack(() => {
+			closing = true;
+			window.clearTimeout(closingTimer);
+			show(id, true).finally(() => (closingTimer = window.setTimeout(() => (closing = false), 300)));
+		});
+	});
+
+	// What is in the middle of the screen stays there when the tiles change their size
+	async function keepMiddle(change: () => void) {
+		const middle = list.scrollTop + height / 2;
+		const atTop = !list.scrollTop;
+		const at = layout.sections[1].count && middle >= layout.sections[1].top ? 1 : 0;
+		const before = layout.sections[at];
+		const row = (middle - before.top) / (before.height || 1);
+		change();
+		await tick();
+		const after = layout.sections[at];
+		place(atTop ? 0 : after.top + row * after.height - height / 2);
+	}
+
+	let saveTimer: number | undefined;
+
+	/** More than 0 is for more and smaller photos */
+	function zoom(change: number, from = step) {
+		const wanted = Math.max(0, Math.min(steps.length - 1, from + change));
+		if (wanted === step) return;
+		keepMiddle(() => (size = steps[wanted]));
+		saveSoon();
+	}
+
+	// Larger photos are to the right
+	function onSlider(event: Event & { currentTarget: HTMLInputElement }) {
+		zoom(steps.length - 1 - event.currentTarget.valueAsNumber, 0);
+	}
+
+	let names = $state($configStore.galleryNames !== false);
+
+	function toggleNames() {
+		names = !names;
+		saveSoon();
+	}
+
+	function saveSoon() {
+		window.clearTimeout(saveTimer);
+		saveTimer = window.setTimeout(save, SAVE_MS);
+	}
+
+	async function save() {
+		saveTimer = undefined;
+		try {
+			configStore.ps(await api.saveDeviceSettings({ gallerySize: size, galleryNames: names }));
+		} catch (err) {
+			console.warn('Could not save the size and names:', err);
+		}
+	}
+
+	// The wheel scrolls, and with Control it zooms. Pinching on a touchpad arrives as that too, in small steps.
+	let turned = 0;
+	function onWheel(event: WheelEvent) {
+		if (!event.ctrlKey || $viewedPhoto || $wheelTaken || inMenu(event)) return;
+		event.preventDefault(); // or the browser would zoom the page
+		const isMouse =
+			event.deltaMode !== WheelEvent.DOM_DELTA_PIXEL || Math.abs(event.deltaY) >= 30 || event.deltaY % MAC_NOTCH === 0;
+		if (isMouse) return zoom(Math.sign(event.deltaY));
+		if (turned * event.deltaY < 0) turned = 0;
+		turned += event.deltaY * 4; // a pinch sends only a few pixels
+		const change = Math.trunc(turned / TOUCHPAD_STEP);
+		turned -= change * TOUCHPAD_STEP;
+		if (change) zoom(change);
+	}
+
+	const inMenu = (event: Event) => !!(event.target as Element | null)?.closest?.('[data-quick-settings]');
+
+	// Two fingers zoom. Touch events, because pointer events end once a finger scrolls.
+	let pinch: { distance: number; step: number } | undefined;
+	const distance = ([a, b]: TouchList) => Math.max(40, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY));
+
+	let used = false; // the fingers have closed a photo or gone up a folder, and are still down
+	let canGoUp = false; // the tiles already had their smallest size when the first finger came down
+
+	function onTouch(event: TouchEvent) {
+		if (event.type === 'touchstart' && event.touches.length === event.changedTouches.length) {
+			used = false;
+			canGoUp = step === steps.length - 1;
+		}
+		if ($viewedPhoto) used = true;
+		if (event.touches.length !== 2 || used || inMenu(event)) return (pinch = undefined);
+		if (event.cancelable) event.preventDefault();
+		if (!pinch) return (pinch = { distance: distance(event.touches), step });
+		const change = Math.log(distance(event.touches) / pinch.distance);
+		zoom(-Math.trunc(change / PINCH_STEP), pinch.step);
+		if (step < steps.length - 1) canGoUp = false;
+		// Like going back, but not out of the favorites, and not while that would lose a selection
+		if (!canGoUp || change > -PINCH_UP || held || $inFavorites || folder.path.length < 2) return;
+		used = true;
+		pinch = undefined;
+		stopHold();
+		goUp();
+	}
+
+	// The space bar moves by a page, and quick presses add up
+	let pageAt: number | undefined;
+	let pageTimer: number | undefined;
+	function scrollPage(direction: number) {
+		const end = list.scrollHeight - list.clientHeight;
+		pageAt = Math.max(0, Math.min(end, (pageAt ?? list.scrollTop) + direction * list.clientHeight * 0.85));
+		list.scrollTo({ top: pageAt, behavior: 'smooth' });
+		window.clearTimeout(pageTimer);
+		pageTimer = window.setTimeout(() => (pageAt = undefined), 500);
+	}
+
+	function onKey(event: KeyboardEvent) {
+		showBars();
+		if ($viewedPhoto || asking || indexing || event.defaultPrevented || inMenu(event)) return;
+		if (event.key.startsWith('Arrow')) return event.stopPropagation(); // they scroll, and aren't for the slideshow
+		if (event.ctrlKey || event.altKey || event.metaKey) return;
+		if (event.key === ' ') {
+			// It also presses a button or ticks a box that was reached with Tab
+			if ((event.target as Element).closest?.('[type="checkbox"], button:not([data-photo], [data-folder])')) return;
+			event.preventDefault();
+			event.stopPropagation();
+			return scrollPage(event.shiftKey ? -1 : 1);
+		}
+		if (event.key === 'Escape') {
+			if (event.repeat || document.getElementById('quick-settings')) return;
+			if (chosen.size) return clearChosen();
+			goUp();
+		} else if (event.key === 'Backspace') goUp();
+		else if (event.key.toLowerCase() === 'i' && !event.repeat) toggleNames();
+		else if (event.key === '+') zoom(-1);
+		else if (event.key === '-') zoom(1);
+	}
+
+	$effect(() =>
+		galleryAtTop.set(loaded && !chosen.size && !asking && !indexing && ($inFavorites || folder.path.length < 2))
+	);
+
+	let idleTimer: number | undefined;
+	function onInput() {
+		window.clearTimeout(idleTimer);
+		idleTimer = window.setTimeout(() => ($galleryOpen = false), IDLE_MS);
+	}
+
+	// Buttons don't take the focus, so that the space bar stays for scrolling
+	const keepFocus = (event: MouseEvent) => event.preventDefault();
+
+	function thumbnail(place: HTMLElement, tile: { photo: string; size: number }) {
+		const image = place.querySelector('img')!;
+		let current = '';
+		let cancel: (() => void) | undefined;
+		const isVisible = () => {
+			const { top, bottom } = place.getBoundingClientRect();
+			return bottom > 0 && top < window.innerHeight;
+		};
+		function update({ photo, size: pixels }: typeof tile) {
+			const copy = pixels * window.devicePixelRatio > 400 ? 800 : 400;
+			if (current === `${photo} ${copy}`) return;
+			current = `${photo} ${copy}`;
+			const before = cancel;
+			cancel = thumbnails.want(photo, copy, isVisible, (url) => {
+				if (url) image.src = url;
+				else if (!image.src) place.dataset.broken = '';
+			});
+			before?.();
+		}
+		image.onload = () => (image.style.opacity = '1');
+		update(tile);
+		return { update, destroy: () => cancel?.() };
+	}
+
+	onMount(() => {
+		const inputs = ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchmove'];
+		for (const name of inputs) window.addEventListener(name, onInput, { capture: true, passive: true });
+		window.addEventListener('keydown', onKey, true);
+		window.addEventListener('pointerdown', onPress, true);
+		window.addEventListener('click', onAnyClick, true);
+		for (const name of ['pointerup', 'pointercancel']) window.addEventListener(name, stopTrash, true);
+		for (const name of ['pointerdown', 'pointermove'] as const) window.addEventListener(name, onPointer, true);
+		window.addEventListener('wheel', onWheel, { capture: true, passive: false });
+		const touches = ['touchstart', 'touchmove', 'touchend', 'touchcancel'] as const;
+		for (const name of touches) window.addEventListener(name, onTouch, { capture: true, passive: false });
+		onInput();
+		const { gallery, folder: before, start: from } = galleryState();
+		// The shield has changed. The favorites stay open.
+		const favorites = !!gallery && (before === api.FAVORITES || !!from);
+		const again = !!gallery && !favorites && $favoritesAgain;
+		$favoritesAgain = false;
+		if (gallery) goBackTo(favorites ? 2 : 1);
+		else push({ folder: '' });
+		if (again) push({ folder: api.FAVORITES });
+		show(favorites || again ? api.FAVORITES : '');
+		watchCache();
+		api.getRights().then((rights) => {
+			if (stopped) return;
+			({ signedIn, canDelete } = rights);
+			if (signedIn) indexLine.resume();
+		});
+		const stopSteps = onStep(onHistory);
+		return () => {
+			stopped = true;
+			$inFavorites = $galleryAtTop = false;
+			stopSteps();
+			for (const name of inputs) window.removeEventListener(name, onInput, true);
+			window.removeEventListener('keydown', onKey, true);
+			window.removeEventListener('pointerdown', onPress, true);
+			window.removeEventListener('click', onAnyClick, true);
+			for (const name of ['pointerup', 'pointercancel']) window.removeEventListener(name, stopTrash, true);
+			for (const name of ['pointerdown', 'pointermove'] as const) window.removeEventListener(name, onPointer, true);
+			for (const timer of [topTimer, zoomTimer, cacheTimer, noticeTimer, trashTimer, redTimer, closingTimer, hold?.timer]) window.clearTimeout(timer);
+			$galleryBars = true;
+			window.removeEventListener('wheel', onWheel, true);
+			for (const name of touches) window.removeEventListener(name, onTouch, true);
+			window.clearTimeout(idleTimer);
+			window.clearTimeout(retryTimer);
+			if (saveTimer) {
+				window.clearTimeout(saveTimer);
+				save();
+			}
+			thumbnails.end();
+		};
+	});
+
+	// Turning the device or resizing the window
+	let measured: { width: number; height: number } | undefined;
+	function onResize(entry: { width: number; height: number }) {
+		if (!measured) [width, height] = [entry.width, entry.height];
+		else keepMiddle(() => ([width, height] = [entry.width, entry.height]));
+		measured = entry;
+	}
+
+	function resizing(node: HTMLElement) {
+		const observer = new ResizeObserver(() => onResize({ width: node.clientWidth, height: node.clientHeight }));
+		observer.observe(node);
+		return { destroy: () => observer.disconnect() };
+	}
+</script>
+
+{#snippet checkbox(id: string, name: string)}
+	{@const checked = chosen.has(id)}
+	<button
+		type="button"
+		role="checkbox"
+		class="corner check"
+		data-bar
+		class:shown={chosen.size}
+		aria-checked={checked}
+		aria-label="Select {name}"
+		onmousedown={keepFocus}
+		onclick={() => choose(id)}
+	>
+		<Icon path={checked ? mdiCheckboxMarked : mdiCheckboxBlankOutline} size="1.1rem" ariaHidden />
+	</button>
+{/snippet}
+
+<section
+	id="gallery"
+	class="fixed inset-0 z-150 bg-frame-secondary text-frame-primary"
+	class:undo-line={$undoLineShown}
+	class:index-line={indexLineShown}
+	aria-label="Gallery"
+>
+	<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+	<div
+		bind:this={list}
+		use:resizing
+		use:selecting
+		id="gallery-list"
+		tabindex="-1"
+		class:selecting={chosen.size}
+		class:tools={names}
+		class:closing
+		class="relative h-full overflow-x-hidden overflow-y-scroll overscroll-contain outline-none"
+		onscroll={onScroll}
+		onclick={(event) => {
+			if (byTouch && !(event.target as Element).closest('.cell')) showBars();
+		}}
+	>
+		<div class="relative" style="height: {layout.height}px">
+			{#if heading}
+				{#each ['Favorite Folders', 'Favorite Photos'] as title, i (title)}
+					{#if layout.sections[i].count}
+						<h2 style="top: {layout.sections[i].top - heading}px; height: {heading}px">{title}</h2>
+					{/if}
+				{/each}
+			{/if}
+			{#each folderTiles as { index, x, y } (folder.folders[index].id)}
+				{@const { id, name, count, cover, favorite, where, source } = folder.folders[index]}
+				{@const { tile } = layout.sections[0]}
+				<div class="cell" data-cell={id} data-hold class:leaving={$inFavorites && !favorite} class:trashed={trashed.has(id)} style="left: {x}px; top: {y}px; width: {tile}px; height: {tile}px;">
+				<button
+					type="button"
+					class="tile"
+					data-folder={id}
+					title={where ?? (source ? `${name} (${source})` : name)}
+					use:thumbnail={{ photo: cover, size: tile }}
+					onmousedown={keepFocus}
+					onclick={() => open(id)}
+				>
+					<img alt="" draggable="false" />
+					<span class="name">
+						{#if tile >= MIN_FOLDER_ICON}
+							<Icon path={mdiFolderOutline} size="0.75rem" class="flex-none" ariaHidden />
+						{/if}
+						<span class="min-w-0 flex-auto truncate">
+							{#if names}{name}{#if source}<span class="source"> {source}</span>{/if}{/if}
+						</span>
+						<span class="flex-none">{count.toLocaleString()}</span>
+					</span>
+				</button>
+				{@render checkbox(id, name)}
+				<button
+					type="button"
+					class="corner heart"
+					class:on={favorite && !$inFavorites}
+					class:given={redHearts.has(id)}
+					data-bar
+					aria-label="{favorite ? 'Remove' : 'Add'} {name} {favorite ? 'from' : 'to'} favorites"
+					title={favorite ? 'Remove from favorites' : 'Add to favorites'}
+					onmousedown={keepFocus}
+					onclick={() => mark([id], [], !favorite)}
+				>
+					<Heart on={favorite} size="1.1rem" given={redHearts.has(id)} splash={redHearts.size === 1} />
+				</button>
+				{#if deletable}
+					<button
+						type="button"
+						class="corner trash"
+						data-bar
+						aria-label="Delete the folder {name}"
+						title="Delete this folder"
+						onmousedown={keepFocus}
+						onclick={() => ask([folder.folders[index]], [])}
+					>
+						<Icon path={mdiTrashCanOutline} size="1.1rem" ariaHidden />
+					</button>
+				{/if}
+				</div>
+			{/each}
+			{#each photoTiles as { index, x, y } (folder.photos[index].id)}
+				{@const { id, name, favorite, where } = folder.photos[index]}
+				{@const { tile } = layout.sections[1]}
+				<div class="cell" data-cell={id} data-hold class:leaving={$inFavorites && !flat && !favorite} class:trashed={trashed.has(id)} style="left: {x}px; top: {y}px; width: {tile}px; height: {tile}px;">
+				<div
+					class="tile"
+					role="button"
+					tabindex="0"
+					data-photo={id}
+					title={where ?? name}
+					use:thumbnail={{ photo: id, size: tile }}
+				>
+					<span class="broken"><Icon path={mdiImageBrokenVariant} size="1.6rem" ariaHidden /></span>
+					<img alt={name} draggable="false" />
+					{#if names && tile >= MIN_NAMED}<span class="name photo"><span class="min-w-0 truncate">{name}</span></span>{/if}
+				</div>
+				{@render checkbox(id, name)}
+				<button
+					type="button"
+					class="corner heart"
+					class:on={favorite && !$inFavorites}
+					class:given={redHearts.has(id)}
+					data-bar
+					aria-label="{favorite ? 'Remove' : 'Add'} {name} {favorite ? 'from' : 'to'} favorites"
+					title={favorite ? 'Remove from favorites' : 'Add to favorites'}
+					onmousedown={keepFocus}
+					onclick={() => mark([], [id], !favorite)}
+				>
+					<Heart on={favorite} size="1.1rem" given={redHearts.has(id)} splash={redHearts.size === 1} />
+				</button>
+				{#if deletable}
+					<button
+						type="button"
+						class="corner trash of-photo"
+						class:holding={holdingTrash === id}
+						onpointerdown={(event) => onTrashDown(event, id, where)}
+						data-bar
+						aria-label="Delete {name}"
+						title="Delete this photo. Hold for 2 seconds to delete its folder."
+						onmousedown={keepFocus}
+						onclick={(event) => deletePhoto(event, id)}
+					>
+						<Icon path={mdiTrashCanOutline} size="1.1rem" ariaHidden />
+					</button>
+				{/if}
+				</div>
+			{/each}
+		</div>
+		{#if message}<p role="status" class="absolute inset-x-6 top-1/3 text-center text-lg">{message}</p>{/if}
+	</div>
+	<!-- The symbol for deleted photos, the way back to the slideshow and the menu button are over its corners -->
+	<header class:away={!topShown} class:for-path={crowded && (notice || caching)} class:in-middle={!crowded && (notice || caching)}>
+		<div class="way" data-bar>
+			{#if folder.path.length > 1}
+				<button type="button" id="gallery-up" class="tool" aria-label="One folder up" title="One folder up" onmousedown={keepFocus} onclick={goUp}>
+					<Icon path={mdiArrowUp} size="1.4rem" ariaHidden />
+				</button>
+			{/if}
+			<nav bind:this={crumbs} aria-label="Folders above">
+				{#each folder.path as { id, name }, i (id)}
+					{#if i}<span aria-hidden="true" class="opacity-60">/</span>{/if}
+					{#if i < folder.path.length - 1}
+						<button type="button" class="crumb" onmousedown={keepFocus} onclick={() => goBackTo(i + 1)}>{name}</button>
+					{:else}
+						<span class="crumb" aria-current="page">{name}</span>
+					{/if}
+				{:else}
+					<span class="crumb">{loaded ? 'All folders' : ''}</span>
+				{/each}
+			</nav>
+		</div>
+		{#if chosen.size}
+			<div class="chosen" data-bar>
+				<span role="status">{chosen.size.toLocaleString()} selected</span>
+				<button
+					type="button"
+					id="mark-chosen"
+					class="action"
+					aria-label={allHearts ? 'Remove from favorites' : 'Add to favorites'}
+					title={allHearts ? 'Remove from favorites' : 'Add to favorites'}
+					onmousedown={keepFocus}
+					onclick={markChosen}
+				>
+					<Icon path={allHearts ? mdiHeart : mdiHeartOutline} size="1.2rem" ariaHidden />
+				</button>
+				{#if signedIn}
+					<button type="button" id="index-chosen" class="action" onmousedown={keepFocus} onclick={askIndex}>Index</button>
+				{/if}
+				{#if deletable}
+					<button type="button" id="delete-chosen" class="action" onmousedown={keepFocus} onclick={askChosen}>Delete</button>
+				{/if}
+				<button type="button" id="clear-chosen" class="action" onmousedown={keepFocus} onclick={clearChosen}>Clear</button>
+			</div>
+		{/if}
+		{#if $inFavorites && !(isNarrow && chosen.size)}
+			<div class="flat" data-bar>
+				<button
+					type="button"
+					id="favorites-flat"
+					class="action"
+					title="Every photo with a heart, and those in folders with one"
+					aria-pressed={flat}
+					onmousedown={keepFocus}
+					onclick={toggleFlat}
+				>
+					All photos
+				</button>
+			</div>
+		{/if}
+		<button
+			type="button"
+			id="gallery-favorites"
+			class="tool"
+			data-bar
+			aria-label="Favorites"
+			title="Favorites"
+			aria-pressed={$inFavorites}
+			onmousedown={keepFocus}
+			onclick={toggleFavorites}
+		>
+			<Icon path={$inFavorites ? mdiHeart : mdiHeartOutline} size="1.4rem" ariaHidden />
+			{#if !isNarrow}<span>Favorites</span>{/if}
+		</button>
+	</header>
+	{#if notice || caching}
+		<p id="gallery-notice" role="status" class:for-path={crowded} style={crowded ? `right: ${taken}rem` : ''}>
+			<span>{notice || 'Creating image cache - performance may be affected'}</span>
+		</p>
+	{/if}
+	<div class="zoom" class:away={!zoomShown} data-bar>
+		<!-- It gives the focus back, so that the space bar stays for scrolling -->
+		<div class="track">
+		<input
+			type="range"
+			id="gallery-size"
+			aria-label="Size of the tiles"
+			title="Size"
+			min={0}
+			max={steps.length - 1}
+			value={steps.length - 1 - step}
+			oninput={onSlider}
+			onpointerup={() => list.focus({ preventScroll: true })}
+		/>
+		</div>
+		<button
+			type="button"
+			id="gallery-names"
+			class="tool"
+			aria-label="Show the names"
+			title="Show the names{touchOnly ? ' and buttons' : ''}"
+			aria-pressed={names}
+			onmousedown={keepFocus}
+			onclick={toggleNames}
+		>
+			<Icon path={mdiInformationVariant} size="1.4rem" ariaHidden />
+		</button>
+	</div>
+	<IndexLine bind:this={indexLine} bind:present={indexLineShown} shown={zoomShown} />
+	{#if indexing}
+		<IndexQuestion {...indexing} oncancel={() => (indexing = undefined)} onstart={startIndex} />
+	{/if}
+	{#if asking}
+		<DeleteQuestion {...asking} oncancel={() => (asking = undefined)} ondelete={deletePlanned} />
+	{/if}
+</section>
+
+<style>
+	#gallery {
+		--row: 3.6rem;
+		--undo-line: 0rem;
+		--index-line: calc(1.5rem + var(--undo-line));
+	}
+	#gallery.undo-line {
+		--undo-line: 3.6rem;
+	}
+	/* Over the photos, which stay visible and can be pressed between the controls */
+	header {
+		position: absolute;
+		inset: 0 0 auto;
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: flex-end;
+		padding: 0 6.6rem 1.2rem 3.6rem;
+		pointer-events: none;
+		background: linear-gradient(
+			color-mix(in srgb, var(--secondary-color) 88%, transparent) 45%,
+			color-mix(in srgb, var(--secondary-color) 60%, transparent) 75%,
+			transparent
+		);
+	}
+	header,
+	.zoom {
+		transition:
+			opacity 0.2s,
+			visibility 0.2s;
+	}
+	header.away,
+	.zoom.away {
+		opacity: 0;
+		visibility: hidden;
+	}
+	.way,
+	.chosen {
+		display: flex;
+		align-items: center;
+		height: var(--row);
+		pointer-events: auto;
+	}
+	.way {
+		flex: 1 1 0;
+		min-width: 0;
+		pointer-events: none;
+	}
+	.way > :global(*) {
+		pointer-events: auto;
+	}
+	.flat {
+		display: flex;
+		align-items: center;
+		height: var(--row);
+		pointer-events: auto;
+	}
+	/* The text is smaller than elsewhere, and the symbols are not */
+	nav,
+	.chosen,
+	.flat,
+	#gallery-favorites {
+		font-size: 0.85rem;
+	}
+	#gallery-favorites {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 0.35rem;
+		min-width: 2.1rem;
+		width: auto;
+		margin: 0.75rem 0;
+		pointer-events: auto;
+	}
+	#gallery-favorites:has(span) {
+		margin-left: 0.6rem;
+		padding: 0 0.6rem 0 0.4rem;
+	}
+	.chosen {
+		flex: none;
+		gap: 0.6rem;
+		padding: 0 0.6rem;
+		white-space: nowrap;
+	}
+	@media (min-width: 641px) {
+		header {
+			flex-wrap: nowrap;
+		}
+	}
+	/* In the middle of the bar at the top, or in the place of the path. It stays there when the bar goes away. */
+	#gallery-notice {
+		position: absolute;
+		inset: 0 0 auto;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		min-height: var(--row);
+		pointer-events: none;
+	}
+	#gallery-notice span {
+		padding: 0.15rem 0.6rem;
+		border-radius: 0.4rem;
+		background: color-mix(in srgb, var(--panel-color) 45%, transparent);
+		color: var(--panel-text-color);
+		font-size: 0.64rem;
+		line-height: 1.3;
+		text-shadow: 0 0 3px var(--panel-color);
+	}
+	#gallery-notice.for-path {
+		left: 5.7rem;
+		justify-content: flex-start;
+	}
+	.for-path nav {
+		visibility: hidden;
+	}
+	.in-middle nav {
+		max-width: calc(50vw - 16rem);
+	}
+	nav {
+		display: flex;
+		flex: 0 1 auto;
+		align-items: center;
+		gap: 0.4rem;
+		min-width: 0;
+		overflow-x: auto;
+		scrollbar-width: none;
+		white-space: nowrap;
+	}
+	.zoom {
+		position: absolute;
+		right: 1.5rem;
+		bottom: 1.5rem;
+		display: flex;
+		align-items: center;
+		height: 2.75rem;
+		gap: 0.3rem;
+	}
+	.zoom .tool {
+		background: color-mix(in srgb, var(--secondary-color) 70%, transparent);
+	}
+	.zoom .tool[aria-pressed='true'] {
+		background: color-mix(in srgb, var(--primary-color) 25%, var(--secondary-color) 60%);
+	}
+	.track {
+		position: relative;
+		display: flex;
+		align-items: center;
+		height: 100%;
+		padding: 0 1rem;
+		isolation: isolate;
+	}
+	/* Close around the slider, while a finger can also press beside it */
+	.track::before {
+		position: absolute;
+		z-index: -1;
+		inset: 0.65rem 0.5rem;
+		border-radius: 0.75rem;
+		background: color-mix(in srgb, var(--secondary-color) 70%, transparent);
+		content: '';
+	}
+	/* Above the lines, where there is no room beside them */
+	@media (max-width: 900px) {
+		.zoom {
+			right: 1rem;
+			bottom: calc(1.5rem + var(--undo-line));
+			transition:
+				bottom 0.2s,
+				opacity 0.2s,
+				visibility 0.2s;
+		}
+		.index-line .zoom {
+			bottom: calc(5.1rem + var(--undo-line));
+		}
+	}
+	.crumb {
+		padding: 0.4rem 0.3rem;
+		line-height: 1.6;
+	}
+	button.crumb {
+		cursor: pointer;
+		text-decoration: underline;
+		text-underline-offset: 0.2em;
+	}
+	.tool {
+		display: grid;
+		flex: none;
+		width: 2.1rem;
+		height: 2.1rem;
+		place-items: center;
+		border-radius: 0.5rem;
+		cursor: pointer;
+	}
+	.tool[aria-pressed='true'] {
+		background: color-mix(in srgb, currentColor 20%, transparent);
+	}
+	/* A touch screen would keep it after a tap, as if it was on */
+	@media (hover: hover) {
+		.tool:hover {
+			background: color-mix(in srgb, currentColor 20%, transparent);
+		}
+	}
+	#gallery-size {
+		width: 13.2rem;
+		accent-color: currentColor;
+		touch-action: none;
+	}
+	/* Large enough for a finger, like the sliders in the quick menu */
+	@media (pointer: coarse) {
+		#gallery-size {
+			height: 2.75rem;
+		}
+	}
+	.cell {
+		position: absolute;
+	}
+	.corner {
+		position: absolute;
+		top: 0;
+		display: grid;
+		width: min(2.1rem, 38%);
+		aspect-ratio: 1;
+		place-items: center;
+		color: #fff;
+		cursor: pointer;
+		filter: drop-shadow(0 0 2px #000) drop-shadow(0 0 3px rgb(0 0 0 / 80%));
+	}
+	.trash,
+	.check {
+		right: 0;
+	}
+	.heart {
+		left: 0;
+	}
+	.check {
+		top: auto;
+		bottom: 0;
+	}
+	/* Fills while it is held down. A click is shorter than the wait before it. */
+	.trash::before {
+		position: absolute;
+		z-index: -1;
+		inset: 8%;
+		border-radius: 50%;
+		background: rgb(220 38 38);
+		content: '';
+		scale: 0;
+	}
+	.trash.holding::before {
+		scale: 1;
+		transition: scale 1.7s linear 0.3s;
+	}
+	/* Room for the box */
+	.selecting .name {
+		padding-right: min(2.1rem, 38%);
+	}
+	/* With a mouse, only on the one that it is on, until something is selected */
+	@media (hover: hover) {
+		.corner {
+			width: min(2.1rem, 33%);
+		}
+		.check:not(.shown, :focus-visible) {
+			opacity: 0;
+		}
+		.cell:hover .check {
+			opacity: 1;
+		}
+		/* A tap goes to the photo until it shows */
+		.heart:not(:focus-visible),
+		.trash:not(:focus-visible) {
+			opacity: 0;
+			pointer-events: none;
+		}
+		.heart.on {
+			opacity: 1;
+		}
+		.selecting .name,
+		.cell:hover .name {
+			padding-right: min(2.1rem, 33%);
+		}
+		.cell:hover .heart,
+		.cell:hover .trash {
+			opacity: 1;
+			pointer-events: auto;
+		}
+	}
+	@media (hover: none) {
+		.check:not(.shown),
+		.heart,
+		.trash {
+			display: none;
+		}
+		.tools:not(.selecting) :is(.heart, .trash) {
+			display: grid;
+		}
+	}
+	#gallery-list .heart.given {
+		display: grid;
+		opacity: 1;
+	}
+	/* The splash goes over the tiles beside it */
+	.cell:has(.given) {
+		z-index: 1;
+	}
+	/* Into the trash can at its top right */
+	.trashed {
+		pointer-events: none;
+	}
+	.trashed .tile {
+		opacity: 0;
+		transform: scale(0);
+		transform-origin: calc(100% - 1.05rem) 1.05rem;
+		transition:
+			transform 0.33s ease-in,
+			opacity 0.1s 0.23s;
+	}
+	#gallery-list .trashed :is(.heart, .check) {
+		display: none;
+	}
+	#gallery-list .trashed .trash {
+		display: grid;
+		opacity: 0;
+		animation: trashed 0.6s;
+	}
+	@keyframes trashed {
+		0%,
+		60% {
+			opacity: 1;
+		}
+	}
+	.closing .cell {
+		transition:
+			left 0.2s,
+			top 0.2s;
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.trashed .tile,
+		.closing .cell {
+			transition: none;
+		}
+	}
+	.leaving {
+		opacity: 0.4;
+	}
+	.cell:has([aria-checked='true']) .tile {
+		outline: 4px solid currentColor;
+		outline-offset: -4px;
+	}
+	.cell:has([aria-checked='true']) img {
+		filter: brightness(0.6);
+	}
+	.action {
+		padding: 0.35rem 0.8rem;
+		border-radius: 0.5rem;
+		cursor: pointer;
+		background: color-mix(in srgb, currentColor 18%, transparent);
+	}
+	#favorites-flat {
+		white-space: nowrap;
+	}
+	h2 {
+		position: absolute;
+		left: 0;
+		display: flex;
+		align-items: center;
+		padding: 0 0.6rem;
+		font-size: 0.85rem;
+		opacity: 0.8;
+	}
+	#favorites-flat[aria-pressed='true'] {
+		background: var(--primary-color);
+		color: var(--secondary-color);
+	}
+	.tile {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+		overflow: hidden;
+		cursor: pointer;
+		-webkit-touch-callout: none;
+		user-select: none;
+		background: color-mix(in srgb, currentColor 12%, transparent);
+	}
+	.tile:focus-visible {
+		outline: 3px solid currentColor;
+		outline-offset: -3px;
+	}
+	.tile img {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+		object-fit: cover;
+		opacity: 0;
+		transition: opacity 0.12s;
+	}
+	.broken {
+		position: absolute;
+		inset: 0;
+		display: none;
+		place-items: center;
+		opacity: 0.5;
+	}
+	.tile:global([data-broken]) .broken {
+		display: grid;
+	}
+	.name {
+		position: absolute;
+		inset: auto 0 0;
+		display: flex;
+		align-items: center;
+		gap: 0.35rem;
+		padding: 1rem 0.35rem 0.25rem;
+		background: linear-gradient(transparent, rgb(0 0 0 / 75%));
+		color: rgb(255 255 255 / 80%);
+		font-size: 0.57rem;
+		text-align: left;
+	}
+	.source {
+		margin-left: 0.3em;
+		font-size: 0.85em;
+		opacity: 0.75;
+	}
+	.name.photo {
+		pointer-events: none;
+	}
+	/* A selection gets its own line, and so does the button for all photos. It is as wide as the screen. */
+	@media (max-width: 640px) {
+		.chosen,
+		.flat {
+			flex: 0 0 calc(100% + 9rem);
+			order: 1;
+			justify-content: flex-end;
+			height: 2.8rem;
+			margin: 0 -6rem 0 -3rem;
+			padding: 0;
+			pointer-events: none;
+		}
+		.chosen {
+			gap: 0.35rem;
+			font-size: 0.765rem;
+		}
+		.chosen > :global(*),
+		.flat > :global(*) {
+			pointer-events: auto;
+		}
+		.chosen .action {
+			padding: 0.35rem 0.55rem;
+		}
+		header {
+			row-gap: 0;
+		}
+		#gallery-size {
+			width: 9.6rem;
+		}
+	}
+</style>

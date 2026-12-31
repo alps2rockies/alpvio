@@ -6,6 +6,7 @@
 		type AssetFaceResponseDto
 	} from '$lib/immichFrameApi';
 	import { configStore } from '$lib/stores/config.store';
+	import { colorsTried } from '$lib/stores/viewer.store';
 	import { isVideoAsset } from '$lib/constants/asset-type';
 	import { decodeBase64 } from '$lib/utils';
 	import { thumbHashToDataURL } from 'thumbhash';
@@ -284,7 +285,7 @@
 	{showAlbumName}
 	{split}
 />
-{#if !isVideo && ($configStore.background ?? 'blur') === 'blur'}
+{#if !isVideo && ($colorsTried.background ?? $configStore.background ?? 'blur') === 'blur'}
 	<img
 		class="absolute w-full h-full z-[-1] object-cover [filter:var(--backdrop-filter)]"
 		src={asset[0]}

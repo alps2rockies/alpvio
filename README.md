@@ -20,10 +20,11 @@ It is originally based on the [ImmichFrame](https://github.com/immichFrame/Immic
 - **Five layouts:** one photo, two, three or four side by side, or a grid of up to about 288 frames.
 - **Adjustable grid:** choose the size, the shape of the frames from 9:16 to 16:9, and the speed, from
   1 to 400 photos every 10 seconds. Photos can take two frames when that suits their shape.
+- **Gallery:** browse all your folders and photos, from a few large tiles to hundreds of small ones.
 - **Transitions:** fade, crossfade, slide, flip, scale in, or a random mix of them.
 - **Quick settings:** a menu on the slideshow itself, for changes to that screen only.
 - **Settings for each screen:** name your screens and give each its own look, or let them share one.
-- **Day, Night and Automatic mode,** seven backgrounds and five accent colors.
+- **Day, Night and Automatic mode,** seven backgrounds and eleven accent colors.
 - **Phones and tablets:** full screen on the first tap, and the screen can be kept on.
 - **Image cache:** photos are resized once and then load quickly. You can limit how much space it uses.
 - **Access control:** a token for the screens and a separate password for the admin page.
@@ -148,13 +149,36 @@ choice, and never empties that folder.
 3. On the admin page, turn on **Destructive mode**. It is off at first.
 
 Then [open a photo](#open-one-photo) in a browser that is signed in to the admin page, and press the Delete
-key or the trash button. It shows when you move the mouse, and always on a touch screen. The photo is deleted
+key or the trash button. It shows when the mouse comes close to it, at the bottom. The photo is deleted
 without a question, and the next one of the folder follows.
 
-- **Undo:** for 3 seconds, a line at the top lets you put the photo back.
+In the [gallery](#gallery), you can delete without opening a photo:
+
+- **One photo:** press the trash can at the top right of it. With a mouse, it shows when you point at the photo, and on a
+  touch screen while the "i" beside the slider is on. There is no question, but you can undo it for 3 seconds.
+- **The folder of a photo:** with a mouse, hold that trash can down for 2 seconds. A question comes first. Letting go
+  between half a second and 2 seconds deletes nothing.
+
+- **A folder:** press the trash can at the top right of its tile. The folders in it are deleted too. A whole photo
+  source can't be deleted.
+- **Several photos and folders:** tick the box at the bottom right of each. With a mouse, it shows when you point at the
+  tile. On a touch screen, press and hold a photo or folder. That selects it and shows the boxes, and then a tap
+  selects more. While something is selected, the trash cans are hidden there. To select many in a row, tick the first one, then hold Shift and click the last one, or press and hold
+  the last one on a touch screen. Then press Delete at the top right. At the top of the gallery, folders from different
+  sources have to be deleted separately. Opening another folder clears the selection.
+- **A question comes first** for folders and selections, with the number of photos. If a folder has files that the app doesn't show, such as
+  videos, the question lists their names. "Delete anyway" moves them as well, so that nothing is left.
+- **This can take a while,** because each file is copied and compared. A line at the bottom shows how far it is, with a
+  button to stop. It goes on if you close the page. What was already moved can be put back.
+
+Either way:
+
+- **Undo:** a line at the bottom lets you put it back, for 2 seconds on a large photo and 3 in the gallery. It stays
+  while the mouse is on it.
 - **Undelete:** a trash symbol with a number shows at the top left whenever the menu button shows at the top
-  right, unless there is nothing to put back. It opens a list of the last 50 deleted photos, each with an
-  Undelete button. The list fades out like the quick settings do. The **Deleted photos** button
+  right, unless there is nothing to put back. On a large photo, it shows when the mouse comes close to that corner,
+  or after the Tab key. It opens a list of the last 50 deleted photos, each with an
+  Undelete button. Those that were deleted together are one entry. The list fades out like the quick settings do. The **Deleted photos** button
   on the admin page opens the same list while Destructive mode is on. **Clear list** beside it empties the list
   at once. The photos stay in your folder for deleted photos, but you can then only move them back by hand.
 - A photo goes back to its old folder, which is made again if needed. It is never put over another file.
@@ -205,7 +229,9 @@ and settings.
 
 ### Phones and tablets
 
-- The first tap opens full screen. iPhones don't offer that to web pages.
+- The first tap opens full screen, and so does the next one after it was lost, for example by switching apps. To leave it,
+  use its button in the menu. iPhones don't offer full screen to web pages. Android always shows its own bar for a moment
+  when you swipe from the edge of the screen.
 - The screen can be kept on, but browsers allow it over HTTPS only. That needs a reverse proxy with a
   certificate the device trusts. Without one, set the device itself to stay on.
 
@@ -225,7 +251,8 @@ Installed as an app, the slideshow opens in full screen without Chrome's address
    experimental setting of Chrome, so it may change. On Android, the admin page has a button that copies this
    address.
 
-The app opens the normal address, also if you installed it from `/shield`. A shield that was on stays on.
+The app opens the normal address, also if you installed it from `/shield`, `/gallery` or `/slideshow`. So it follows
+"Open the app in" on the admin page. A shield that was on stays on.
 
 ## Everyday use
 
@@ -235,7 +262,7 @@ Move the mouse or tap the slideshow, then open the menu at the top right.
 
 ![The quick settings menu over a grid of photos](docs/quick-settings.jpg)
 
-It changes the layout, timing or grid, transition, background, border size, zoom, pan, cropping and
+It changes the layout, timing or grid, transition, background, accent color, border size, zoom, pan, cropping and
 Day / Night mode, for that screen only. The buttons beside the screen's name are Full screen (in
 browsers that allow it), Day / Night mode, and Settings, which opens the admin page.
 
@@ -244,21 +271,25 @@ you mark a source as Default on the [admin page](#photos-and-image-cache). All o
 screen at once, and back can't return to them. If the default source has no photos, the screen says so
 instead of showing others. It works even if that source is turned off for the normal slideshow.
 
-The space bar, a right click on the slideshow, the back button on the side of a mouse, three quick
-presses of Escape, or a double tap on a touch screen turns the shield on too. Only its button in the menu
-turns it off. While no source is marked as Default, the right click and the back button do what they usually
-do in the browser.
+A right click on the slideshow or the gallery, the back button on the side of a mouse (except in the gallery),
+three quick presses of Escape, or three quick taps in one place on a touch screen turn the shield on too. In the gallery, two quick presses of Escape do that at "All folders" and in the favorites. Inside a
+folder, each press only goes up one. The shield's button in the menu turns it off, and so does holding Ctrl, Shift and
+the left mouse button for 1 second, while a ring fills around a shield at the mouse. While no source is marked as Default, the right click and the back button do what
+they usually do in the browser.
 
-The three presses must each come within half a second of the one before. A single press still only closes
-what is open, or ends full screen, which counts as the first press.
+The presses must each come within half a second of the one before. A single press still only closes
+what is open, or ends full screen, which counts as the first press in the slideshow.
 
 A double click on the opening picture turns the shield on too.
+
+When the shield turns on, it flashes at the mouse or just above your finger. With Escape, it flashes in the middle of the
+screen.
 
 To always open a screen with the shield on, use this address:
 
     http://<server-ip>:8090/shield
 
-The shield then stays on for that screen, also at the normal address, until its button turns it off.
+The shield then stays on for that screen, also at the normal address, until you turn it off.
 
 With only one [photo folder](#photo-sources), there is no shield: its button, its shortcuts and the Default choice
 are hidden, and screens that had it turned on show all photos. A folder that is turned off counts too.
@@ -267,8 +298,9 @@ On a phone or tablet, **pinch** the slideshow to change the layout without the m
 quad view, then the grid from large to small frames. Fingers together shows more photos, and apart fewer. A
 wider pinch moves more steps. The label in the middle shows what you get when you let go.
 
-On a computer, the **scroll wheel** does the same: up for fewer and larger photos, down for more and smaller
-ones. The layout changes half a second after you stop. Over the open menu, the wheel scrolls the menu.
+On a computer, hold Ctrl and turn the **scroll wheel** for the same: up for fewer and larger photos, down for more
+and smaller ones. The layout changes half a second after you stop. Without Ctrl, the wheel goes to the next or
+previous photos, like the arrow keys, but does nothing in the grid. Over the open menu, it scrolls the menu.
 
 The menu closes by itself: after 3 seconds without activity it fades out over 2.25 seconds. With a mouse,
 it stays for as long as the mouse is on it, and going back onto it brings it back. On a touch screen, a tap
@@ -279,20 +311,100 @@ The menu needs the access token but not the admin password, so anyone at a signe
 ### Open one photo
 
 In the grid and in split, triple and quad view, click a photo, or press and hold it on a touch screen. It
-opens in full over the slideshow, which waits. Another click, a tap or Escape closes it. After 30 seconds
+opens in full over the slideshow, which waits. Another click, a right click, a tap or Escape closes it. After 30 seconds
 without any input, it closes by itself.
 
-The left and right arrow keys, or swiping sideways, go through the photos in the same folder by file name. To
+The left and right arrow keys, or swiping sideways, go through the photos in the same folder by file name, or through
+the [favorites](#favorites) if you opened it there. To
 pass several photos at once on a touch screen, drag sideways and keep your finger down. A label shows where you
 are in the folder.
-You can also use the arrows. They show when you move the mouse. On a touch screen, all buttons show for 2
-seconds, and a tap on the photo brings them back. While they show, a tap closes the photo. A tap outside the
+With a mouse, the **scroll wheel** goes to the next or previous photo, and there are arrows at both sides. Each arrow and
+button shows when the mouse comes close to it. **F** makes the photo a [favorite](#favorites), or no longer one. On a touch
+screen, all buttons show for 2 seconds, and a tap on the photo brings them back. While they show, a tap closes the photo. A tap outside the
 photo always closes it.
 
-To look closer, turn the scroll wheel or pinch, up to 8 times. Then drag to move around. Zooming loads your
+To look closer, hold Ctrl and turn the scroll wheel, or pinch, up to 8 times. Then drag to move around. At normal
+size, pinching the fingers together closes the photo, and so do four clicks of the scroll wheel in a row, turning
+out with Ctrl. After zooming out to normal size, wait a moment first. Zooming loads your
 original file, so it can take a moment to get sharp.
 
-The "i" button at the top right shows the photo's folder and the one above it for 3 seconds.
+The "i" button at the bottom right, or the key I, shows the photo's folder and the one above it
+beside it. They stay on for the next photos too, until you press it again.
+
+### Gallery
+
+Move the mouse or tap the slideshow, then press the gallery button left of the menu button. The slideshow waits
+while you look through your folders. The picture frame in the same place goes back to the slideshow, and so do
+10 minutes without any input.
+
+- **At the top** are the first folders of all your [photo sources](#photo-sources) in one list. If two have the same name,
+  each shows its source in small text. Photos that are directly in a source come below the folders.
+- **Folders** come first, each with a picture from it and the number of photos in it and further inside. Then
+  come the photos, by file name. Files that the app can't show, such as videos, are left out.
+- **To go back up,** use the back button of your mouse, the browser or Android, press a name in the path at the
+  top, or press the arrow beside it, Escape or Backspace. Escape first closes what is open and clears a selection. In
+  full screen, the browser uses the first Escape to leave it. On a touch screen, pinching goes up too once the photos have their smallest size: lift your
+  fingers and pinch again. Back closes an open photo first, and at the top it does nothing.
+- **A click or a tap** opens a photo in the [large view](#open-one-photo), with everything it can do there.
+- **To zoom,** pinch, hold Ctrl and turn the scroll wheel, or use the slider at the bottom right. Each screen remembers
+  its size.
+- **The "i" button** beside the slider shows or hides the names of folders and photos, like the
+  key I. On touch screens,
+  the hearts and trash cans go with the names.
+- **The controls** are over the photos. With a mouse, they go away 1.6 seconds after you stop moving it, and
+  the bar at the top only shows when you move near the top. On a touch screen,
+  the bar goes away when you scroll down, and comes back when you scroll up or tap an empty spot. The slider and the "i"
+  show while you scroll and for 1.6 seconds after. All of them stay while something is selected.
+- **To delete,** see [Delete photos](#delete-photos).
+- **To keep the best ones together,** see [Favorites](#favorites).
+- With [the shield](#quick-settings) on, only the default source is there. Sources that are turned off are not shown.
+
+The first visit to a folder is slower, because its small copies are made then. While the server makes copies, a small
+text at the top says so.
+
+To make them before anyone looks, index your folders. This needs a browser that is signed in to the admin page:
+
+1. Tick the box at the bottom right of each folder or photo. On a touch screen, press and hold one first to show the boxes.
+   Folders include everything further inside. To index everything,
+   tick all folders at the top. Shift selects many in a row, as for [deleting](#delete-photos).
+2. Press **Index** at the top right, and choose what to make:
+   - **Small copies** are for the gallery and grids. They need about 0.1 to 0.2 MB for each photo.
+   - **Small and large copies** are also for the slideshow and for opening a photo. They need roughly 0.4 to 1 MB for
+     each photo, depending on **Max image size**.
+
+A line at the bottom shows how far it is, with a button to stop. It goes on if you close the page, but not if the
+container restarts. Copies that are already there are skipped, so you can start again at any time. Indexing uses at most
+half of **Photos processed at once**, so that your screens don't have to wait. With a **Max cache size**, it stops when the
+cache is full, and doesn't push out older copies.
+
+To open the app in the gallery, choose it at "Open the app in" on the admin page, for all screens or for one. After
+10 minutes without any input, it still changes to the slideshow. These addresses don't depend on that choice:
+
+    http://<server-ip>:8090/gallery
+    http://<server-ip>:8090/slideshow
+
+While the opening picture shows, a button above it opens the other one instead.
+
+### Favorites
+
+Give photos and folders a heart to find them again. Any screen with the access token can do this, and all screens share
+the same favorites.
+
+- **In the gallery,** press the heart at the top left of a photo or folder. With a mouse, it shows when you point at it,
+  and on a touch screen while the "i" beside the slider is on. Those that have one show it filled.
+- **On an open photo,** press the heart at the top, or F on a keyboard.
+- **Several at once:** select them in the gallery and press the heart at the top right. If all of them already have one,
+  it takes the hearts away.
+
+**Favorites** at the top right of the gallery shows only your favorites, folders first. On a phone, it is only a heart. The arrows on an open photo
+then go through the favorites. **All photos** takes the folders apart: it shows every photo with a heart and all photos
+inside of folders with one, each only once, by folder and file name. It lists at most 50,000. Each screen remembers which
+of the two it showed. With [the shield](#quick-settings) on, there are only favorites from the default source.
+Turning it on or off keeps you in the favorites.
+
+A heart belongs to the name and folder of a photo. If you move or rename it outside of Alpvio, it loses its heart.
+Deleting it in Alpvio and putting it back keeps it. Your photo folders aren't changed: the list is in
+`favorites.json` in your `/config` folder.
 
 ### Back, pause and forward
 
@@ -301,11 +413,13 @@ beside it opens the photo there. On a touch
 screen, tap once to show the symbols, then tap one. A small pause symbol stays while the slideshow is
 paused.
 
-In the grid, forward changes all photos at once, and back returns to the page before, up to 10 pages. The
-symbol pulses while the photos load, which can take a while in a large grid with an empty image cache.
+The grid has no symbols. On a touch screen, swipe left to change all photos at once, and right to return to the page
+before, up to 10 pages. The photos have to load first, which can take a while in a large grid with an empty image cache.
+The grid can only be paused with a keyboard.
 
-On a keyboard, the left and right arrows do the same as the symbols, and the up and down arrows pause and
-resume.
+On a keyboard, the left and right arrows do the same as the symbols or swiping, and the up and down arrows and
+the space bar pause and resume. On a large photo, the space bar goes to the next one, and in the gallery it scrolls down
+a page.
 
 ### Admin page
 
@@ -379,6 +493,8 @@ The admin page is the easiest way to change settings. They are stored in `/confi
 | `config.json` | The shared settings, listed below. Restart the container after editing it by hand |
 | `devices.json` | The screens, with their names and own settings |
 | `sessions.json` | Admin sign-ins, stored as hashes and not as passwords |
+| `deleted.json`, `deleted-together/` | The list of deleted photos that can be put back |
+| `favorites.json` | The photos and folders with a heart |
 | `cache/` | Resized copies of photos. It is safe to delete them |
 
 ### Layout and timing
@@ -408,6 +524,15 @@ The admin page is the easiest way to change settings. They are stored in `/confi
 - No frame changes more than 3 times a second, because flashing can be harmful. A grid of 13 photos or
   fewer therefore has a lower speed limit. A slow server, network or screen also shows fewer.
 
+### Gallery settings
+
+| Setting | Default | Values |
+| --- | --- | --- |
+| `openIn` | `slideshow` | `slideshow` or `gallery`: what the app opens in at its normal address |
+| `gallerySize` | `8` | 2 to 24, the number of photos along the longer side of the screen. Small screens show fewer: phones at most 5 along their shorter side, others as many as are at least 98 pixels wide |
+| `galleryNames` | `true` | Shows the names of folders and photos in the gallery |
+| `favoritesFlat` | `false` | Shows all photos in the [favorites](#favorites), without their folders |
+
 ### Transitions
 
 - `fade` fades the old photos out before the new ones fade in. In the grid, the new photo fades in over
@@ -422,9 +547,9 @@ The admin page is the easiest way to change settings. They are stored in `/confi
 | Setting | Default | Values |
 | --- | --- | --- |
 | `theme` | `night` | `night` (dark), `day` (light) or `auto`, which follows the light or dark setting of each device |
-| `background` | `blur` | What shows around photos: `blur`, `black`, `offblack`, `darkgrey`, `grey`, `lightgrey` or `white`. `blur` is a blurred copy of the photo; in the grid it is plain black, or off-white in `day` |
+| `background` | `blur` | What shows around photos: `blur`, `black`, `offblack`, `darkgrey`, `grey`, `lightgrey` or `white`. `blur` is a blurred copy of the photo; in the grid it is plain black, or off-white in `day`, and in the gallery black |
 | `borderSize` | `2` | Space between photos shown together, 0 to 40 pixels, in the color of the background. With `blur` it is black, or off-white in `day` |
-| `accent` | `contrast` | The color of captions, the menu button and the controls: `blue`, `purple`, `lightgrey`, `darkgrey` or `contrast`, which is black in `day` and white in `night`. Colors get lighter or darker as far as needed to stay readable |
+| `accent` | `contrast` | The color of captions, the menu button and the controls: `blue`, `teal`, `green`, `yellow`, `orange`, `red`, `pink`, `purple`, `lightgrey`, `darkgrey` or `contrast`, which is black in `day` and white in `night`. Colors get lighter or darker as far as needed to stay readable |
 
 ### Phones and tablets settings
 
@@ -442,7 +567,7 @@ The admin page is the easiest way to change settings. They are stored in `/confi
 | `photosProcessed` | `4` | Photos processed at once, 4 to 10 |
 | `sourcesOff` | `[]` | Names of the photo sources that are turned off, for example `["Travel Photos"]` |
 | `defaultSource` | empty | Name of the source that screens show while their shield is on |
-| `destructive` | `false` | Whether photos can be [deleted](#delete-photos) in the large view |
+| `destructive` | `false` | Whether photos can be [deleted](#delete-photos) in the large view and the gallery |
 | `cacheLimit` | `0` | Maximum cache size in GB, 0 to 1000. `0` means no limit |
 
 If you change `maxImageSize` here instead of on the admin page, the copies in the old size stay in the
@@ -465,7 +590,7 @@ They are converted once to the closest match or ignored, and no longer used afte
 - `photosAtOnce`, `interval`, `transitionDuration`, `gridChangeCount` and `gridInterval` became
   `photoTime`, `fadeTime` and `gridSpeed`.
 - `gridColumns` and `gridRows` became `gridSize` and `gridShape`.
-- `accentColor` became `accent`, and the accents `red` and `green` became `blue`.
+- `accentColor` became `accent`, with the closest of its colors.
 - `showProgressBar`, `showPhotoDate` and `photoDateFormat` are ignored, because the progress bar and the
   photo date were removed. `language` only set the language of that date.
 - The `MAX_SIZE` and `RESCAN` container variables became `maxImageSize` and `rescanSeconds`. You can

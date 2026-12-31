@@ -1,4 +1,5 @@
-import { writable } from 'svelte/store';
+import type { Job } from '$lib/index';
+import { derived, writable } from 'svelte/store';
 
 export interface ViewedPhoto {
 	id: string;
@@ -10,8 +11,46 @@ export interface ViewedPhoto {
 // The photo that is open over the slideshow, which waits meanwhile
 export const viewedPhoto = writable<ViewedPhoto | undefined>(undefined);
 
+// Whether the gallery is open over the slideshow
+export const galleryOpen = writable(false);
+
+export const slideshowWaits = derived([viewedPhoto, galleryOpen], ([photo, gallery]) => !!photo || gallery);
+
+// Whether the controls over the gallery show
+export const galleryBars = writable(true);
+
+// Whether the gallery shows the favorites, so that the large view goes through those
+export const inFavorites = writable(false);
+
+// A photo that was given a heart in the large view, or whose heart was taken away
+export const heartChanged = writable<{ photo: string; on: boolean } | undefined>(undefined);
+
+// The line at the bottom of the gallery with Undo or the progress is there
+export const undoLineShown = writable(false);
+
+// A photo that was just deleted with the trash can on its tile
+export const photoDeleted = writable<{ item: string; photo: string; count: number } | undefined>(undefined);
+
 // Whether the quick settings button shows. The symbol for deleted photos shows with it.
 export const menuButtonShown = writable(false);
 
+// Set when many files begin to be deleted. The line at the top then shows how far it is.
+export const deletingMany = writable<Job | undefined>(undefined);
+
 // Ids of photos deleted here, which the slideshow must not show again
 export const removedPhotos = writable<ReadonlySet<string>>(new Set());
+
+// Full screen was ended with its button in the menu, so a tap doesn't bring it back
+export const leftFullscreen = writable(false);
+
+// Escape has nothing to close or to go up to in the gallery, or only from the favorites, so two quick presses turn on the shield
+export const galleryAtTop = writable(false);
+
+// The first of those presses has left the favorites, so the gallery opens them again with the shield on
+export const favoritesAgain = writable(false);
+
+// The accent and background color from the quick settings, until they are saved
+export const colorsTried = writable<{ accent?: string; background?: string }>({});
+
+// While the wheel that has closed a large photo still turns, which is not for the gallery or the grid behind it
+export const wheelTaken = writable(false);

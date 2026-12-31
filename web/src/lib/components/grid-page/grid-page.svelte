@@ -7,7 +7,7 @@
 	import { enter, leave, pickKind, type Kind } from '$lib/constants/transitions';
 	import { gridTiming } from '$lib/constants/timing';
 	import { gridPhotoCount } from '$lib/stores/grid.store';
-	import { removedPhotos, viewedPhoto } from '$lib/stores/viewer.store';
+	import { removedPhotos, slideshowWaits } from '$lib/stores/viewer.store';
 	import { authSecretStore, clientIdentifierStore } from '$lib/stores/persist.store';
 	import { applyBaseFontSize } from '$lib/hooks/useTheme';
 	import { page } from '$app/state';
@@ -16,7 +16,7 @@
 	import LoadingElement from '../elements/LoadingElement.svelte';
 	import { playSplash } from '$lib/splash';
 	import CacheMessage from '../elements/cache-message.svelte';
-	import ClickControls from '../elements/click-controls.svelte';
+	import GridControls from './grid-controls.svelte';
 	import { ProgressBarStatus } from '../elements/progress-bar.types';
 
 	// A photo ready to display: its image is already downloaded and decoded
@@ -369,7 +369,7 @@
 	// Changes are timed from the one before, so that their own work doesn't slow down the grid
 	function schedule(from = performance.now()) {
 		stopTimer();
-		if (stopped || turning || $viewedPhoto || status === ProgressBarStatus.Paused) return;
+		if (stopped || turning || $slideshowWaits || status === ProgressBarStatus.Paused) return;
 		const due = Math.max(from + timing.gap * 1000, performance.now());
 		timer = window.setTimeout(() => {
 			change();
@@ -652,9 +652,9 @@
 		if (filled) fill().then(() => !stopped && fillEmptyCells(0));
 	}
 
-	// Waits while a photo is open over it
+	// Waits while a photo or the gallery is open over it
 	$effect(() => {
-		const viewing = !!$viewedPhoto;
+		const viewing = $slideshowWaits;
 		untrack(() => {
 			if (viewing) stopTimer();
 			else if (filled) schedule();
@@ -705,7 +705,7 @@
 
 <svelte:window {onresize} />
 
-<section class="fixed grid h-dvh-safe w-screen bg-frame-secondary" class:cursor-none={!cursorVisible}>
+<section class="fixed grid h-dvh-safe w-screen touch-none bg-frame-secondary" class:cursor-none={!cursorVisible}>
 	{#if failed}
 		<ErrorElement {authError} message={authError ? '' : 'No photos could be loaded.'} />
 	{:else}
@@ -739,7 +739,7 @@
 						<img
 							class="h-full w-full {$configStore.imageFill ? 'object-cover' : 'object-contain'}"
 							class:moving={movement}
-							class:still={status === ProgressBarStatus.Paused || !!$viewedPhoto}
+							class:still={status === ProgressBarStatus.Paused || $slideshowWaits}
 							style:--from={movement?.from}
 							style:--to={movement?.to}
 							src={photo.url}
@@ -755,14 +755,8 @@
 		{/if}
 		<CacheMessage {waiting} />
 		<KeyboardShortcuts {next} {back} pause={togglePause} />
-		{#if !loading && !$viewedPhoto}
-			<ClickControls
-				{next}
-				{back}
-				pause={togglePause}
-				paused={status === ProgressBarStatus.Paused}
-				loading={turnLoading}
-			/>
+		{#if !loading && !$slideshowWaits}
+			<GridControls {next} {back} paused={status === ProgressBarStatus.Paused} />
 		{/if}
 	{/if}
 </section>

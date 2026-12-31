@@ -194,6 +194,10 @@ export type ClientSettingsDto = {
     accent?: string;
     fullscreenOnTap?: boolean;
     keepAwake?: boolean;
+    openIn?: 'slideshow' | 'gallery';
+    gallerySize?: number;
+    galleryNames?: boolean;
+    favoritesFlat?: boolean;
     gridWideCells?: boolean;
     defaultOnly?: boolean; // this screen shows only the default source
     tokenMissing?: boolean; // the server has no access token, so anyone can see the photos

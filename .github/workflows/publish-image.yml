@@ -72,11 +72,3 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
-
-      # Installs from before the rename still pull the old address.
-      - name: Publish to the old address too
-        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/beta'
-        continue-on-error: true
-        run: |
-          tag=${{ github.ref == 'refs/heads/main' && 'latest' || 'beta' }}
-          docker buildx imagetools create -t ghcr.io/alps2rockies/folder-to-display:$tag $IMAGE:$tag

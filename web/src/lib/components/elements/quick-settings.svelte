@@ -1,13 +1,16 @@
 <script lang="ts">
 	import * as api from '$lib/index';
 	import { onMount, untrack } from 'svelte';
+	import { fade } from 'svelte/transition';
 	import {
 		mdiClose,
 		mdiCog,
 		mdiFullscreen,
 		mdiFullscreenExit,
+		mdiImageMultipleOutline,
 		mdiMenu,
 		mdiShieldCheck,
+		mdiShieldOffOutline,
 		mdiShieldOutline,
 		mdiThemeLightDark,
 		mdiWeatherNight,
@@ -15,24 +18,34 @@
 	} from '@mdi/js';
 	import Icon from './icon.svelte';
 	import Pinch from './pinch.svelte';
+	import ColorSlider from './color-slider.svelte';
 	import StepSlider from './step-slider.svelte';
 	import { configStore } from '$lib/stores/config.store';
+	import { pictureFrame } from '$lib/constants/icons';
 	import { canMove, FRAME_SHAPES, frameShape, GRID_SIZES } from '$lib/constants/grid';
 	import { layouts } from '$lib/constants/pinch';
 	import { transitions } from '$lib/constants/transitions';
 	import { gridSpeeds, gridTiming, photoTime, slideFade } from '$lib/constants/timing';
 	import { shieldPending } from '$lib/stores/shield.store';
 	import { gridPhotoCount } from '$lib/stores/grid.store';
-	import { menuButtonShown, viewedPhoto } from '$lib/stores/viewer.store';
-	import { backgrounds } from '$lib/hooks/useTheme';
+	import { colorsTried, favoritesAgain, galleryAtTop, galleryBars, galleryOpen, inFavorites, leftFullscreen, menuButtonShown, viewedPhoto } from '$lib/stores/viewer.store';
+	import { accentColors, accentNames } from '$lib/hooks/accent';
+	import { backgroundColors, backgrounds, inGallery } from '$lib/hooks/useTheme';
 	import { watchMouse } from '$lib/hooks/mouseOver';
 
 	const SAVE_DELAY_MS = 300;
 	const SHIELD_RETRY_MS = 3000;
 	const SHIELD_FLASH_MS = 1000;
-	const DOUBLE_TAP_MS = 350; // between the two taps, and the longest a tap can be
-	const DOUBLE_TAP_DISTANCE = 40;
+	const TAPS = 3; // in one place turn on the shield
+	const SHIELD_OFF_MS = 1000; // how long Ctrl, Shift and the left button turn it off
+	const RING_AFTER_MS = 150; // a click shows nothing
+	const RING_SIZE = 5.5; // in rem
+	const ABOVE_FINGER = 2; // rem, so that the finger doesn't cover the shield
+	const HOLD_MOVE = 10; // in pixels
+	const NEXT_TAP_MS = 350; // between two taps, and the longest a tap can be
+	const NEXT_TAP_DISTANCE = 40;
 	const ESCAPES = 3; // that turn on the shield
+	const GALLERY_ESCAPES = 2; // where Escape doesn't go up to another folder first
 	const ESCAPE_MS = 500; // the longest time between two of them
 	const BUTTON_HIDE_MS = 2000;
 	const FADE_AFTER_MS = 3000; // without any activity, the menu starts to fade out
@@ -55,12 +68,29 @@
 	let panel: HTMLElement | undefined = $state();
 	let open = $state(false);
 	let buttonVisible = $state(false);
-	$effect(() => menuButtonShown.set(buttonVisible || open));
+	const buttonsShown = $derived(open || ($galleryOpen ? $galleryBars : buttonVisible));
+	$effect(() => menuButtonShown.set(buttonsShown));
 	let screenName = $state('');
 	let message = $state('');
 	let unsaved: api.ClientSettingsDto = $state({});
 	let values = $derived({ ...$configStore, ...unsaved });
 	const mode = $derived(modes.find((x) => x.theme === values.theme) ?? modes[1]);
+	const accents = accentNames.map(([value, text], i) => [value, text, accentColors[i]] as const);
+	// The gallery is black instead of blurred, without changing the setting
+	const shownBackgrounds = $derived(
+		backgrounds
+			.filter(([value]) => !$galleryOpen || value !== 'blur')
+			.map(([value, text]) => [value, text, backgroundColors[value] ?? ''] as const)
+	);
+	// They show at once, before they are saved
+	$effect(() => {
+		const { accent, background } = unsaved;
+		colorsTried.set({
+			...(accent && { accent }),
+			...(background && { background })
+		});
+	});
+	const background = $derived($galleryOpen ? inGallery(values.background) : values.background);
 	const isGrid = $derived(values.layout === 'grid');
 
 	// The slider position nearest to a time that was typed on the admin page
@@ -198,9 +228,12 @@
 	async function toggleFullscreen() {
 		try {
 			if (document.fullscreenElement) {
-				byButton = true;
+				byButton = $leftFullscreen = true;
 				await document.exitFullscreen();
-			} else await document.documentElement.requestFullscreen();
+			} else {
+				$leftFullscreen = false;
+				await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+			}
 			close();
 		} catch (err) {
 			message = `Full screen isn't available. ${(err as Error).message}`;
@@ -308,37 +341,52 @@
 		});
 	}
 
-	// The space bar, a right click, the back button of a mouse, a double tap and three quick presses of Escape only turn it on, so that no accident can bring the other photos back
-	let shieldFlash = $state(false);
+	// A right click, the back button of a mouse, three taps and three quick presses of Escape only turn it on, so that no accident can bring the other photos back
+	let shieldFlash: 'on' | 'off' | undefined = $state();
 	let flashTimer: number | undefined;
 
-	function shieldOn() {
+	let flashAt: { x: number; y: number } | undefined = $state.raw(); // or in the middle of the screen
+
+	function shieldOn(at?: { x: number; y: number }) {
 		if (!shield) toggleShield();
-		shieldFlash = true;
+		flashAt = at;
+		flash('on');
+	}
+
+	function flash(what: 'on' | 'off') {
+		shieldFlash = what;
 		window.clearTimeout(flashTimer);
-		flashTimer = window.setTimeout(() => (shieldFlash = false), SHIELD_FLASH_MS);
+		flashTimer = window.setTimeout(() => (shieldFlash = undefined), SHIELD_FLASH_MS);
+	}
+
+	const remToPx = (rem: number) => rem * parseFloat(getComputedStyle(document.documentElement).fontSize);
+
+	// Where a shield is all on the screen
+	function insideScreen(x: number, y: number) {
+		const edge = remToPx(RING_SIZE / 2) + 8;
+		const inside = (at: number, size: number) => Math.max(edge, Math.min(size - edge, at));
+		return { x: inside(x, window.innerWidth), y: inside(y, window.innerHeight) };
 	}
 
 	const shieldReady = () => !!$configStore.defaultSource || shield;
 
-	function onSpace(event: KeyboardEvent) {
-		if (event.key !== ' ' || event.ctrlKey || event.altKey || event.metaKey || !shieldReady()) return;
-		// Space belongs to the menu's own controls, and to the field for the access token
-		if ((event.target as Element | null)?.closest?.('[data-quick-settings], input, button:not([data-control])')) return;
-		event.preventDefault();
-		if (!event.repeat) shieldOn();
-	}
-
-	// Each press also does what it always does, such as closing a photo
+	// Each press also does what it always does, such as closing a photo. In the gallery, those that do don't count.
 	let escapes = 0;
 	let lastEscape = 0;
+	let inFavoritesFirst = false;
 
 	function countEscape() {
 		const now = performance.now();
+		if ($galleryOpen && (!$galleryAtTop || $viewedPhoto || open || document.getElementById('deleted-list'))) {
+			escapes = 0;
+			return;
+		}
 		escapes = now - lastEscape < ESCAPE_MS ? escapes + 1 : 1;
 		lastEscape = now;
-		if (escapes < ESCAPES || !shieldReady()) return;
+		if (escapes === 1) inFavoritesFirst = $galleryOpen && $inFavorites;
+		if (escapes < ($galleryOpen ? GALLERY_ESCAPES : ESCAPES) || !shieldReady()) return;
 		escapes = 0;
+		$favoritesAgain = inFavoritesFirst && !shield;
 		shieldOn();
 	}
 
@@ -353,33 +401,39 @@
 	let rightPress = false;
 
 	function onContextMenu(event: MouseEvent) {
-		const forShield = rightPress && !$viewedPhoto && shieldReady();
+		if (offPress) return event.preventDefault(); // on a Mac, Control and a click
+		const isRight = rightPress;
 		rightPress = false;
-		if (!forShield || (event.target as Element).closest('[data-quick-settings], input')) return;
+		if (!isRight || !($viewedPhoto || shieldReady())) return;
+		if ((event.target as Element).closest('[data-quick-settings], input')) return;
 		event.preventDefault();
-		shieldOn();
+		if ($viewedPhoto) $viewedPhoto = undefined; // only goes back to the slideshow or the gallery
+		else shieldOn(insideScreen(event.clientX, event.clientY));
 	}
 
 	const BACK_BUTTON = 3; // on the side of a mouse
 
 	// Browsers go back at different ones of these events
 	function onBackButton(event: MouseEvent) {
-		if (event.button !== BACK_BUTTON || !shieldReady()) return;
+		if (event.button !== BACK_BUTTON || !($galleryOpen || shieldReady())) return;
 		event.preventDefault();
-		if (event.type === 'mousedown') shieldOn();
+		if (event.type !== 'mousedown') return;
+		if ($galleryOpen) history.back(); // see galleryHistory
+		else shieldOn(insideScreen(event.clientX, event.clientY));
 	}
 
 	// A double click that starts on the opening picture. At the second press, before it can open a photo.
 	let onSplash = false;
 
 	function onMouseDown(event: MouseEvent) {
-		if (event.button !== 0) return;
-		if (event.detail === 1) onSplash = !!document.getElementById('logo');
+		if (event.button !== 0 || byTouch) return;
+		if (offPress) return event.preventDefault(); // or Shift would select text
+		if (event.detail === 1) onSplash = !!document.getElementById('logo') && !(event.target as Element).closest('#open-other');
 		if (event.detail !== 2 || !onSplash || !shieldReady()) return;
 		onSplash = false;
 		if ((event.target as Element).closest('[data-quick-settings], input')) return;
 		ignoreClick = true;
-		shieldOn();
+		shieldOn(insideScreen(event.clientX, event.clientY));
 	}
 
 	interface Tap {
@@ -389,25 +443,83 @@
 	}
 	let press: Tap | undefined; // a finger that is down now
 	let lastTap: Tap | undefined;
+	let taps = 0; // quickly and in one place
+	let byTouch = false; // the last press
 	let ignoreClick = false; // of the second tap, which can land on a symbol that the first one made appear
 
+	// Holding Ctrl, Shift and the left button turns the shield off, and does nothing else
+	let offPress: { x: number; y: number; timer: number } | undefined;
+
+	function onOffPress(event: PointerEvent) {
+		stopOffPress();
+		offPress = undefined;
+		const forShield = event.pointerType === 'mouse' && event.button === 0 && event.ctrlKey && event.shiftKey;
+		if (!forShield || !shield || !shieldReady()) return false;
+		if ((event.target as Element).closest('[data-quick-settings], input')) return false;
+		const timer = window.setTimeout(() => {
+			if (!shield) return;
+			toggleShield();
+			unlocking = false;
+			flash('off');
+		}, SHIELD_OFF_MS);
+		// At the mouse, but all of it stays on the screen
+		ringAt = insideScreen(event.clientX, event.clientY);
+		ringTimer = window.setTimeout(() => (unlocking = true), RING_AFTER_MS);
+		offPress = { x: event.clientX, y: event.clientY, timer };
+		return true;
+	}
+
+	// A ring fills around the shield meanwhile. It runs back when the button is let go too early.
+	let unlocking = $state(false);
+	let ringAt = $state.raw({ x: 0, y: 0 });
+	let ringTimer: number | undefined;
+	let ring: Animation | undefined;
+
+	function fillRing(circle: SVGCircleElement) {
+		ring = circle.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], {
+			duration: SHIELD_OFF_MS - RING_AFTER_MS,
+			fill: 'forwards'
+		});
+		return { destroy: () => (ring = undefined) };
+	}
+
+	function stopOffPress() {
+		window.clearTimeout(offPress?.timer);
+		window.clearTimeout(ringTimer);
+		if (!ring || ring.playbackRate < 0) return;
+		ring.onfinish = () => (unlocking = false);
+		ring.updatePlaybackRate(-4);
+		ring.play();
+	}
+
+	function onOffMove(event: PointerEvent) {
+		if (offPress && Math.hypot(event.clientX - offPress.x, event.clientY - offPress.y) > HOLD_MOVE) stopOffPress();
+	}
+
+	function onOffKey(event: KeyboardEvent) {
+		if (event.key === 'Control' || event.key === 'Shift') stopOffPress();
+	}
+
 	const near = (a: Tap, b: Tap) =>
-		b.time - a.time < DOUBLE_TAP_MS && Math.hypot(a.x - b.x, a.y - b.y) < DOUBLE_TAP_DISTANCE;
+		b.time - a.time < NEXT_TAP_MS && Math.hypot(a.x - b.x, a.y - b.y) < NEXT_TAP_DISTANCE;
 	const tapAt = (event: PointerEvent): Tap => ({ x: event.clientX, y: event.clientY, time: event.timeStamp });
 
 	function onTapStart(event: PointerEvent) {
 		ignoreClick = false;
 		press = undefined;
+		byTouch = event.pointerType === 'touch';
+		rightPress = false;
+		if (onOffPress(event)) return (ignoreClick = true);
 		// On a Mac, Control and a click is a right click too
 		rightPress = event.pointerType !== 'touch' && (event.button === 2 || event.ctrlKey);
 		if (event.pointerType !== 'touch') return;
-		const second = !!lastTap && near(lastTap, tapAt(event));
+		const again = !!lastTap && near(lastTap, tapAt(event));
 		// Taps on a symbol that was already showing are for that symbol, however quick they are
 		const forOther =
 			!event.isPrimary ||
 			open ||
 			!!(event.target as Element).closest('[data-quick-settings]') ||
-			(!second && !!(event.target as Element).closest('[data-shown], input, button:not([data-control])'));
+			(!again && !!(event.target as Element).closest('[data-shown], input, button:not([data-control])'));
 		if (forOther) lastTap = undefined;
 		else press = tapAt(event);
 	}
@@ -415,13 +527,16 @@
 	function onTapEnd(event: PointerEvent) {
 		if (!press) return;
 		const tap = tapAt(event);
-		const second = !!lastTap && near(lastTap, press);
+		const again = !!lastTap && near(lastTap, press);
 		const valid = near(press, tap);
 		press = undefined;
 		lastTap = valid ? tap : undefined;
-		if (!valid || !second || !shieldReady()) return;
+		taps = again ? taps + 1 : 1;
+		if (!valid || !again || !shieldReady()) return;
 		ignoreClick = true;
-		shieldOn();
+		if (taps < TAPS) return;
+		lastTap = undefined;
+		shieldOn(insideScreen(tap.x, tap.y - remToPx(RING_SIZE / 2 + ABOVE_FINGER)));
 	}
 
 	const onTapCancel = () => (press = lastTap = undefined);
@@ -429,6 +544,11 @@
 	function onClick(event: MouseEvent) {
 		if (ignoreClick) event.stopPropagation();
 		ignoreClick = false;
+	}
+
+	function toggleGallery() {
+		close();
+		$galleryOpen = !$galleryOpen;
 	}
 
 	async function openAdmin(event: MouseEvent) {
@@ -460,8 +580,11 @@
 		window.addEventListener('pointerdown', onTapStart, true);
 		window.addEventListener('pointerup', onTapEnd, true);
 		window.addEventListener('pointercancel', onTapCancel, true);
+		window.addEventListener('pointermove', onOffMove, true);
+		window.addEventListener('pointerup', stopOffPress, true);
+		window.addEventListener('keyup', onOffKey, true);
+		window.addEventListener('blur', stopOffPress);
 		window.addEventListener('click', onClick, true);
-		window.addEventListener('keydown', onSpace);
 		window.addEventListener('contextmenu', onContextMenu);
 		window.addEventListener('mousedown', onMouseDown, true);
 		if ($shieldPending) saveShield(); // the address asks for it
@@ -488,8 +611,12 @@
 			window.removeEventListener('pointerdown', onTapStart, true);
 			window.removeEventListener('pointerup', onTapEnd, true);
 			window.removeEventListener('pointercancel', onTapCancel, true);
+			window.removeEventListener('pointermove', onOffMove, true);
+			window.removeEventListener('pointerup', stopOffPress, true);
+			window.removeEventListener('keyup', onOffKey, true);
+			window.removeEventListener('blur', stopOffPress);
+			stopOffPress();
 			window.removeEventListener('click', onClick, true);
-			window.removeEventListener('keydown', onSpace);
 			window.removeEventListener('contextmenu', onContextMenu);
 			window.removeEventListener('mousedown', onMouseDown, true);
 			backEvents.forEach((name) => window.removeEventListener(name, onBackButton, true));
@@ -517,12 +644,30 @@
 	</label>
 {/snippet}
 
-{#if shieldFlash}
+{#if unlocking || shieldFlash === 'off'}
+	<div
+		id="shield-ring"
+		class="pointer-events-none fixed z-1200 grid -translate-1/2 place-items-center rounded-full bg-frame-secondary/60 text-frame-primary"
+		style="left: {ringAt.x}px; top: {ringAt.y}px; width: {RING_SIZE}rem; height: {RING_SIZE}rem"
+		out:fade={{ duration: unlocking ? 0 : 250 }}
+	>
+		<Icon path={unlocking ? mdiShieldCheck : mdiShieldOffOutline} size="3rem" ariaHidden />
+		<svg class="absolute inset-0 -rotate-90" viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="6" aria-hidden="true">
+			<circle cx="50" cy="50" r="46" opacity="0.2" />
+			{#if unlocking}
+				<circle use:fillRing cx="50" cy="50" r="46" pathLength="1" stroke-dasharray="1 1" stroke-dashoffset="1" />
+			{:else}
+				<circle cx="50" cy="50" r="46" />
+			{/if}
+		</svg>
+	</div>
+{:else if shieldFlash}
 	<div
 		id="shield-flash"
 		class="pointer-events-none fixed top-1/2 left-1/2 z-1200 grid size-28 -translate-1/2 place-items-center rounded-full bg-frame-secondary/60 text-frame-primary"
+		style={flashAt && `left: ${flashAt.x}px; top: ${flashAt.y}px; width: ${RING_SIZE}rem; height: ${RING_SIZE}rem`}
 	>
-		<Icon path={mdiShieldCheck} size="4.5rem" ariaHidden />
+		<Icon path={mdiShieldCheck} size={flashAt ? '3rem' : '4.5rem'} ariaHidden />
 	</div>
 {:else if message && $shieldPending && !open}
 	<p
@@ -536,16 +681,26 @@
 <Pinch {values} onchange={onPinch} />
 
 <div bind:this={root} data-quick-settings>
-	{#if buttonVisible || open}
+	{#if buttonsShown}
 		<!-- The invisible edge around it keeps it easy to tap -->
 		<button
-			class:fading
+			class:fading={fading && !$galleryOpen}
 			class="fixed top-3 right-3 z-200 grid size-[2.1rem] cursor-pointer place-items-center rounded-lg bg-frame-secondary/50 text-frame-primary before:absolute before:-inset-[0.45rem] hover:bg-frame-secondary/80"
 			aria-label={open ? 'Close quick settings' : 'Quick settings'}
 			aria-expanded={open}
 			onclick={toggle}
 		>
 			<Icon path={open ? mdiClose : mdiMenu} size="1.4rem" ariaHidden />
+		</button>
+		<button
+			id="gallery-button"
+			class:fading={fading && !$galleryOpen}
+			class="fixed top-3 right-[3.75rem] z-200 grid size-[2.1rem] cursor-pointer place-items-center rounded-lg bg-frame-secondary/50 text-frame-primary before:absolute before:-inset-[0.45rem] hover:bg-frame-secondary/80"
+			aria-label={$galleryOpen ? 'Back to the slideshow' : 'Gallery'}
+			title={$galleryOpen ? 'Back to the slideshow' : 'Gallery'}
+			onclick={toggleGallery}
+		>
+			<Icon path={$galleryOpen ? pictureFrame : mdiImageMultipleOutline} size="1.4rem" ariaHidden />
 		</button>
 	{/if}
 
@@ -563,7 +718,7 @@
 			onpointerdown={onListPress}
 			onkeydown={onListPress}
 			onchange={onListChange}
-			class="fixed top-[calc(3.6rem/var(--scale))] right-[calc(0.75rem/var(--scale))] z-200 flex w-88 max-w-[calc(100vw-1.5rem)] flex-col gap-3 overflow-y-auto overscroll-contain rounded-xl bg-frame-panel/95 p-4 text-base text-frame-panel-text shadow-2xl"
+			class="fixed top-[calc(3.6rem/var(--scale))] right-[calc(0.75rem/var(--scale))] z-200 flex w-88 max-w-[calc(100vw-1.5rem)] flex-col gap-3 overflow-y-auto overscroll-contain rounded-xl bg-frame-panel/75 backdrop-blur-[10px] p-4 text-base text-frame-panel-text shadow-2xl"
 		>
 			<div>
 				<div class="flex items-start gap-2">
@@ -607,24 +762,25 @@
 				<p class="mt-1 text-sm opacity-75">Changes apply to this screen only.</p>
 			</div>
 
-			<div role="group" aria-label="Background">
-				<span class="flex justify-between">
-					Background<output>{backgrounds.find(([value]) => value === values.background)?.[1]}</output>
-				</span>
-				<div class="mt-1 flex justify-between">
-					{#each backgrounds as [value, text] (value)}
-						<button
-							type="button"
-							class="swatch {value === 'blur' ? 'blurred' : value}"
-							title={text}
-							aria-label={text}
-							aria-pressed={values.background === value}
-							onclick={() => change({ background: value })}
-						></button>
-					{/each}
-				</div>
+			<div class="flex flex-col gap-2">
+				<ColorSlider
+					id="background"
+					label="Background"
+					colors={shownBackgrounds}
+					value={background}
+					onchange={(background) => change({ background })}
+				/>
+				<ColorSlider
+					id="accent"
+					label="Accent"
+					colors={accents}
+					value={values.accent}
+					onchange={(accent) => change({ accent })}
+				/>
 			</div>
 
+			<!-- The rest is only about the slideshow -->
+			{#if !$galleryOpen}
 			<label class="row">
 				Layout
 				<select
@@ -727,8 +883,12 @@
 					/>
 				</label>
 			{/if}
+			{/if}
 			<div class="flex items-center gap-3">
 				<div class="flex min-w-0 flex-auto flex-col gap-3">
+					{#if $galleryOpen}
+						<span>{$configStore.defaultSource || shield ? 'Only show the default source' : ''}</span>
+					{:else}
 					<div>
 						<div class="grid grid-cols-2 gap-3">
 							{@render checkbox('imageZoom', 'Zoom', !canMove(values))}
@@ -750,6 +910,7 @@
 						</label>
 					{/if}
 					{@render checkbox('imageFill', 'Crop Images / Fill Frame')}
+					{/if}
 				</div>
 				{#if $configStore.defaultSource || shield}
 					<button
@@ -793,39 +954,6 @@
 		border-radius: 0.4rem;
 		background: var(--panel-field-color);
 		color: inherit;
-	}
-	.swatch {
-		width: 2.1rem;
-		height: 2.1rem;
-		border: 1px solid #888;
-		border-radius: 0.4rem;
-		cursor: pointer;
-	}
-	.swatch[aria-pressed='true'] {
-		outline: 3px solid var(--panel-accent-color);
-		outline-offset: 2px;
-	}
-	.blurred {
-		background: radial-gradient(circle at 30% 30%, #f9a8d4, transparent 60%),
-			radial-gradient(circle at 75% 70%, #60a5fa, #6d28d9);
-	}
-	.black {
-		background: #000000;
-	}
-	.offblack {
-		background: #141414;
-	}
-	.darkgrey {
-		background: #333333;
-	}
-	.grey {
-		background: #808080;
-	}
-	.lightgrey {
-		background: #d3d3d3;
-	}
-	.white {
-		background: #ffffff;
 	}
 	.action {
 		padding: 0.5rem;

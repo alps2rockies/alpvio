@@ -1,27 +1,37 @@
 <script lang="ts">
 	import * as api from '$lib/index';
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { mdiClose, mdiTrashCanOutline } from '@mdi/js';
 	import Icon from './icon.svelte';
 	import { watchMouse } from '$lib/hooks/mouseOver';
 	import { shieldPending } from '$lib/stores/shield.store';
-	import { menuButtonShown, removedPhotos } from '$lib/stores/viewer.store';
+	import { deletingMany, galleryOpen, menuButtonShown, photoDeleted, removedPhotos, undoLineShown, viewedPhoto } from '$lib/stores/viewer.store';
 
 	interface Props {
 		/** Shows a photo that was put back with Undo */
 		onundo: (photo: string) => void;
+		/** Whether the symbol shows on a large photo. Without it, it shows with the menu button. */
+		symbol?: boolean;
+		/** How much higher the line with Undo is, because the trash can below it is */
+		lift?: string;
 	}
-	let { onundo }: Props = $props();
+	let { onundo, symbol, lift = '0px' }: Props = $props();
 
-	const UNDO_MS = 3000;
+	const UNDO_MS = 2000; // on a large photo
+	const UNDO_GALLERY_MS = 3000;
+	const PROGRESS_MS = 500;
 	const ERROR_MS = 6000;
 	const COUNT_MS = 5000; // the number is asked for at most this often
 	const FADE_AFTER_MS = 3000; // like the quick menu
 	const FADE_MS = 2250; // the same as in the style below
 
-	// The line at the top
-	let last: { item: string; photo: string } | undefined; // the photo that was just deleted
-	let line: 'undo' | 'error' | undefined = $state();
+	// The line with Undo
+	let last: { item: string; photo: string; inGallery?: boolean } | undefined; // the photo that was just deleted
+	let line: 'undo' | 'error' | 'job' | undefined = $state();
+	let undoText = $state('');
+	let undoMs = UNDO_MS;
+	let job: api.Job | undefined = $state.raw(); // while many files are deleted or put back
+	let stopping = $state(false);
 	export const isLineShown = () => !!line;
 	let error = $state('');
 	let working = $state(false);
@@ -30,7 +40,7 @@
 
 	// The symbol at the top left, and its list
 	let count = $state(0);
-	const symbolVisible = $derived($menuButtonShown && count > 0 && $shieldPending === undefined);
+	const symbolVisible = $derived((symbol ?? $menuButtonShown) && count > 0 && $shieldPending === undefined);
 	let countedAt = -Infinity;
 	let open = $state(false);
 	let items: api.DeletedPhoto[] = $state.raw([]);
@@ -42,9 +52,85 @@
 	/** After each delete. `total` is how many can be put back. */
 	export function deleted(item: string, photo: string, total: number) {
 		last = { item, photo };
-		showLine('undo', UNDO_MS);
+		undoText = 'Photo deleted';
+		undoMs = UNDO_MS;
+		showLine('undo', undoMs);
 		count = total;
 		if (open) load();
+	}
+
+	$effect(() => {
+		const now = $photoDeleted;
+		if (!now) return;
+		untrack(() => {
+			$photoDeleted = undefined;
+			deleted(now.item, now.photo, now.count);
+			last = { item: now.item, photo: now.photo, inGallery: true };
+			undoMs = UNDO_GALLERY_MS;
+			showLine('undo', undoMs);
+		});
+	});
+
+	$effect(() => undoLineShown.set(!!line));
+
+	const files = (number: number) => `${number.toLocaleString()} ${number === 1 ? 'file' : 'files'}`;
+
+	/** Shows how far it is until it ends, and returns the end. The server goes on also without this. */
+	async function follow(started: api.Job) {
+		let now = started;
+		stopping = false;
+		for (let missed = 0; now.running; ) {
+			job = now;
+			line = 'job';
+			window.clearTimeout(lineTimer);
+			await new Promise((resolve) => window.setTimeout(resolve, PROGRESS_MS));
+			try {
+				now = await api.getJob();
+				missed = 0;
+			} catch (err) {
+				if (++missed < 10) continue;
+				job = undefined;
+				hideLine();
+				throw err;
+			}
+			if (now.id !== started.id) break; // another screen has started one meanwhile
+		}
+		job = undefined;
+		hideLine();
+		count = now.count;
+		const ids = new Set(now.id === started.id ? now.photos : []);
+		$removedPhotos =
+			now.kind === 'delete'
+				? new Set([...$removedPhotos, ...ids])
+				: new Set([...$removedPhotos].filter((id) => !ids.has(id)));
+		if (open) load();
+		return now;
+	}
+
+	const failures = ({ failed, reason, kind }: api.Job) =>
+		failed ? ` ${files(failed)} ${kind === 'delete' ? 'stayed in place' : 'could not be put back'}. ${reason}.`.replace('..', '.') : '';
+
+	$effect(() => {
+		const started = $deletingMany;
+		if (started) untrack(() => followDelete(started));
+	});
+
+	async function followDelete(started: api.Job) {
+		$deletingMany = undefined;
+		try {
+			const ended = await follow(started);
+			if (!ended.done) {
+				error = ended.reason || 'Nothing was deleted.';
+				return showLine('error', ERROR_MS);
+			}
+			last = { item: ended.item, photo: '' };
+			undoText = `${files(ended.done)} deleted.${failures(ended)}`;
+			undoMs = UNDO_GALLERY_MS;
+			showLine('undo', undoMs);
+		} catch (err) {
+			error = (err as Error).message;
+			showLine('error', ERROR_MS);
+		}
 	}
 
 	function showLine(what: typeof line, duration: number) {
@@ -56,7 +142,7 @@
 
 	function onLineHover(event: PointerEvent) {
 		onLine = event.type === 'pointerenter' && event.pointerType !== 'touch';
-		if (line) showLine(line, line === 'undo' ? UNDO_MS : ERROR_MS);
+		if (line && line !== 'job') showLine(line, line === 'undo' ? undoMs : ERROR_MS);
 	}
 
 	function hideLine() {
@@ -67,7 +153,7 @@
 
 	// Another screen or the admin page may have changed it
 	$effect(() => {
-		if ($menuButtonShown && $shieldPending === undefined) updateCount();
+		if ((symbol || $menuButtonShown) && $shieldPending === undefined) updateCount();
 	});
 
 	async function updateCount() {
@@ -83,7 +169,15 @@
 	}
 
 	async function putBack(item: string) {
-		const { photo, count: total } = await api.undeletePhoto(item);
+		const answer = await api.undeletePhoto(item);
+		if ('kind' in answer) {
+			const ended = await follow(answer);
+			if (ended.failed || ended.done < ended.total)
+				throw new Error(`${files(ended.done)} put back.${failures(ended)} The rest is still in the list.`);
+			items = items.filter(({ id }) => id !== item);
+			return '';
+		}
+		const { photo, count: total } = answer;
 		$removedPhotos = new Set([...$removedPhotos].filter((id) => id !== photo));
 		count = total;
 		items = items.filter(({ id }) => id !== item);
@@ -93,13 +187,13 @@
 
 	async function undo() {
 		if (!last || working) return;
-		const { item } = last;
+		const { item, inGallery } = last;
 		working = true;
 		window.clearTimeout(lineTimer);
 		try {
 			const photo = await putBack(item);
 			if (last.item === item) hideLine();
-			onundo(photo);
+			if (photo && !inGallery) onundo(photo);
 		} catch (err) {
 			error = (err as Error).message;
 			showLine('error', ERROR_MS);
@@ -199,7 +293,7 @@
 	// The shield decides what is in the list
 	$effect(() => {
 		if ($shieldPending === undefined) return;
-		hideLine();
+		if (untrack(() => line) !== 'job') hideLine();
 		open = fading = false;
 		items = [];
 		count = 0;
@@ -250,7 +344,7 @@
 		};
 	});
 
-	// Buttons don't take the focus, so that the space bar stays for the shield
+	// Buttons don't take the focus, so that the space bar stays for the photos
 	const keepFocus = (event: MouseEvent) => event.preventDefault();
 </script>
 
@@ -260,13 +354,31 @@
 		<div
 			id="undo-line"
 			role="status"
-			class="fixed top-4 left-1/2 z-1150 flex w-max max-w-[70vw] -translate-x-1/2 items-center gap-4 rounded-lg px-4 py-1"
+			class:in-gallery={$galleryOpen && !$viewedPhoto}
+			style:--lift={lift}
+			class="fixed left-1/2 z-1150 flex w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-4 rounded-lg px-4 py-1"
 			onpointerenter={onLineHover}
 			onpointerleave={onLineHover}
 		>
 			{#if line === 'undo'}
-				Photo deleted
+				<span class="py-2">{undoText}</span>
 				<button type="button" class="undo" disabled={working} onmousedown={keepFocus} onclick={undo}>Undo</button>
+			{:else if line === 'job' && job}
+				<span class="py-2">
+					{job.kind === 'delete' ? 'Deleting' : 'Putting back'}: {(job.done + job.failed).toLocaleString()} of {files(job.total)}
+				</span>
+				<button
+					type="button"
+					class="undo"
+					disabled={stopping}
+					onmousedown={keepFocus}
+					onclick={() => {
+						stopping = true;
+						if (job) api.stopJob(job.id).catch(() => (stopping = false));
+					}}
+				>
+					{stopping ? 'Stopping' : 'Stop'}
+				</button>
 			{:else}
 				<span class="py-2">{error}</span>
 			{/if}
@@ -297,7 +409,7 @@
 			aria-label="Deleted photos"
 			tabindex="-1"
 			class:fading
-			class="fixed top-16 left-3 z-1150 max-h-[calc(100dvh-5rem)] w-96 max-w-[calc(100vw-1.5rem)] overflow-y-auto overscroll-contain rounded-xl bg-frame-panel/95 p-4 text-frame-panel-text shadow-2xl"
+			class="fixed top-16 left-3 z-1150 max-h-[calc(100dvh-5rem)] w-96 max-w-[calc(100vw-1.5rem)] overflow-y-auto overscroll-contain rounded-xl bg-frame-panel/75 backdrop-blur-[10px] p-4 text-frame-panel-text shadow-2xl"
 			onpointermove={onPointerMove}
 			onscroll={onActivity}
 			onwheel={onActivity}
@@ -305,12 +417,12 @@
 			<h2 class="text-lg font-semibold">Deleted photos</h2>
 			{#if problem}<p role="alert" class="mt-2 text-sm font-semibold">{problem}</p>{/if}
 			<ul class="mt-2 flex flex-col gap-2">
-				{#each items as { id, name, folder } (id)}
+				{#each items as { id, name, folder, files: number } (id)}
 					<li class="flex items-center gap-3">
 						<img class="preview" use:preview={id} alt="" draggable="false" />
 						<span class="min-w-0 flex-auto">
 							<span class="block truncate" title={name}>{name}</span>
-							<span class="block truncate text-sm opacity-75" title={folder}>{folder}</span>
+							<span class="block truncate text-sm opacity-75" title={folder}>{number > 1 ? `${files(number)} in ` : ''}{folder}</span>
 						</span>
 						<button
 							type="button"
@@ -339,11 +451,16 @@
 	#deleted-list {
 		touch-action: pan-y;
 	}
-	/* The photo shows through it, by day and by night */
+	/* Above the trash can of a large photo, with a gap so that nobody presses the wrong one */
 	#undo-line {
-		background: rgb(0 0 0 / 45%);
+		bottom: calc(6.5rem + var(--lift));
+		background: rgb(0 0 0 / 80%);
 		color: #fff;
 		text-shadow: 0 0 3px rgb(0 0 0 / 80%);
+	}
+	/* Below the controls, which stay usable while many files are deleted */
+	#undo-line.in-gallery {
+		bottom: 1.5rem;
 	}
 	.undo {
 		padding: 0.5rem;
@@ -359,8 +476,11 @@
 		cursor: pointer;
 		background: color-mix(in srgb, currentColor 14%, transparent);
 	}
-	.undelete:hover {
-		background: color-mix(in srgb, currentColor 24%, transparent);
+	/* A touch screen would keep it after a tap */
+	@media (hover: hover) {
+		.undelete:hover {
+			background: color-mix(in srgb, currentColor 24%, transparent);
+		}
 	}
 	.preview {
 		flex: none;
@@ -377,8 +497,9 @@
 		min-width: 1.15rem;
 		padding: 0 0.25rem;
 		border-radius: 1rem;
-		background: var(--panel-color, #222);
-		color: #fff;
+		background: var(--panel-color);
+		color: var(--panel-text-color);
+		box-shadow: 0 0 0 1px color-mix(in srgb, currentColor 35%, transparent);
 		font-size: 0.7rem;
 		line-height: 1.15rem;
 		text-align: center;

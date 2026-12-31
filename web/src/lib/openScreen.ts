@@ -1,6 +1,7 @@
 import * as api from '$lib/immichFrameApi';
 import { configStore } from '$lib/stores/config.store';
 import { authSecretStore, clientIdentifierStore } from '$lib/stores/persist.store';
+import { openView } from '$lib/opening';
 import { shieldPending } from '$lib/stores/shield.store';
 import { get } from 'svelte/store';
 
@@ -18,7 +19,8 @@ export const openScreen = async (url: URL) => {
 
 	configStore.ps(configRequest.data);
 
+	const [, address] = url.pathname.match(/^\/(gallery|slideshow|shield)\/?$/) ?? [];
+	openView(address ? (address === 'gallery' ? 'gallery' : 'slideshow') : configRequest.data.openIn);
 	// No photos are loaded until the quick settings have saved it
-	const wantsShield = /^\/shield\/?$/.test(url.pathname);
-	if (wantsShield && !configRequest.data.defaultOnly) shieldPending.set(true);
+	if (address === 'shield' && !configRequest.data.defaultOnly) shieldPending.set(true);
 };
