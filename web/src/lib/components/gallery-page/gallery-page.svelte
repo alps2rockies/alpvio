@@ -68,6 +68,9 @@
 	const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
 	const isNarrow = $derived(width <= 640);
 	const secondRow = $derived(isNarrow && (chosenCount > 0 || $inFavorites));
+	// The text about the cache is in the middle, unless the buttons at the right reach that far, in rem
+	const taken = $derived(isNarrow ? 9 : 13.2 + ($inFavorites ? 6.3 : 0) + (chosenCount ? 20.8 : 0));
+	const crowded = $derived(isNarrow || width / 2 + 8.8 * rem > width - taken * rem);
 	const above = $derived(((secondRow ? 2.8 : 0) + 3.6) * rem);
 	const below = 5 * rem;
 	let flat = $state($configStore.favoritesFlat === true); // all favorite photos, without the folders
@@ -752,7 +755,6 @@
 	class="fixed inset-0 z-150 bg-frame-secondary text-frame-primary"
 	class:undo-line={$undoLineShown}
 	class:index-line={indexLineShown}
-	class:two-rows={secondRow}
 	aria-label="Gallery"
 >
 	<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -764,7 +766,6 @@
 		tabindex="-1"
 		class:selecting={chosen.size}
 		class:tools={names}
-		class:deletable
 		class="relative h-full overflow-x-hidden overflow-y-scroll overscroll-contain outline-none"
 		onscroll={onScroll}
 		onclick={(event) => {
@@ -881,7 +882,7 @@
 		{#if message}<p role="status" class="absolute inset-x-6 top-1/3 text-center text-lg">{message}</p>{/if}
 	</div>
 	<!-- The symbol for deleted photos, the way back to the slideshow and the menu button are over its corners -->
-	<header class:away={!topShown}>
+	<header class:away={!topShown} class:for-path={crowded && (notice || caching)} class:in-middle={!crowded && (notice || caching)}>
 		<div class="way" data-bar>
 			{#if folder.path.length > 1}
 				<button type="button" id="gallery-up" class="tool" aria-label="One folder up" title="One folder up" onmousedown={keepFocus} onclick={goUp}>
@@ -955,8 +956,8 @@
 		</button>
 	</header>
 	{#if notice || caching}
-		<p id="gallery-notice" role="status" class:at-top={!topShown}>
-			{notice || 'Creating image cache - performance may be affected'}
+		<p id="gallery-notice" role="status" class:for-path={crowded} style={crowded ? `right: ${taken}rem` : ''}>
+			<span>{notice || 'Creating image cache - performance may be affected'}</span>
 		</p>
 	{/if}
 	<div class="zoom" class:away={!zoomShown} data-bar>
@@ -1085,27 +1086,34 @@
 			flex-wrap: nowrap;
 		}
 	}
+	/* In the middle of the bar at the top, or in the place of the path. It stays there when the bar goes away. */
 	#gallery-notice {
 		position: absolute;
-		top: calc(var(--row) + 0.2rem);
-		left: 50%;
-		width: max-content;
-		max-width: calc(100vw - 2rem);
+		inset: 0 0 auto;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		min-height: var(--row);
+		pointer-events: none;
+	}
+	#gallery-notice span {
 		padding: 0.15rem 0.6rem;
 		border-radius: 0.4rem;
 		background: color-mix(in srgb, var(--panel-color) 45%, transparent);
 		color: var(--panel-text-color);
 		font-size: 0.64rem;
+		line-height: 1.3;
 		text-shadow: 0 0 3px var(--panel-color);
-		pointer-events: none;
-		transform: translateX(-50%);
-		transition: top 0.2s;
 	}
-	.two-rows #gallery-notice {
-		top: calc(var(--row) + 3rem);
+	#gallery-notice.for-path {
+		left: 5.7rem;
+		justify-content: flex-start;
 	}
-	#gallery #gallery-notice.at-top {
-		top: 0.6rem;
+	.for-path nav {
+		visibility: hidden;
+	}
+	.in-middle nav {
+		max-width: calc(50vw - 16rem);
 	}
 	nav {
 		display: flex;
@@ -1216,10 +1224,13 @@
 		filter: drop-shadow(0 0 2px #000) drop-shadow(0 0 3px rgb(0 0 0 / 80%));
 	}
 	.trash,
-	.heart {
+	.check {
 		right: 0;
 	}
-	.trash {
+	.heart {
+		left: 0;
+	}
+	.check {
 		top: auto;
 		bottom: 0;
 	}
@@ -1237,8 +1248,9 @@
 		scale: 1;
 		transition: scale 1.7s linear 0.3s;
 	}
-	.check {
-		left: 0;
+	/* Room for the box */
+	.selecting .name {
+		padding-right: min(2.1rem, 38%);
 	}
 	/* With a mouse, only on the one that it is on, until something is selected */
 	@media (hover: hover) {
@@ -1260,7 +1272,8 @@
 		.heart.on {
 			opacity: 1;
 		}
-		.deletable .cell:hover .name {
+		.selecting .name,
+		.cell:hover .name {
 			padding-right: min(2.1rem, 33%);
 		}
 		.cell:hover .heart,
@@ -1275,11 +1288,8 @@
 		.trash {
 			display: none;
 		}
-		.tools:not(.selecting) :is(.check, .heart, .trash) {
+		.tools:not(.selecting) :is(.heart, .trash) {
 			display: grid;
-		}
-		.tools.deletable:not(.selecting) .name {
-			padding-right: min(2.1rem, 38%);
 		}
 	}
 	.leaving {

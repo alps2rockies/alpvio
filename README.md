@@ -154,15 +154,15 @@ without a question, and the next one of the folder follows.
 
 In the [gallery](#gallery), you can delete without opening a photo:
 
-- **One photo:** press the trash can at the bottom right of it. With a mouse, it shows when you point at the photo, and on a
+- **One photo:** press the trash can at the top right of it. With a mouse, it shows when you point at the photo, and on a
   touch screen while the "i" beside the slider is on. There is no question, but you can undo it for 10 seconds.
 - **The folder of a photo:** with a mouse, hold that trash can down for 2 seconds. A question comes first. Letting go
   between half a second and 2 seconds deletes nothing.
 
-- **A folder:** press the trash can at the bottom right of its tile. The folders in it are deleted too. A whole photo
+- **A folder:** press the trash can at the top right of its tile. The folders in it are deleted too. A whole photo
   source can't be deleted.
-- **Several photos and folders:** tick the box at the top left of each. With a mouse, it shows when you point at the
-  tile. On a touch screen, press and hold a photo or folder. That selects it, and then a tap
+- **Several photos and folders:** tick the box at the bottom right of each. With a mouse, it shows when you point at the
+  tile. On a touch screen, press and hold a photo or folder. That selects it and shows the boxes, and then a tap
   selects more. While something is selected, the trash cans are hidden there. To select many in a row, tick the first one, then hold Shift and click the last one, or press and hold
   the last one on a touch screen. Then press Delete at the top right. At the top of the gallery, folders from different
   sources have to be deleted separately. Opening another folder clears the selection.
@@ -338,7 +338,7 @@ while you look through your folders. The picture frame in the same place goes ba
 - **To zoom,** pinch, hold Ctrl and turn the scroll wheel, or use the slider at the bottom right. Each screen remembers
   its size.
 - **The "i" button** beside the slider shows or hides the names of folders and photos. On touch screens,
-  the boxes, hearts and trash cans go with the names.
+  the hearts and trash cans go with the names.
 - **The controls** are over the photos. With a mouse, they go away 1.6 seconds after you stop moving it, and
   the bar at the top only shows when you move near the top. On a touch screen,
   the bar goes away when you scroll down, and comes back when you scroll up or tap an empty spot. The slider and the "i"
@@ -352,7 +352,7 @@ text at the top says so.
 
 To make them before anyone looks, index your folders. This needs a browser that is signed in to the admin page:
 
-1. Tick the box at the top left of each folder or photo. On a touch screen, press and hold one, or turn on the "i" beside the slider.
+1. Tick the box at the bottom right of each folder or photo. On a touch screen, press and hold one first to show the boxes.
    Folders include everything further inside. To index everything,
    tick all folders at the top. Shift selects many in a row, as for [deleting](#delete-photos).
 2. Press **Index** at the top right, and choose what to make:
@@ -378,7 +378,7 @@ While the opening picture shows, a button above it opens the other one instead.
 Give photos and folders a heart to find them again. Any screen with the access token can do this, and all screens share
 the same favorites.
 
-- **In the gallery,** press the heart at the top right of a photo or folder. With a mouse, it shows when you point at it,
+- **In the gallery,** press the heart at the top left of a photo or folder. With a mouse, it shows when you point at it,
   and on a touch screen while the "i" beside the slider is on. Those that have one show it filled.
 - **On an open photo,** press the heart at the top.
 - **Several at once:** select them in the gallery and press the heart at the top right. If all of them already have one,

@@ -47,11 +47,11 @@
 </div>
 
 <style>
-	/* Just above the picture, or over its top where the screen is low */
+	/* Above the picture, or over its top where the screen is low */
 	#open-other {
 		position: absolute;
 		left: 50%;
-		top: max(0.75rem, calc(50% - var(--width) * 0.28 - 2.6rem));
+		top: max(0.75rem, calc((50% - var(--width) * 0.28 - 2.6rem) * 2 / 3));
 		z-index: 1;
 		display: flex;
 		align-items: center;
