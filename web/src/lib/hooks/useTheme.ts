@@ -17,7 +17,7 @@ export const inGallery = (background: ClientSettingsDto['background']) =>
 
 const lightBackgrounds = ['grey', 'lightgrey', 'white'];
 // The same colors as in app.css
-const backgroundColors: Record<string, string> = {
+export const backgroundColors: Record<string, string> = {
 	black: '#000000',
 	offblack: '#141414',
 	darkgrey: '#333333',

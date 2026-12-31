@@ -18,6 +18,7 @@
 	} from '@mdi/js';
 	import Icon from './icon.svelte';
 	import Pinch from './pinch.svelte';
+	import ColorSlider from './color-slider.svelte';
 	import StepSlider from './step-slider.svelte';
 	import { configStore } from '$lib/stores/config.store';
 	import { pictureFrame } from '$lib/constants/icons';
@@ -27,9 +28,9 @@
 	import { gridSpeeds, gridTiming, photoTime, slideFade } from '$lib/constants/timing';
 	import { shieldPending } from '$lib/stores/shield.store';
 	import { gridPhotoCount } from '$lib/stores/grid.store';
-	import { accentTried, favoritesAgain, galleryAtTop, galleryBars, galleryOpen, inFavorites, leftFullscreen, menuButtonShown, viewedPhoto } from '$lib/stores/viewer.store';
-	import { accentNames, accentTrack } from '$lib/hooks/accent';
-	import { backgrounds, inGallery } from '$lib/hooks/useTheme';
+	import { colorsTried, favoritesAgain, galleryAtTop, galleryBars, galleryOpen, inFavorites, leftFullscreen, menuButtonShown, viewedPhoto } from '$lib/stores/viewer.store';
+	import { accentColors, accentNames } from '$lib/hooks/accent';
+	import { backgroundColors, backgrounds, inGallery } from '$lib/hooks/useTheme';
 	import { watchMouse } from '$lib/hooks/mouseOver';
 
 	const SAVE_DELAY_MS = 300;
@@ -73,8 +74,21 @@
 	let unsaved: api.ClientSettingsDto = $state({});
 	let values = $derived({ ...$configStore, ...unsaved });
 	const mode = $derived(modes.find((x) => x.theme === values.theme) ?? modes[1]);
-	const accentStep = $derived(Math.max(0, accentNames.findIndex(([name]) => name === values.accent)));
-	$effect(() => accentTried.set(unsaved.accent)); // shows at once, before it is saved
+	const accents = accentNames.map(([value, text], i) => [value, text, accentColors[i]] as const);
+	// The gallery is black instead of blurred, without changing the setting
+	const shownBackgrounds = $derived(
+		backgrounds
+			.filter(([value]) => !$galleryOpen || value !== 'blur')
+			.map(([value, text]) => [value, text, backgroundColors[value] ?? ''] as const)
+	);
+	// They show at once, before they are saved
+	$effect(() => {
+		const { accent, background } = unsaved;
+		colorsTried.set({
+			...(accent && { accent }),
+			...(background && { background })
+		});
+	});
 	const background = $derived($galleryOpen ? inGallery(values.background) : values.background);
 	const isGrid = $derived(values.layout === 'grid');
 
@@ -736,40 +750,22 @@
 				<p class="mt-1 text-sm opacity-75">Changes apply to this screen only.</p>
 			</div>
 
-			<div role="group" aria-label="Background">
-				<span class="flex justify-between">
-					Background<output>{backgrounds.find(([value]) => value === background)?.[1]}</output>
-				</span>
-				<div class="mt-1 flex justify-between">
-					{#each backgrounds.filter(([value]) => !$galleryOpen || value !== 'blur') as [value, text] (value)}
-						<button
-							type="button"
-							class="swatch {value === 'blur' ? 'blurred' : value}"
-							title={text}
-							aria-label={text}
-							aria-pressed={background === value}
-							onclick={() => background !== value && change({ background: value })}
-						></button>
-					{/each}
-				</div>
+			<div class="flex flex-col gap-2">
+				<ColorSlider
+					id="background"
+					label="Background"
+					colors={shownBackgrounds}
+					value={background}
+					onchange={(background) => change({ background })}
+				/>
+				<ColorSlider
+					id="accent"
+					label="Accent"
+					colors={accents}
+					value={values.accent}
+					onchange={(accent) => change({ accent })}
+				/>
 			</div>
-
-			<label class="flex items-center gap-4">
-				Accent
-				<span class="accents">
-					<input
-						id="accent"
-						type="range"
-						min="0"
-						max={accentNames.length - 1}
-						style="--blocks: {accentTrack()}; --count: {accentNames.length}"
-						value={accentStep}
-						title={accentNames[accentStep][1]}
-						aria-valuetext={accentNames[accentStep][1]}
-						oninput={(event) => change({ accent: accentNames[event.currentTarget.valueAsNumber][0] })}
-					/>
-				</span>
-			</label>
 
 			<!-- The rest is only about the slideshow -->
 			{#if !$galleryOpen}
@@ -947,39 +943,6 @@
 		background: var(--panel-field-color);
 		color: inherit;
 	}
-	.swatch {
-		width: 2.1rem;
-		height: 2.1rem;
-		border: 1px solid #888;
-		border-radius: 0.4rem;
-		cursor: pointer;
-	}
-	.swatch[aria-pressed='true'] {
-		outline: 3px solid var(--panel-accent-color);
-		outline-offset: 2px;
-	}
-	.blurred {
-		background: radial-gradient(circle at 30% 30%, #f9a8d4, transparent 60%),
-			radial-gradient(circle at 75% 70%, #60a5fa, #6d28d9);
-	}
-	.black {
-		background: #000000;
-	}
-	.offblack {
-		background: #141414;
-	}
-	.darkgrey {
-		background: #333333;
-	}
-	.grey {
-		background: #808080;
-	}
-	.lightgrey {
-		background: #d3d3d3;
-	}
-	.white {
-		background: #ffffff;
-	}
 	.action {
 		padding: 0.5rem;
 		border-radius: 0.5rem;
@@ -1014,43 +977,6 @@
 	#quick-settings :global(input[type='range']) {
 		touch-action: pan-y;
 	}
-	/* Each step is on its color, because the frame that moves is as wide as one block */
-	.accents {
-		flex: 1;
-		min-width: 0;
-		container-type: inline-size;
-		--contrast-color: #ffffff;
-	}
-	:global([data-tone='light']) .accents {
-		--contrast-color: #000000;
-	}
-	#quick-settings #accent {
-		display: block;
-		appearance: none;
-		width: 100%;
-		height: 2.1rem;
-		background: var(--blocks) center / 100% 1.3rem no-repeat;
-		cursor: pointer;
-	}
-	#quick-settings #accent::-webkit-slider-thumb {
-		appearance: none;
-		box-sizing: border-box;
-		width: calc(100cqw / var(--count));
-		height: 1.9rem;
-		border: 3px solid var(--panel-text-color);
-		border-radius: 0.35rem;
-		background: transparent;
-		box-shadow: 0 0 0 1px var(--panel-color), inset 0 0 0 1px var(--panel-color);
-	}
-	#quick-settings #accent::-moz-range-thumb {
-		box-sizing: border-box;
-		width: calc(100cqw / var(--count));
-		height: 1.9rem;
-		border: 3px solid var(--panel-text-color);
-		border-radius: 0.35rem;
-		background: transparent;
-		box-shadow: 0 0 0 1px var(--panel-color), inset 0 0 0 1px var(--panel-color);
-	}
 	/* Large enough for a finger. The same is in admin.html. */
 	@media (pointer: coarse) {
 		#quick-settings :global(input[type='range']) {
@@ -1061,9 +987,6 @@
 					color-mix(in srgb, currentColor 35%, transparent)
 				)
 				center / 100% 0.35rem no-repeat;
-		}
-		#quick-settings #accent {
-			height: 2.75rem;
 		}
 		#quick-settings :global(input[type='range']::-webkit-slider-thumb) {
 			appearance: none;

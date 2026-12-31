@@ -49,8 +49,8 @@ export const galleryAtTop = writable(false);
 // The first of those presses has left the favorites, so the gallery opens them again with the shield on
 export const favoritesAgain = writable(false);
 
-// The accent color from the quick settings, until it is saved
-export const accentTried = writable<string | undefined>();
+// The accent and background color from the quick settings, until they are saved
+export const colorsTried = writable<{ accent?: string; background?: string }>({});
 
 // While the wheel that has closed a large photo still turns, which is not for the gallery or the grid behind it
 export const wheelTaken = writable(false);

@@ -27,16 +27,11 @@ export const accentNames = [
 	['pink', 'Pink']
 ] as const;
 
-/** Equal blocks of all of them for its track. Black or white depends on the background. */
-export function accentTrack() {
-	const blocks = accentNames.map(([name], i) => {
-		const [hue, saturation, light] = ACCENTS[name] ?? [];
-		const color = name in ACCENTS ? `hsl(${hue} ${saturation * 100}% ${light * 100}%)` : 'var(--contrast-color)';
-		const at = (step: number) => `${(step / accentNames.length) * 100}%`;
-		return `${color} ${at(i)} ${at(i + 1)}`;
-	});
-	return `linear-gradient(to right, ${blocks.join(', ')})`;
-}
+/** What the slider shows for each. Black or white depends on the background. */
+export const accentColors = accentNames.map(([name]) => {
+	const [hue, saturation, light] = ACCENTS[name] ?? [];
+	return name in ACCENTS ? `hsl(${hue} ${saturation * 100}% ${light * 100}%)` : 'var(--contrast-color)';
+});
 
 function rgb(hue: number, saturation: number, lightness: number) {
 	const spread = saturation * Math.min(lightness, 1 - lightness);
