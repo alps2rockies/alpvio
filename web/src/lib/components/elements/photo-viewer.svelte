@@ -719,7 +719,10 @@
 	let controls = $state(false);
 	// The heart is at the top, below the line with Undo, and the names and the position are below both, in rem
 	const lineHeight = $derived(deletedPhotos?.isLineShown() ? 4.25 : 0);
-	const textTop = $derived(lineHeight + (favorite !== undefined && controls ? 5 : 0.75));
+	const heartShown = $derived(favorite !== undefined && controls);
+	const textTop = $derived(lineHeight + (heartShown ? 5 : 0.75));
+	// Phones have their camera at the top, and most of them say how much room it needs
+	const belowCamera = isTouchDevice ? 'max(12px, env(safe-area-inset-top, 0px))' : '0px';
 	let controlsTimer: number | undefined;
 	let onControl = false; // a finger is on one of them
 
@@ -1015,7 +1018,7 @@
 			<p
 				id="photo-position"
 				role="status"
-				class="pointer-events-none absolute left-1/2 w-max -translate-x-1/2 rounded-lg bg-frame-panel/80 px-3 py-1 text-frame-panel-text" style="top: {textTop}rem"
+				class="pointer-events-none absolute left-1/2 w-max -translate-x-1/2 rounded-lg bg-frame-panel/80 px-3 py-1 text-frame-panel-text" style="top: calc({textTop}rem + {heartShown ? belowCamera : '0px'})"
 			>
 				{position}
 			</p>
@@ -1024,7 +1027,7 @@
 			<p
 				id="folder-name"
 				role="status"
-				class="pointer-events-none absolute left-1/2 flex w-max h-[2.1rem] max-w-[calc(100vw-7.5rem)] -translate-x-1/2 items-center gap-[0.5em] rounded-lg bg-frame-panel/80 px-3 text-[0.5rem] whitespace-nowrap text-frame-panel-text" style="top: {textTop}rem"
+				class="pointer-events-none absolute left-1/2 flex w-max h-[2.1rem] max-w-[calc(100vw-7.5rem)] -translate-x-1/2 items-center gap-[0.5em] rounded-lg bg-frame-panel/80 px-3 text-[0.5rem] whitespace-nowrap text-frame-panel-text" style="top: calc({textTop}rem + {heartShown ? belowCamera : '0px'})"
 				out:fade={{ duration: 500 }}
 			>
 				{#if parent}
@@ -1035,12 +1038,12 @@
 				<span class="truncate">{folder}</span>
 			</p>
 		{/if}
-		{#if favorite !== undefined && controls}
+		{#if heartShown}
 			<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 			<div
 				data-control="top"
 				class="absolute left-1/2 -translate-x-1/2 p-3"
-				style="top: {lineHeight}rem"
+				style="top: calc({lineHeight}rem + {belowCamera})"
 				onclick={(event) => use(event)}
 				out:fade={leave}
 			>

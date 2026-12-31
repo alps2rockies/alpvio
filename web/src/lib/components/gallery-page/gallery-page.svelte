@@ -39,6 +39,7 @@
 	const CACHE_MS = 1500;
 	const CACHE_HOLD_MS = 4000; // the text about the cache stays this long, so that it doesn't flash
 	const PINCH_STEP = Math.log(1.18);
+	const PINCH_UP = Math.log(1.3); // how much closer the fingers come to go up a folder
 	const TOUCHPAD_STEP = 40; // in pixels
 
 	let folder: api.GalleryFolder = $state.raw({ path: [], folders: [], photos: [] });
@@ -598,15 +599,27 @@
 	let pinch: { distance: number; step: number } | undefined;
 	const distance = ([a, b]: TouchList) => Math.max(40, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY));
 
-	let forPhoto = false; // the fingers have closed a photo, and are still down
+	let used = false; // the fingers have closed a photo or gone up a folder, and are still down
+	let canGoUp = false; // the tiles already had their smallest size when the first finger came down
 
 	function onTouch(event: TouchEvent) {
-		if (event.type === 'touchstart' && event.touches.length === 1) forPhoto = false;
-		if ($viewedPhoto) forPhoto = true;
-		if (event.touches.length !== 2 || forPhoto || inMenu(event)) return (pinch = undefined);
+		if (event.type === 'touchstart' && event.touches.length === event.changedTouches.length) {
+			used = false;
+			canGoUp = step === steps.length - 1;
+		}
+		if ($viewedPhoto) used = true;
+		if (event.touches.length !== 2 || used || inMenu(event)) return (pinch = undefined);
 		if (event.cancelable) event.preventDefault();
 		if (!pinch) return (pinch = { distance: distance(event.touches), step });
-		zoom(-Math.trunc(Math.log(distance(event.touches) / pinch.distance) / PINCH_STEP), pinch.step);
+		const change = Math.log(distance(event.touches) / pinch.distance);
+		zoom(-Math.trunc(change / PINCH_STEP), pinch.step);
+		if (step < steps.length - 1) canGoUp = false;
+		// Like going back, but not out of the favorites, and not while that would lose a selection
+		if (!canGoUp || change > -PINCH_UP || held || $inFavorites || folder.path.length < 2) return;
+		used = true;
+		pinch = undefined;
+		stopHold();
+		goUp();
 	}
 
 	// The space bar moves by a page, and quick presses add up
