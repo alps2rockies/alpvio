@@ -35,6 +35,8 @@
 	const DOUBLE_TAP_DISTANCE = 40; // in pixels
 	const DOUBLE_TAP_ZOOM = 2.5;
 	const GLIDE_MS = 220;
+	const TWO_FINGERS_MS = 350; // the longest that a tap with two fingers can be
+	const TWO_FINGERS_MOVE = 15; // in pixels, because fingers are never quite still
 	const PAGE_STEP = 100; // how far a touchpad scrolls for one photo, in pixels
 	const PAGE_MS = 250; // and the shortest time between two of them
 	const MOST_PAGES = 5; // clicks of the wheel that wait for their photo
@@ -735,10 +737,38 @@
 		lastTap = isSecond ? undefined : tap;
 		if (!isSecond || busy) return;
 		gestured = true; // so its click does nothing else
+		glideTo(zoom > 1 ? 1 : DOUBLE_TAP_ZOOM, tap);
+	}
+
+	function glideTo(value: number, at: Point) {
 		gliding = !still;
 		window.clearTimeout(glideTimer);
 		glideTimer = window.setTimeout(() => (gliding = false), GLIDE_MS);
-		zoomTo(zoom > 1 ? 1 : DOUBLE_TAP_ZOOM, tap, tap);
+		zoomTo(value, at, at);
+	}
+
+	// A quick tap with two fingers goes back to the normal size, and at that it closes the photo
+	let twoFingers: { since: number; from: Map<number, Point>; zoomed: boolean } | undefined;
+
+	function onTwoFingersDown(event: PointerEvent) {
+		if (event.isPrimary) twoFingers = { since: event.timeStamp, from: new Map(), zoomed: zoom > 1 };
+		if (event.pointerType !== 'touch' || (event.target as Element).closest('button, a')) twoFingers = undefined;
+		twoFingers?.from.set(event.pointerId, { x: event.clientX, y: event.clientY });
+	}
+
+	function onTwoFingersMove({ pointerId, clientX, clientY }: PointerEvent) {
+		const from = twoFingers?.from.get(pointerId);
+		if (from && Math.hypot(clientX - from.x, clientY - from.y) > TWO_FINGERS_MOVE) twoFingers = undefined;
+	}
+
+	function onTwoFingersUp(event: PointerEvent) {
+		if (event.type === 'pointercancel') twoFingers = undefined;
+		if (!twoFingers || fingers.size) return;
+		const { since, from, zoomed } = twoFingers;
+		twoFingers = undefined;
+		if (from.size !== 2 || event.timeStamp - since > TWO_FINGERS_MS) return;
+		if (zoomed) glideTo(1, { x: event.clientX, y: event.clientY });
+		else close();
 	}
 
 	function onPress(event: PointerEvent) {
@@ -756,6 +786,7 @@
 		if (event.button) return;
 		const at = { x: event.clientX, y: event.clientY };
 		fingers.set(event.pointerId, at);
+		onTwoFingersDown(event);
 		if (event.isPrimary) {
 			swipe = at;
 			pressedAt = event.timeStamp;
@@ -773,6 +804,7 @@
 		if (!event.buttons) return onRelease(event); // its end was outside of the window
 		const at = { x: event.clientX, y: event.clientY };
 		fingers.set(event.pointerId, at);
+		onTwoFingersMove(event);
 		if (swipe && Math.hypot(at.x - swipe.x, at.y - swipe.y) > LONG_PRESS_MOVE) gestured = true;
 		if (!gestured) return;
 		const { distance, middle } = gesture();
@@ -799,6 +831,7 @@
 			if (!scrub) showControls();
 		}
 		if (!fingers.delete(event.pointerId)) return;
+		onTwoFingersUp(event);
 		dragging = false;
 		startGesture();
 		const scrubbed = scrub?.moved;

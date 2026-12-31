@@ -323,6 +323,7 @@ With a mouse, the **scroll wheel** goes to the next or previous photo, and there
 button shows when the mouse comes close to it. **F** makes the photo a [favorite](#favorites), or no longer one. On a touch
 screen, all buttons show for 2 seconds, and a tap on the photo brings them back. While they show, a tap closes the photo. A tap outside the
 photo always closes it. A double tap on the photo zooms in to that spot, and another one goes back to the normal size.
+A quick tap with two fingers closes it too. While it is zoomed in, the first one goes back to the normal size.
 
 To look closer, hold Ctrl and turn the scroll wheel, or pinch, up to 8 times. Then drag to move around. At normal
 size, pinching the fingers together closes the photo, and so do four clicks of the scroll wheel in a row, turning
