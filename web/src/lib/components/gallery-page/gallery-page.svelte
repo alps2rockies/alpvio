@@ -12,7 +12,6 @@
 		mdiImageBrokenVariant,
 		mdiInformationVariant,
 		mdiMovieOffOutline,
-		mdiMovieOpenOutline,
 		mdiPlay,
 		mdiTrashCanOutline
 	} from '@mdi/js';
@@ -91,9 +90,9 @@
 	const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
 	const isNarrow = $derived(width <= 640);
 	const secondRow = $derived(isNarrow && (chosenCount > 0 || $inFavorites));
-	const hasButton = $derived(videos || $configStore.hasVideos === true); // for the videos
+	const hasButton = $derived(videos || $configStore.hasVideos === true); // for the videos, see the quick settings
 	// The text about the cache is in the middle, unless the buttons at the right reach that far, in rem
-	const taken = $derived(isNarrow ? 9 + (hasButton ? 2.2 : 0) : 13.2 + (hasButton ? 6 : 0) + ($inFavorites ? 11.4 : 0) + (chosenCount ? 20.8 : 0));
+	const taken = $derived((hasButton ? 3 : 0) + (isNarrow ? 9 : 13.2 + ($inFavorites ? 11.4 : 0) + (chosenCount ? 20.8 : 0)));
 	const crowded = $derived(isNarrow || width / 2 + 8.8 * rem > width - taken * rem);
 	const above = $derived(((secondRow ? 2.8 : 0) + 3.6) * rem);
 	const below = 5 * rem;
@@ -211,12 +210,6 @@
 		await goBackTo(1);
 		await push({ folder: api.FAVORITES });
 		show(api.FAVORITES, false, '');
-	}
-
-	/** Goes to the videos, or back to the photos. This page then starts over. */
-	async function toggleVideos() {
-		await goBackTo(1);
-		$videosOpen = !videos;
 	}
 
 	async function toggleFlat() {
@@ -966,6 +959,7 @@
 	id="gallery"
 	class="fixed inset-0 z-150 bg-frame-secondary text-frame-primary"
 	class:undo-line={$undoLineShown}
+	class:videos-button={hasButton}
 	class:index-line={indexLineShown}
 	aria-label="Gallery"
 >
@@ -1189,22 +1183,6 @@
 				</button>
 			</div>
 		{/if}
-		{#if videos || $configStore.hasVideos}
-			<button
-				type="button"
-				id="gallery-videos"
-				class="tool labeled"
-				data-bar
-				aria-label="Videos"
-				title={videos ? 'Back to the photos' : 'Videos'}
-				aria-pressed={videos}
-				onmousedown={keepFocus}
-				onclick={toggleVideos}
-			>
-				<Icon path={mdiMovieOpenOutline} size="1.4rem" ariaHidden />
-				{#if !isNarrow}<span>Videos</span>{/if}
-			</button>
-		{/if}
 		<button
 			type="button"
 			id="gallery-favorites"
@@ -1268,8 +1246,12 @@
 <style>
 	#gallery {
 		--row: 3.6rem;
+		--buttons: 6.6rem; /* the room for those at the top right */
 		--undo-line: 0rem;
 		--index-line: calc(1.5rem + var(--undo-line));
+	}
+	#gallery.videos-button {
+		--buttons: 9.6rem;
 	}
 	#gallery.undo-line {
 		--undo-line: 3.6rem;
@@ -1282,7 +1264,7 @@
 		flex-wrap: wrap;
 		align-items: center;
 		justify-content: flex-end;
-		padding: 0 6.6rem 1.2rem 3.6rem;
+		padding: 0 var(--buttons) 1.2rem 3.6rem;
 		pointer-events: none;
 		background: linear-gradient(
 			color-mix(in srgb, var(--secondary-color) 88%, transparent) 45%,
@@ -1765,11 +1747,11 @@
 	@media (max-width: 640px) {
 		.chosen,
 		.flat {
-			flex: 0 0 calc(100% + 9rem);
+			flex: 0 0 calc(100% + var(--buttons) + 2.4rem);
 			order: 1;
 			justify-content: flex-end;
 			height: 2.8rem;
-			margin: 0 -6rem 0 -3rem;
+			margin: 0 calc(0.6rem - var(--buttons)) 0 -3rem;
 			padding: 0;
 			pointer-events: none;
 		}

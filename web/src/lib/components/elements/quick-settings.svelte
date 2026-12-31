@@ -9,6 +9,7 @@
 		mdiFullscreenExit,
 		mdiImageMultipleOutline,
 		mdiMenu,
+		mdiMovieOpenOutline,
 		mdiShieldCheck,
 		mdiShieldOffOutline,
 		mdiThemeLightDark,
@@ -27,7 +28,8 @@
 	import { gridSpeeds, gridTiming, photoTime, slideFade } from '$lib/constants/timing';
 	import { shieldPending, shieldPressed, shieldProblem } from '$lib/stores/shield.store';
 	import { gridPhotoCount } from '$lib/stores/grid.store';
-	import { colorsTried, favoritesAgain, galleryAtTop, galleryBars, galleryOpen, holdingShield, inFavorites, leftFullscreen, menuButtonShown, namesHeld, viewedPhoto, viewedVideo } from '$lib/stores/viewer.store';
+	import { colorsTried, favoritesAgain, galleryAtTop, galleryBars, galleryOpen, holdingShield, inFavorites, leftFullscreen, menuButtonShown, namesHeld, videosOpen, viewedPhoto, viewedVideo } from '$lib/stores/viewer.store';
+	import { goBackTo } from '$lib/hooks/galleryHistory';
 	import { accentColors, accentNames } from '$lib/hooks/accent';
 	import { backgroundColors, backgrounds, inGallery } from '$lib/hooks/useTheme';
 	import { watchMouse } from '$lib/hooks/mouseOver';
@@ -627,6 +629,17 @@
 		$galleryOpen = !$galleryOpen;
 	}
 
+	const inVideos = $derived($galleryOpen && $videosOpen);
+	const videosButton = $derived(!!$configStore.hasVideos || inVideos);
+
+	/** From the slideshow or the photos to the videos, and from the videos to the photos. The gallery starts at its top. */
+	async function toggleVideos() {
+		close();
+		if ($galleryOpen) await goBackTo(1);
+		$videosOpen = !inVideos;
+		$galleryOpen = true;
+	}
+
 	async function openAdmin(event: MouseEvent) {
 		event.preventDefault();
 		await save();
@@ -783,6 +796,18 @@
 		>
 			<Icon path={$galleryOpen ? pictureFrame : mdiImageMultipleOutline} size="1.4rem" ariaHidden />
 		</button>
+		{#if videosButton}
+			<button
+				id="videos-button"
+				class:fading={fading && !$galleryOpen}
+				class="fixed top-3 right-[6.75rem] z-200 grid size-[2.1rem] cursor-pointer place-items-center rounded-lg bg-frame-secondary/50 text-frame-primary before:absolute before:-inset-[0.45rem] hover:bg-frame-secondary/80"
+				aria-label={inVideos ? 'Photo gallery' : 'Videos'}
+				title={inVideos ? 'Photo gallery' : 'Videos'}
+				onclick={toggleVideos}
+			>
+				<Icon path={inVideos ? mdiImageMultipleOutline : mdiMovieOpenOutline} size="1.4rem" ariaHidden />
+			</button>
+		{/if}
 	{/if}
 
 	{#if open}

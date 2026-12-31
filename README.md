@@ -431,8 +431,8 @@ While the opening picture shows, a button at the top of the screen opens the oth
 
 ### Videos
 
-If there are [video folders](#video-folders), a **Videos** button is at the top of the gallery, left of Favorites. On a phone, it is only
-a clapperboard. It changes the gallery to your videos, and pressing it again goes back to the photos. Everything there
+If there are [video folders](#video-folders), a clapperboard is at the top right: left of the gallery button in the slideshow, and left of
+the picture frame in the gallery. It opens the gallery with your videos. There, the button in the same place goes to the photos. Everything
 works as for photos, except deleting and indexing. Each video shows its length. The slideshow never plays videos.
 
 A click or a tap plays a video with sound. At the bottom are the usual controls of the browser: pause, the bar to move to another
