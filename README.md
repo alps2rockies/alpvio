@@ -596,20 +596,6 @@ They are converted once to the closest match or ignored, and no longer used afte
 - The `MAX_SIZE` and `RESCAN` container variables became `maxImageSize` and `rescanSeconds`. You can
   remove the variables from the container after its first start with this version.
 
-## Moving from Folder to Display
-
-Alpvio was called Folder to Display, and FolderFrame before that. On Unraid, stop the old container, then
-run this in the Unraid terminal. It copies your settings, image cache and template to the new name:
-
-```sh
-curl -fL https://raw.githubusercontent.com/alps2rockies/alpvio/main/migrate-to-alpvio.sh | sh
-```
-
-Go to Docker tab > Add Container > Template: alpvio, check the photo path, port, token and password, then
-Apply. When it works, turn on Autostart for alpvio and remove the old container. Keep the same address
-and port, so your screens stay signed in. Until you remove it, you can go back by stopping alpvio and
-starting the old container.
-
 ## License and credits
 
 Derived from [ImmichFrame](https://github.com/immichFrame/ImmichFrame) and modified since December 2026.
