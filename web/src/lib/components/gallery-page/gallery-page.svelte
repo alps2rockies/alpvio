@@ -47,9 +47,10 @@
 	const TOUCHPAD_STEP = 40; // in pixels
 	const TAP_MS = 350; // the longest that a tap with two fingers can be
 	const TAP_MOVE = 15; // in pixels, because fingers are never quite still
-	const SWIPE_EDGE = 40; // in pixels, where the system's own swipe back begins
+	const SWIPE_EDGE = 24; // in pixels, where the system's own swipe back begins
 	const SWIPE_START = 12; // in pixels, until its direction is clear
-	const SWIPE_LENGTH = 90; // in pixels, that goes up a folder
+	const SWIPE_SLANT = 1.2; // how much further it goes sideways than up or down
+	const SWIPE_LENGTH = 50; // in pixels, that goes up a folder
 
 	let folder: api.GalleryFolder = $state.raw({ path: [], folders: [], photos: [] });
 	let id = ''; // of the folder on screen, or empty for the top
@@ -728,8 +729,9 @@
 		const [x, y] = [finger.clientX - swipe.x, finger.clientY - swipe.y];
 		if (!swipe.direction) {
 			if (Math.hypot(x, y) < SWIPE_START) return;
-			// Otherwise it scrolls, and goes on doing that
-			if (Math.abs(x) < 2 * Math.abs(y) || !event.cancelable) return (swipe = undefined);
+			// Otherwise it scrolls, and goes on doing that. In between, it can still become a swipe.
+			if (Math.abs(x) < Math.abs(y)) return (swipe = undefined);
+			if (Math.abs(x) < SWIPE_SLANT * Math.abs(y)) return;
 			swipe.direction = Math.sign(x);
 			toLeft = x < 0;
 			stopHold();
@@ -1495,6 +1497,9 @@
 		.tools:not(.selecting) :is(.heart, .trash) {
 			display: grid;
 		}
+	}
+	#gallery-list {
+		touch-action: pan-y; /* the browser scrolls, and leaves swipes to a side to this page */
 	}
 	#gallery-list .heart.given {
 		display: grid;

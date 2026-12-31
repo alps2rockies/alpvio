@@ -31,6 +31,10 @@
 	const CONTROLS_MS = 2000; // like the symbols of the slideshow
 	const IDLE_MS = 30000; // without any input, the slideshow goes on
 	const DOUBLE_CLICK_MS = 500;
+	const DOUBLE_TAP_MS = 300; // from the end of one tap to the next one's
+	const DOUBLE_TAP_DISTANCE = 40; // in pixels
+	const DOUBLE_TAP_ZOOM = 2.5;
+	const GLIDE_MS = 220;
 	const PAGE_STEP = 100; // how far a touchpad scrolls for one photo, in pixels
 	const PAGE_MS = 250; // and the shortest time between two of them
 	const MOST_PAGES = 5; // clicks of the wheel that wait for their photo
@@ -182,6 +186,8 @@
 	}
 
 	function close() {
+		window.clearTimeout(closeTimer);
+		lastTap = undefined;
 		stopScrub();
 		$viewedPhoto = undefined;
 		original?.abort();
@@ -616,6 +622,7 @@
 	}
 
 	function resetZoom() {
+		gliding = false;
 		zoom = 1;
 		pan = { x: 0, y: 0 };
 		fingers.clear();
@@ -713,7 +720,30 @@
 		zoomedIn = zoom > 1;
 	}
 
+	// Two quick taps on the photo zoom in to that spot, or back out. A single one that closes it waits for that.
+	let gliding = $state(false); // the zoom changes smoothly
+	let glideTimer: number | undefined;
+	let closeTimer: number | undefined;
+	let lastTap: (Point & { time: number }) | undefined;
+
+	function onTap(event: PointerEvent) {
+		const tap = { x: event.clientX, y: event.clientY, time: event.timeStamp };
+		const isSecond =
+			lastTap &&
+			tap.time - lastTap.time < DOUBLE_TAP_MS &&
+			Math.hypot(tap.x - lastTap.x, tap.y - lastTap.y) < DOUBLE_TAP_DISTANCE;
+		lastTap = isSecond ? undefined : tap;
+		if (!isSecond || busy) return;
+		gestured = true; // so its click does nothing else
+		gliding = !still;
+		window.clearTimeout(glideTimer);
+		glideTimer = window.setTimeout(() => (gliding = false), GLIDE_MS);
+		zoomTo(zoom > 1 ? 1 : DOUBLE_TAP_ZOOM, tap, tap);
+	}
+
 	function onPress(event: PointerEvent) {
+		window.clearTimeout(closeTimer);
+		gliding = false;
 		if (event.isPrimary) {
 			fingers.clear(); // no other one is down, even if its end was missed
 			closable = true;
@@ -778,7 +808,10 @@
 		const x = event.clientX - swipe.x;
 		const y = event.clientY - swipe.y;
 		swipe = undefined;
-		if (event.pointerType !== 'touch' || zoom > 1) return;
+		if (event.pointerType !== 'touch') return;
+		if (!gestured && (event.target as Element).tagName === 'IMG') return onTap(event);
+		lastTap = undefined;
+		if (zoom > 1) return;
 		if (Math.abs(x) > SWIPE_MIN && Math.abs(x) > 2 * Math.abs(y)) go(x < 0 ? 'next' : 'previous');
 	}
 
@@ -788,6 +821,7 @@
 		if (!closable || gestured) return;
 		const onPhoto = (event.target as Element).tagName === 'IMG';
 		if (press.type === 'touch' && !controlsAtPress && onPhoto) showControls();
+		else if (press.type === 'touch' && onPhoto) closeTimer = window.setTimeout(close, DOUBLE_TAP_MS);
 		else close();
 	}
 
@@ -1054,7 +1088,7 @@
 			for (const [name, listener] of listeners) window.removeEventListener(name, listener, true);
 			stopPress();
 			window.clearTimeout(messageTimer);
-			for (const timer of [controlsTimer, flashTimer]) window.clearTimeout(timer);
+			for (const timer of [controlsTimer, flashTimer, glideTimer]) window.clearTimeout(timer);
 			close();
 		};
 	});
@@ -1130,6 +1164,8 @@
 		<div class="backdrop absolute inset-0" in:fade={{ duration: GROW_MS }}></div>
 		<img
 			class="absolute max-w-none object-cover transition-opacity select-none {gone === $viewedPhoto ? 'opacity-0 duration-0' : 'duration-250'}"
+			class:gliding
+			style:--glide="{GLIDE_MS}ms"
 			style="left: {box.left}px; top: {box.top}px; width: {box.width}px; height: {box.height}px; transform: translate({place.x}px, {place.y}px) scale({zoom});"
 			src={preview?.url ?? shown?.url ?? $viewedPhoto.src}
 			alt=""
@@ -1234,6 +1270,9 @@
 	#photo-viewer {
 		touch-action: none;
 		-webkit-touch-callout: none;
+	}
+	.gliding {
+		transition: transform var(--glide) ease-out;
 	}
 	.flying {
 		position: absolute;
