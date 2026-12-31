@@ -49,17 +49,18 @@ const smooth = (n: number) => clamp(n) ** 2 * (3 - 2 * clamp(n));
 // Goes a little too far, and back
 const backEase = (n: number) => 1 + 2.4 * (clamp(n) - 1) ** 3 + 1.4 * (clamp(n) - 1) ** 2;
 
+// Slightly inside the edge of the front photo, so that nothing of the one behind it is cut out along
 function frontPath(ctx: CanvasRenderingContext2D) {
 	ctx.beginPath();
-	ctx.moveTo(180, 128);
-	ctx.lineTo(795, 169);
-	ctx.quadraticCurveTo(818, 170, 816, 194);
-	ctx.lineTo(813, 645);
-	ctx.quadraticCurveTo(813, 667, 791, 665);
-	ctx.lineTo(124, 639);
-	ctx.quadraticCurveTo(104, 638, 108, 616);
-	ctx.lineTo(161, 148);
-	ctx.quadraticCurveTo(163, 127, 180, 128);
+	ctx.moveTo(182, 131);
+	ctx.lineTo(794, 172);
+	ctx.quadraticCurveTo(817, 173, 815, 197);
+	ctx.lineTo(812, 645);
+	ctx.quadraticCurveTo(812, 667, 790, 665);
+	ctx.lineTo(126, 639);
+	ctx.quadraticCurveTo(106, 638, 110, 616);
+	ctx.lineTo(163, 151);
+	ctx.quadraticCurveTo(165, 130, 182, 131);
 	ctx.closePath();
 }
 
@@ -87,30 +88,19 @@ function draw(ctx: CanvasRenderingContext2D, ms: number) {
 	const rear = ease(ms / 620);
 	const front = backEase((ms - 270) / 850);
 	const visible = smooth((ms - 270) / 260);
-	const original = smooth((ms - 1080) / 280); // the two photos blend into the whole picture
-	const settle = 1 + 0.012 * Math.sin(Math.PI * clamp((ms - 1050) / 800));
 
 	ctx.save();
 	ctx.translate(CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2);
-	ctx.scale(1.27 * settle, 1.27 * settle);
+	ctx.scale(1.27, 1.27);
 
-	if (original < 1) {
-		ctx.save();
-		ctx.globalAlpha = smooth(ms / 240) * (1 - original);
-		ctx.translate(-32 - 355 * (1 - rear), -31 + 90 * (1 - rear));
-		ctx.rotate(((-8 - 18 * (1 - rear)) * Math.PI) / 180);
-		ctx.scale(0.95, 0.95);
-		ctx.translate(-W / 2, -H / 2);
-		photo(ctx);
-		ctx.restore();
-	}
-
-	if (original > 0) {
-		ctx.save();
-		ctx.globalAlpha = original;
-		ctx.drawImage(image, -W / 2, -H / 2, W, H);
-		ctx.restore();
-	}
+	ctx.save();
+	ctx.globalAlpha = smooth(ms / 240);
+	ctx.translate(-32 - 355 * (1 - rear), -31 + 90 * (1 - rear));
+	ctx.rotate(((-8 - 18 * (1 - rear)) * Math.PI) / 180);
+	ctx.scale(0.95, 0.95);
+	ctx.translate(-W / 2, -H / 2);
+	photo(ctx);
+	ctx.restore();
 
 	ctx.save();
 	ctx.translate(430 * (1 - front), 125 * (1 - front));
@@ -118,10 +108,8 @@ function draw(ctx: CanvasRenderingContext2D, ms: number) {
 	ctx.scale(0.82 + 0.18 * front, 0.82 + 0.18 * front);
 	ctx.translate(-W / 2, -H / 2);
 
-	if (original < 1) {
-		ctx.globalAlpha = visible * (1 - original);
-		photo(ctx);
-	}
+	ctx.globalAlpha = visible;
+	photo(ctx);
 
 	// The light, only on the front photo
 	if (ms > 1100 && ms < 1730) {
