@@ -198,7 +198,7 @@ export type ClientSettingsDto = {
     gallerySize?: number;
     galleryNames?: boolean;
     favoritesFlat?: boolean;
-    favoriteTypes?: string[]; // those in use, up to four
+    favoriteTypes?: string[]; // those in use, up to seven, in their order
     favoriteFilter?: string[]; // this screen shows only these types, or everything if empty
     favoritesVersion?: number; // changes with the favorites, if there is a filter
     noFavorites?: boolean; // there is a filter, but no photo for it

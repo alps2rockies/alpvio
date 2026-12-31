@@ -407,9 +407,12 @@ While the opening picture shows, a button at the top of the screen opens the oth
 
 ### Favorites
 
-Mark photos and folders to find them again. There are six types: **Favorite** (heart), **Auto** (car), **Landscape**
-(mountains), **Jewelry** (diamond), **Shoes** (shoe) and **Party** (party popper). Choose one to four of them under Favorites on the
-admin page, for all screens. At first, these are Favorite, Auto, Landscape and Jewelry.
+Mark photos and folders to find them again. There are 13 types: **Favorite** (heart), **Architecture** (building with
+columns), **Animals** (paw), **Events** (calendar), **Food & Drink** (fork and knife), **Jewelry** (diamond), **Landscape** (mountains),
+**Macro** (flower), **Party** (party popper), **Portraits** (person), **Travel** (suitcase), **Transportation** (car) and **Shoes** (shoe).
+Choose one to seven of them under Favorites on the admin page, for all screens. At first, these are Favorite, Jewelry, Landscape and
+Transportation. The arrows there change the order, which counts for the presses on the symbol and in the menus. What was marked as Auto in
+an earlier version is now Transportation.
 
 Each photo or folder has one type at a time. Any screen with the access token can mark them, and all screens share the same marks.
 
@@ -430,7 +433,7 @@ again to get it back. Giving such a photo another type replaces the old one.
 
 A mark belongs to the name and folder of a photo. If you move or rename it outside of Alpvio, it loses its mark.
 Deleting it in Alpvio and putting it back keeps it. Your photo folders aren't changed: the list is in
-`favorites.json` in your `/config` folder. If you go back to a version with only hearts, copy that file first: the first heart you change there removes the other types.
+`favorites.json` in your `/config` folder. If you go back to an older version, copy that file first: the first mark you change there removes the types that it doesn't know.
 
 #### Filter by type
 
@@ -575,7 +578,8 @@ The admin page is the easiest way to change settings. They are stored in `/confi
 | `gallerySize` | `8` | 2 to 24, the number of photos along the longer side of the screen, at "All folders" and in folders without a size of their own. Small screens show fewer: phones at most 5 along their shorter side, others as many as are at least 98 pixels wide |
 | `galleryNames` | `true` | Shows the names of folders and photos in the gallery |
 | `favoritesFlat` | `false` | Shows all photos in the [favorites](#favorites), without their folders |
-| `favoriteTypes` | `["favorite", "auto", "landscape", "jewelry"]` | The one to four [types of favorites](#favorites) in use, also `shoes` and `party` |
+| `favoriteTypes` | `["favorite", "jewelry", "landscape", "transportation"]` | The one to seven [types of favorites](#favorites) in use, also `architecture`, `animals`, `events`, `food`, `macro`, `party`, `portraits`, `travel` and `shoes` |
+| `favoriteOrder` | `[]` | The order of the types, or the one above if empty. Types that are missing come last |
 | `favoriteFilter` | `[]` | The types that a screen [shows only](#filter-by-type), or everything if empty |
 
 ### Transitions

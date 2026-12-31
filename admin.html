@@ -24,6 +24,11 @@
   .field:has(> .types) > span:first-child { width: 100%; }
   .types { display: grid; grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr)); gap: 0 1rem; width: 100%; font-weight: 400; }
   .types label { justify-content: flex-start; gap: .75rem; min-height: 1.75rem; margin: .2rem 0; }
+  .field[hidden] { display: none; }
+  .types.ordered { display: block; }
+  .type { display: flex; align-items: center; gap: .4rem; }
+  .type label { flex: 1; }
+  .type button { width: 2.25rem; height: 1.9rem; padding: 0; touch-action: manipulation; }
   .types label[hidden] { display: none; }
   .types label:has(:disabled) { opacity: .6; }
   .own { font-weight: 600; }
@@ -49,7 +54,7 @@
   input[type=range] { touch-action: pan-y; }
   /* Large enough for a finger. The same is in web/src/lib/components/elements/quick-settings.svelte */
   @media (pointer: coarse) {
-    .steps button { width: 2.75rem; height: 2.75rem; }
+    .steps button, .type button { width: 2.75rem; height: 2.75rem; }
     input[type=range] { appearance: none; height: 2.75rem; padding: 0; background: linear-gradient(#8889, #8889) center / 100% .35rem no-repeat; }
     input[type=range]::-webkit-slider-thumb { appearance: none; width: 1.75rem; height: 1.75rem; border-radius: 50%; background: var(--accent); }
     input[type=range]::-moz-range-thumb { width: 1.75rem; height: 1.75rem; border: 0; border-radius: 50%; background: var(--accent); }
@@ -263,8 +268,12 @@ const ACCENTS = {
 const SPEEDS = [];
 for (let x = 1; x <= 500; x += x < 20 ? 1 : x < 40 ? 2 : x < 100 ? 5 : x < 200 ? 10 : 20) SPEEDS.push(x);
 // The same as in server.py and web/src/lib/constants/favorites.ts
-const FAVORITE_TYPES = { favorite: "Favorite", auto: "Auto", landscape: "Landscape", jewelry: "Jewelry", shoes: "Shoes", party: "Party" };
-const MOST_TYPES = 4;
+const FAVORITE_TYPES = {
+  favorite: "Favorite", architecture: "Architecture", animals: "Animals", events: "Events", food: "Food & Drink", jewelry: "Jewelry",
+  landscape: "Landscape", macro: "Macro", party: "Party", portraits: "Portraits", travel: "Travel", transportation: "Transportation",
+  shoes: "Shoes",
+};
+const MOST_TYPES = 7;
 const GROUPS = {
   Layout: [
     ["layout", "Layout", [["single", "Single"], ["splitview", "Split view"],
@@ -293,7 +302,8 @@ const GROUPS = {
     ["imageFill", "Crop Images / Fill Frame", "checkbox"],
   ],
   Favorites: [
-    ["favoriteTypes", "Types in use, for all screens (up to 4)", "types"],
+    ["favoriteOrder", "Order of the types", "order"], // changed with the arrows in the list below
+    ["favoriteTypes", "Types in use and their order, for all screens (up to 7)", "types"],
     ["favoriteFilter", "Show only", "types"],
   ],
   "When the app opens": [
@@ -398,28 +408,54 @@ const listOf = (input) => input.value.split(",").filter(Boolean);
 
 function typeBoxes(input, key, text) {
   input.isList = true;
-  const row = Object.assign(document.createElement("span"), { className: "types" });
+  const ordered = key === "favoriteTypes"; // with arrows
+  const row = Object.assign(document.createElement("span"), { className: ordered ? "types ordered" : "types" });
   row.setAttribute("role", "group");
   row.setAttribute("aria-label", text);
   const boxes = Object.entries(FAVORITE_TYPES).map(([value, name]) => {
     const label = document.createElement("label");
     const box = Object.assign(document.createElement("input"), { type: "checkbox", value });
     box.onchange = () => {
-      input.value = boxes.filter((x) => x.checked).map((x) => x.value).join();
+      const checked = boxes.filter((x) => x.checked).map((x) => x.value);
+      input.value = listOf(inputs.favoriteOrder).filter((x) => checked.includes(x)).join();
       input.dispatchEvent(new Event("input"));
     };
     label.append(box, name);
-    row.append(label);
+    box.row = label;
+    if (ordered) {
+      box.row = Object.assign(document.createElement("div"), { className: "type" });
+      const arrow = (sign, direction, step) => {
+        const button = Object.assign(document.createElement("button"), { type: "button", textContent: sign, title: `Move ${direction}` });
+        button.setAttribute("aria-label", `Move ${name} ${direction}`);
+        button.onclick = () => {
+          const order = listOf(inputs.favoriteOrder);
+          const at = order.indexOf(value);
+          order.splice(at + step, 0, ...order.splice(at, 1));
+          inputs.favoriteOrder.value = order.join();
+          inputs.favoriteOrder.dispatchEvent(new Event("input"));
+          // Moving the row takes the focus away
+          (button.disabled ? box.arrows.find((x) => x !== button) : button).focus();
+        };
+        return button;
+      };
+      box.arrows = [arrow("↑", "up", -1), arrow("↓", "down", 1)];
+      box.row.append(label, ...box.arrows);
+    }
+    row.append(box.row);
     return box;
   });
   input.oninput = () => {
     const chosen = listOf(input);
-    for (const box of boxes) {
+    const order = listOf(inputs.favoriteOrder);
+    boxes.sort((a, b) => order.indexOf(a.value) - order.indexOf(b.value));
+    if (boxes.some((box, i) => box.row !== row.children[i])) row.append(...boxes.map((box) => box.row));
+    for (const [i, box] of boxes.entries()) {
       box.checked = chosen.includes(box.value);
-      if (key === "favoriteTypes") box.disabled = box.checked ? chosen.length === 1 : chosen.length >= MOST_TYPES;
+      if (ordered) [box.arrows[0].disabled, box.arrows[1].disabled] = [i === 0, i === boxes.length - 1];
+      if (ordered) box.disabled = box.checked ? chosen.length === 1 : chosen.length >= MOST_TYPES;
       else box.parentElement.hidden = !listOf(inputs.favoriteTypes).includes(box.value);
     }
-    if (key === "favoriteTypes") inputs.favoriteFilter?.oninput?.();
+    if (ordered) inputs.favoriteFilter?.oninput?.();
   };
   return row;
 }
@@ -437,7 +473,7 @@ for (const [title, fields] of Object.entries(GROUPS)) {
     if (Array.isArray(type)) {
       input = document.createElement("select");
       for (const [value, name] of type) input.add(new Option(name, value));
-    } else if (type === "swatches" || type === "types") {
+    } else if (["swatches", "types", "order"].includes(type)) {
       input = Object.assign(document.createElement("input"), { type: "hidden" });
     } else {
       input = Object.assign(document.createElement("input"), { type });
@@ -469,6 +505,10 @@ for (const [title, fields] of Object.entries(GROUPS)) {
       label.append(output, row);
     }
     if (type === "types") label.append(typeBoxes(input, key, text));
+    if (type === "order") {
+      input.isList = label.hidden = true;
+      input.oninput = () => inputs.favoriteTypes?.oninput?.();
+    }
     if (range?.buttons) input.setAttribute("aria-label", text);
     label.append(range?.buttons ? withButtons(input, text) : input);
     box.append(label);
@@ -477,7 +517,7 @@ for (const [title, fields] of Object.entries(GROUPS)) {
   sections[title] = set;
   if (title === "Favorites") {
     set.append(Object.assign(document.createElement("p"), { className: "hint", textContent:
-      "A click on the symbol of a photo goes through the types in use. Photos keep the types that you turn off, but don't show them. Show only is for the slideshow and the favorites page of the gallery. With nothing chosen, everything shows. Each screen can change that in its menu at the top left." }));
+      "A click on the symbol of a photo goes through the types in use, in this order. The menus have the same order. Photos keep the types that you turn off, but don't show them. Show only is for the slideshow and the favorites page of the gallery. With nothing chosen, everything shows. Each screen can change that in its menu at the top left." }));
   }
   if (title === "Phones and tablets") {
     box.classList.add("pair");
@@ -555,7 +595,7 @@ function showLayout() {
   transition.exact = isGrid && chosen === "crossfade" ? chosen : undefined;
   transition.value = transition.exact ? "fade" : chosen;
 }
-const SERVER_ONLY = ["cacheLimit", "maxImageSize", "rescanSeconds", "photosProcessed", "destructive", "favoriteTypes"]; // shared by all screens
+const SERVER_ONLY = ["cacheLimit", "maxImageSize", "rescanSeconds", "photosProcessed", "destructive", "favoriteOrder", "favoriteTypes"]; // shared by all screens
 
 let data = null; // the server's last answer
 let sourceEdits = {}; // name: on or off, not saved yet

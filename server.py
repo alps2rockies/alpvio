@@ -24,7 +24,7 @@ DEFAULTS = {
     "baseFontSize": None, "theme": "night", "background": "blur", "borderSize": 2,
     "gridWideCells": True, "accent": "contrast",
     "fullscreenOnTap": True, "keepAwake": True, "openIn": "slideshow", "gallerySize": 8, "galleryNames": True, "favoritesFlat": False,
-    "favoriteTypes": ["favorite", "auto", "landscape", "jewelry"], "favoriteFilter": [],
+    "favoriteTypes": ["favorite", "jewelry", "landscape", "transportation"], "favoriteOrder": [], "favoriteFilter": [],
     "cacheLimit": 0, "maxImageSize": 2560, "rescanSeconds": 300, "photosProcessed": 4,
     "sourcesOff": [], "defaultSource": "", "destructive": False,
 }
@@ -815,8 +815,11 @@ GIVE_UP_AFTER = 10  # files in a row that can't be deleted or put back
 
 TOP = "All folders"  # the name of the first page of the gallery
 FAVORITES = "favorites"  # stands for the id of a folder
-FAVORITE_TYPES = ("favorite", "auto", "landscape", "jewelry", "shoes", "party")  # in the order that a click goes through
-MOST_TYPES = 4  # of those that can be in use
+# In the order that they have until it is changed on the admin page
+FAVORITE_TYPES = ("favorite", "architecture", "animals", "events", "food", "jewelry", "landscape", "macro", "party", "portraits",
+                  "travel", "transportation", "shoes")
+OLD_TYPES = {"auto": "transportation"}  # from older versions, and what they are now
+MOST_TYPES = 7  # of those that can be in use
 FAVORITES_SHOWN = 50_000  # more would be too much for a browser
 
 
@@ -839,13 +842,13 @@ class Favorites:
         try:
             stored = json.loads(path.read_text())
             # The first type is at the top, where versions with only that one look for it
-            for name in FAVORITE_TYPES:
+            for name in (*OLD_TYPES, *FAVORITE_TYPES):
                 items = stored if name == FAVORITE_TYPES[0] else stored.get("types", {}).get(name, {})
                 for kind, prefix in self.KINDS.items():
                     for address in items.get(kind, ()):
                         key = Library.photo_id(prefix + str(address))
                         getattr(self, kind)[key] = str(address)
-                        self.types[key] = name
+                        self.types[key] = OLD_TYPES.get(name, name)
         except (ValueError, TypeError, AttributeError) as error:
             self.folders, self.photos, self.types = {}, {}, {}
             backup = path.with_suffix(".bad")
@@ -1501,7 +1504,7 @@ INTEGERS = ("gallerySize", "gridSpeed", "photosAtOnce", "gridColumns", "gridRows
             "rescanSeconds", "photosProcessed")
 TENTHS = ("photoTime", "fadeTime", "transitionDuration", "gridInterval", "cacheLimit")
 AUTOMATIC = {"fadeTime": 1, "photosAtOnce": 1}  # one beta stored None, which now means these
-SERVER_ONLY = ("cacheLimit", "maxImageSize", "rescanSeconds", "photosProcessed", "sourcesOff", "defaultSource", "destructive")  # about the server, so not part of what a screen gets or stores
+SERVER_ONLY = ("cacheLimit", "maxImageSize", "rescanSeconds", "photosProcessed", "sourcesOff", "defaultSource", "destructive", "favoriteOrder")  # about the server, so not part of what a screen gets or stores
 FRAME_SHAPES = {"9:16": 9 / 16, "2:3": 2 / 3, "3:4": 3 / 4, "4:5": 4 / 5, "1:1": 1,
                 "5:4": 5 / 4, "4:3": 4 / 3, "3:2": 3 / 2, "16:9": 16 / 9}
 CHOICES = {"gridShape": tuple(FRAME_SHAPES), "layout": ("single", "splitview", "tripleview", "quadview", "grid"), "style": ("none", "solid", "transition", "blur"),
@@ -1525,6 +1528,15 @@ def convert_favorites(own):
     only = own.pop("favoritesOnly", None)
     if type(only) is bool and "favoriteFilter" not in own:
         own["favoriteFilter"] = ["favorite"] if only else []
+    for key in ("favoriteTypes", "favoriteFilter"):
+        if isinstance(own.get(key), list):
+            own[key] = [OLD_TYPES.get(x, x) if isinstance(x, str) else x for x in own[key]]
+
+
+def arrange_types(settings):
+    """Puts the types of favorites in use in the order that was chosen."""
+    order = settings["favoriteOrder"] = settings["favoriteOrder"] or list(FAVORITE_TYPES)
+    settings["favoriteTypes"] = [x for x in order if x in settings["favoriteTypes"]]
 
 
 def is_name_list(value):
@@ -1559,6 +1571,10 @@ def validate(changes):
                 value = [x for x in FAVORITE_TYPES if x in value]
                 if key == "favoriteTypes" and not 1 <= len(value) <= MOST_TYPES:
                     raise ValueError(f"Choose 1 to {MOST_TYPES} types of favorites")
+        elif key == "favoriteOrder":
+            valid = isinstance(value, list) and all(x in FAVORITE_TYPES for x in value)
+            if valid:
+                value = list(dict.fromkeys((*value, *FAVORITE_TYPES)))  # with those that are missing at the end
         elif key == "defaultSource":
             valid = isinstance(value, str) and len(value) <= 255
         elif key in PATTERNS:
@@ -2046,6 +2062,7 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                         temp.replace(config_path)
                         resized = changes.get("maxImageSize", settings["maxImageSize"]) != settings["maxImageSize"]
                         settings.update(changes)
+                        arrange_types(settings)
                         library.types = tuple(settings["favoriteTypes"])
                         if "cacheLimit" in changes:
                             cache.set_limit(changes["cacheLimit"])
@@ -2224,7 +2241,7 @@ def main():
     for key in RETIRED:
         user.pop(key, None)
     convert_favorites(user)
-    for key in ("favoriteTypes", "favoriteFilter"):
+    for key in ("favoriteTypes", "favoriteOrder", "favoriteFilter"):
         try:
             user.update(validate({key: user[key]}) if key in user else {})
         except (ValueError, TypeError):
@@ -2262,6 +2279,7 @@ def main():
         print("Ignoring defaultSource in the config, which must be a name")
         del user["defaultSource"]
     settings = {**DEFAULTS, **user, **FIXED}
+    arrange_types(settings)
     cache = Cache(args.cache, settings["cacheLimit"])
     trash = Trash(args.deleted, args.config.with_name("deleted.json"))
     library = Library(folders, args.sources, settings["rescanSeconds"], settings["sourcesOff"], settings["defaultSource"], trash,

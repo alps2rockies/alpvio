@@ -34,6 +34,9 @@
 		display: flex;
 		flex-direction: column;
 		min-width: 10rem;
+		max-height: calc(100dvh - 5rem);
+		overflow-y: auto;
+		overscroll-behavior: contain;
 		padding: 0.4rem;
 		border-radius: 0.75rem;
 		box-shadow: 0 8px 24px rgb(0 0 0 / 40%);
@@ -42,6 +45,7 @@
 	button {
 		display: flex;
 		align-items: center;
+		flex: none;
 		gap: 0.75rem;
 		min-height: 2.75rem;
 		padding: 0 0.6rem;
