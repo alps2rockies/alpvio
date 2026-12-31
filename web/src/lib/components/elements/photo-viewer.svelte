@@ -191,7 +191,7 @@
 		for (const copy of urls) copy.then((x) => x && window.setTimeout(() => URL.revokeObjectURL(x.url), 1000), () => {});
 	}
 
-	// A right click for the shield closes it from outside
+	// A right click closes it from outside
 	$effect(() => {
 		if (!$viewedPhoto) untrack(close);
 	});

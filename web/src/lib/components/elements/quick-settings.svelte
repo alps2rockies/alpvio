@@ -1,6 +1,6 @@
 <script lang="ts">
 	import * as api from '$lib/index';
-	import { onMount, tick, untrack } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import {
 		mdiClose,
 		mdiCog,
@@ -26,7 +26,7 @@
 	import { gridSpeeds, gridTiming, photoTime, slideFade } from '$lib/constants/timing';
 	import { shieldPending } from '$lib/stores/shield.store';
 	import { gridPhotoCount } from '$lib/stores/grid.store';
-	import { accentTried, galleryBars, galleryOpen, leftFullscreen, menuButtonShown, viewedPhoto } from '$lib/stores/viewer.store';
+	import { accentTried, favoritesAgain, galleryAtTop, galleryBars, galleryOpen, inFavorites, leftFullscreen, menuButtonShown, viewedPhoto } from '$lib/stores/viewer.store';
 	import { accentNames, accentTrack } from '$lib/hooks/accent';
 	import { backgrounds, inGallery } from '$lib/hooks/useTheme';
 	import { watchMouse } from '$lib/hooks/mouseOver';
@@ -40,6 +40,7 @@
 	const NEXT_TAP_MS = 350; // between two taps, and the longest a tap can be
 	const NEXT_TAP_DISTANCE = 40;
 	const ESCAPES = 3; // that turn on the shield
+	const GALLERY_ESCAPES = 2; // where Escape doesn't go up to another folder first
 	const ESCAPE_MS = 500; // the longest time between two of them
 	const BUTTON_HIDE_MS = 2000;
 	const FADE_AFTER_MS = 3000; // without any activity, the menu starts to fade out
@@ -339,16 +340,23 @@
 
 	const shieldReady = () => !!$configStore.defaultSource || shield;
 
-	// Each press also does what it always does, such as closing a photo
+	// Each press also does what it always does, such as closing a photo. In the gallery, those that do don't count.
 	let escapes = 0;
 	let lastEscape = 0;
+	let inFavoritesFirst = false;
 
 	function countEscape() {
 		const now = performance.now();
+		if ($galleryOpen && (!$galleryAtTop || $viewedPhoto || open || document.getElementById('deleted-list'))) {
+			escapes = 0;
+			return;
+		}
 		escapes = now - lastEscape < ESCAPE_MS ? escapes + 1 : 1;
 		lastEscape = now;
-		if (escapes < ESCAPES || !shieldReady()) return;
+		if (escapes === 1) inFavoritesFirst = $galleryOpen && $inFavorites;
+		if (escapes < ($galleryOpen ? GALLERY_ESCAPES : ESCAPES) || !shieldReady()) return;
 		escapes = 0;
+		$favoritesAgain = inFavoritesFirst && !shield;
 		shieldOn();
 	}
 
@@ -362,15 +370,15 @@
 	// A long press on a touch screen sends a contextmenu event too, but opens a photo
 	let rightPress = false;
 
-	async function onContextMenu(event: MouseEvent) {
+	function onContextMenu(event: MouseEvent) {
 		if (offPress) return event.preventDefault(); // on a Mac, Control and a click
-		const forShield = rightPress && shieldReady();
+		const isRight = rightPress;
 		rightPress = false;
-		if (!forShield || (event.target as Element).closest('[data-quick-settings], input')) return;
+		if (!isRight || !($viewedPhoto || shieldReady())) return;
+		if ((event.target as Element).closest('[data-quick-settings], input')) return;
 		event.preventDefault();
-		shieldOn();
-		await tick(); // the large photo hides at once, instead of fading out
-		$viewedPhoto = undefined;
+		if ($viewedPhoto) $viewedPhoto = undefined; // only goes back to the slideshow or the gallery
+		else shieldOn();
 	}
 
 	const BACK_BUTTON = 3; // on the side of a mouse

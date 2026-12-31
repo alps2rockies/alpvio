@@ -21,7 +21,7 @@
 	import { galleryState, goBackTo, onStep, push, stayInGallery } from '$lib/hooks/galleryHistory';
 	import { MAC_NOTCH, RED_MS, TRASH_MS } from '$lib/constants/pinch';
 	import { configStore } from '$lib/stores/config.store';
-	import { deletingMany, galleryBars, galleryOpen, heartChanged, inFavorites, photoDeleted, removedPhotos, undoLineShown, viewedPhoto, wheelTaken } from '$lib/stores/viewer.store';
+	import { deletingMany, favoritesAgain, galleryAtTop, galleryBars, galleryOpen, heartChanged, inFavorites, photoDeleted, removedPhotos, undoLineShown, viewedPhoto, wheelTaken } from '$lib/stores/viewer.store';
 	import { Thumbnails } from './thumbnails';
 
 	const IDLE_MS = 10 * 60000; // without any input, the slideshow goes on
@@ -675,13 +675,17 @@
 		}
 		if (event.key === 'Escape') {
 			if (event.repeat || document.getElementById('quick-settings')) return;
-			if (chosen.size) clearChosen();
-			else goUp();
+			if (chosen.size) return clearChosen();
+			goUp();
 		} else if (event.key === 'Backspace') goUp();
 		else if (event.key.toLowerCase() === 'i' && !event.repeat) toggleNames();
 		else if (event.key === '+') zoom(-1);
 		else if (event.key === '-') zoom(1);
 	}
+
+	$effect(() =>
+		galleryAtTop.set(loaded && !chosen.size && !asking && !indexing && ($inFavorites || folder.path.length < 2))
+	);
 
 	let idleTimer: number | undefined;
 	function onInput() {
@@ -731,9 +735,12 @@
 		const { gallery, folder: before, start: from } = galleryState();
 		// The shield has changed. The favorites stay open.
 		const favorites = !!gallery && (before === api.FAVORITES || !!from);
+		const again = !!gallery && !favorites && $favoritesAgain;
+		$favoritesAgain = false;
 		if (gallery) goBackTo(favorites ? 2 : 1);
 		else push({ folder: '' });
-		show(favorites ? api.FAVORITES : '');
+		if (again) push({ folder: api.FAVORITES });
+		show(favorites || again ? api.FAVORITES : '');
 		watchCache();
 		api.getRights().then((rights) => {
 			if (stopped) return;
@@ -743,7 +750,7 @@
 		const stopSteps = onStep(onHistory);
 		return () => {
 			stopped = true;
-			$inFavorites = false;
+			$inFavorites = $galleryAtTop = false;
 			stopSteps();
 			for (const name of inputs) window.removeEventListener(name, onInput, true);
 			window.removeEventListener('keydown', onKey, true);

@@ -43,6 +43,12 @@ export const removedPhotos = writable<ReadonlySet<string>>(new Set());
 // Full screen was ended with its button in the menu, so a tap doesn't bring it back
 export const leftFullscreen = writable(false);
 
+// Escape has nothing to close or to go up to in the gallery, or only from the favorites, so two quick presses turn on the shield
+export const galleryAtTop = writable(false);
+
+// The first of those presses has left the favorites, so the gallery opens them again with the shield on
+export const favoritesAgain = writable(false);
+
 // The accent color from the quick settings, until it is saved
 export const accentTried = writable<string | undefined>();
 

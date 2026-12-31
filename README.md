@@ -271,13 +271,14 @@ you mark a source as Default on the [admin page](#photos-and-image-cache). All o
 screen at once, and back can't return to them. If the default source has no photos, the screen says so
 instead of showing others. It works even if that source is turned off for the normal slideshow.
 
-A right click on the slideshow, the gallery or a large photo (which closes it), the back button on the side of a mouse
-(except in the gallery), three quick presses of Escape, or three quick taps in one place on a touch screen turn the shield on too. Its button in the menu
-turns it off, and so does holding Ctrl, Shift and the left mouse button for 1 second. While no source is marked as Default, the right click and the back button do what they usually
-do in the browser.
+A right click on the slideshow or the gallery, the back button on the side of a mouse (except in the gallery),
+three quick presses of Escape, or three quick taps in one place on a touch screen turn the shield on too. In the gallery, two quick presses of Escape do that at "All folders" and in the favorites. Inside a
+folder, each press only goes up one. The shield's button in the menu turns it off, and so does holding Ctrl, Shift and
+the left mouse button for 1 second. While no source is marked as Default, the right click and the back button do what
+they usually do in the browser.
 
-The three presses must each come within half a second of the one before. A single press still only closes
-what is open, or ends full screen, which counts as the first press.
+The presses must each come within half a second of the one before. A single press still only closes
+what is open, or ends full screen, which counts as the first press in the slideshow.
 
 A double click on the opening picture turns the shield on too.
 
@@ -307,7 +308,7 @@ The menu needs the access token but not the admin password, so anyone at a signe
 ### Open one photo
 
 In the grid and in split, triple and quad view, click a photo, or press and hold it on a touch screen. It
-opens in full over the slideshow, which waits. Another click, a tap or Escape closes it. After 30 seconds
+opens in full over the slideshow, which waits. Another click, a right click, a tap or Escape closes it. After 30 seconds
 without any input, it closes by itself.
 
 The left and right arrow keys, or swiping sideways, go through the photos in the same folder by file name, or through
