@@ -502,7 +502,8 @@ Mark photos and folders to find them again. There are 13 types: **Favorite** (he
 columns), **Animals** (paw), **Events** (calendar), **Food & Drink** (fork and knife), **Jewelry** (ring), **Landscape** (mountains),
 **Macro** (flower), **Party** (party popper), **Portraits** (person), **Travel** (suitcase), **Transportation** (car) and **Fashion** (high heel).
 Choose one to seven of them under Favorites on the admin page, for all screens. At first, these are Favorite, Jewelry, Landscape and
-Transportation. The arrows there change the order, which counts for the presses on the symbol and in the menus. What was marked as Auto in
+Transportation. The ones in use are at the top. The arrows there change the order, which counts for the presses on the symbol and in the menus.
+A type that you turn on goes to the end. What was marked as Auto in
 an earlier version is now Transportation.
 
 Each photo or folder has one type at a time. Any screen with the access token can mark them, and all screens share the same marks.
