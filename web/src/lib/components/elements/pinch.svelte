@@ -1,7 +1,7 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import type { ClientSettingsDto } from '$lib/immichFrameApi';
-	import { slideshowWaits, wheelTaken } from '$lib/stores/viewer.store';
+	import { holdingShield, slideshowWaits, wheelTaken } from '$lib/stores/viewer.store';
 	import { isMouseWheel, pinchTarget, stepTarget, wheelClicks } from '$lib/constants/pinch';
 
 	interface Props {
@@ -126,6 +126,10 @@
 		target = undefined;
 		hideLabel(0);
 	}
+
+	$effect(() => {
+		if ($holdingShield) untrack(cancel);
+	});
 
 	function hideLabel(delay: number) {
 		window.clearTimeout(labelTimer);

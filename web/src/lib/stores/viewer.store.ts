@@ -49,6 +49,9 @@ export const galleryAtTop = writable(false);
 // The first of those presses has left the favorites, so the gallery opens them again with the shield on
 export const favoritesAgain = writable(false);
 
+// Two fingers are held to turn off the shield, so they don't pinch until they are up
+export const holdingShield = writable(false);
+
 // The symbol that shows for a moment after a swipe or a key has paused the slideshow or let it go on
 export const pauseShown = writable<'pause' | 'play' | undefined>(undefined);
 const PAUSE_SHOWN_MS = 800;

@@ -1,21 +1,27 @@
 <script lang="ts">
 	import { mdiPause } from '@mdi/js';
 	import Icon from '../elements/icon.svelte';
+	import ClickControls from '../elements/click-controls.svelte';
 	import Swipes from '../elements/swipes.svelte';
 	import { pauseShown } from '$lib/stores/viewer.store';
 
 	interface Props {
 		next: () => void;
 		back: () => void;
-		pause: () => void;
+		pause: () => void; // with a swipe
+		togglePause: () => void; // with the button
 		paused: boolean;
 	}
-	let { next, back, pause, paused }: Props = $props();
+	let { next, back, pause, togglePause, paused }: Props = $props();
+
+	const isTouchDevice = window.matchMedia('(hover: none) and (pointer: coarse)').matches;
 </script>
 
 <Swipes {next} {back} {pause} />
 
-{#if paused && !$pauseShown}
+{#if !isTouchDevice}
+	<ClickControls {next} {back} pause={togglePause} {paused} mouseOnly />
+{:else if paused && !$pauseShown}
 	<!-- Only a sign, or the grid would seem to have stopped working -->
 	<div
 		id="grid-paused"

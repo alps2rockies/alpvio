@@ -11,8 +11,10 @@
 		back: () => void;
 		pause: () => void;
 		paused: boolean;
+		/** Fingers only swipe there */
+		mouseOnly?: boolean;
 	}
-	let { next, back, pause, paused }: Props = $props();
+	let { next, back, pause, paused, mouseOnly = false }: Props = $props();
 
 	const HIDE_MS = 2000; // like the mouse pointer and the menu button
 
@@ -62,7 +64,7 @@
 	}
 
 	function onpointerup(event: PointerEvent) {
-		if (event.pointerType !== 'touch' || inMenu(event)) return;
+		if (mouseOnly || event.pointerType !== 'touch' || inMenu(event)) return;
 		show(swipeOf(pressedAt, event) && !menuIsOpen() ? undefined : 'all'); // see Swipes
 	}
 

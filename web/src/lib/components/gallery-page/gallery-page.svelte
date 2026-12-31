@@ -23,7 +23,8 @@
 	import { galleryState, goBackTo, onStep, push, stayInGallery } from '$lib/hooks/galleryHistory';
 	import { MAC_NOTCH, RED_MS, TRASH_MS } from '$lib/constants/pinch';
 	import { configStore } from '$lib/stores/config.store';
-	import { deletingMany, favoritesAgain, galleryAtTop, galleryBars, galleryOpen, heartChanged, inFavorites, photoDeleted, removedPhotos, undoLineShown, viewedPhoto, wheelTaken } from '$lib/stores/viewer.store';
+	import { saveSizes, setSize, sizeOf } from '$lib/stores/folderSizes';
+	import { deletingMany, favoritesAgain, galleryAtTop, galleryBars, galleryOpen, heartChanged, holdingShield, inFavorites, photoDeleted, removedPhotos, undoLineShown, viewedPhoto, wheelTaken } from '$lib/stores/viewer.store';
 	import { Thumbnails } from './thumbnails';
 
 	const IDLE_MS = 10 * 60000; // without any input, the slideshow goes on
@@ -68,7 +69,7 @@
 
 	let chosen: ReadonlySet<string> = $state.raw(new Set());
 	const chosenCount = $derived(chosen.size);
-	let size = $state($configStore.gallerySize ?? 8);
+	let size = $state($configStore.gallerySize ?? 8); // of this folder
 	const steps = $derived(sizeSteps(width, height));
 	const step = $derived(stepOf(size, steps, width, height));
 	// The controls are over the photos. On a phone, a selection adds a second row to the bar at the top.
@@ -126,6 +127,7 @@
 				const there = new Set([...answer.folders, ...answer.photos].map((x) => x.id));
 				chosen = new Set([...chosen].filter((x) => there.has(x)));
 			}
+			if (id !== wanted || !loaded) size = sizeOf(answer.path.map((x) => x.id)) ?? $configStore.gallerySize ?? 8;
 			id = wanted;
 			loaded = true;
 			await tick();
@@ -592,6 +594,7 @@
 		const wanted = Math.max(0, Math.min(steps.length - 1, from + change));
 		if (wanted === step) return;
 		keepMiddle(() => (size = steps[wanted]));
+		setSize(id, size);
 		saveSoon();
 	}
 
@@ -614,8 +617,12 @@
 
 	async function save() {
 		saveTimer = undefined;
+		saveSizes();
+		// The size at the top is also for folders that have none, in case this browser forgets them
+		const top = sizeOf(['']) ?? $configStore.gallerySize;
+		if (top === $configStore.gallerySize && names === ($configStore.galleryNames !== false)) return;
 		try {
-			configStore.ps(await api.saveDeviceSettings({ gallerySize: size, galleryNames: names }));
+			configStore.ps(await api.saveDeviceSettings({ gallerySize: top, galleryNames: names }));
 		} catch (err) {
 			console.warn('Could not save the size and names:', err);
 		}
@@ -650,7 +657,8 @@
 			used = false;
 			canGoUp = step === steps.length - 1;
 		}
-		if ($viewedPhoto) used = true;
+		if ($viewedPhoto || $holdingShield) used = true;
+		if (event.touches.length > 1) stopHold();
 		onSwipe(event);
 		if (event.touches.length !== 2 || used || inMenu(event)) return (pinch = undefined);
 		if (event.cancelable) event.preventDefault();
@@ -822,6 +830,7 @@
 				window.clearTimeout(saveTimer);
 				save();
 			}
+			saveSizes();
 			thumbnails.end();
 		};
 	});

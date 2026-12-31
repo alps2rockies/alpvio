@@ -274,7 +274,8 @@ instead of showing others. It works even if that source is turned off for the no
 A right click on the slideshow or the gallery, the back button on the side of a mouse (except in the gallery),
 three quick presses of Escape, or three quick taps in one place on a touch screen turn the shield on too. In the gallery, two quick presses of Escape do that at "All folders" and in the favorites. Inside a
 folder, each press only goes up one. The shield's button in the menu turns it off, and so does holding Ctrl, Shift and
-the left mouse button for 1 second, while a ring fills around a shield at the mouse. While no source is marked as Default, the right click and the back button do what
+the left mouse button for 1 second, while a ring fills around a shield at the mouse. On a touch screen, hold two fingers
+still for 3 seconds, in the slideshow or the gallery. The ring shows above them. While no source is marked as Default, the right click and the back button do what
 they usually do in the browser.
 
 The presses must each come within half a second of the one before. A single press still only closes
@@ -348,8 +349,9 @@ while you look through your folders. The picture frame in the same place goes ba
   fingers and pinch again. A swipe to the left or right goes up as well. An arrow fills meanwhile, and you go up if you let go once
   it is full. Back closes an open photo first, and at the top it does nothing.
 - **A click or a tap** opens a photo in the [large view](#open-one-photo), with everything it can do there.
-- **To zoom,** pinch, hold Ctrl and turn the scroll wheel, or use the slider at the bottom right. Each screen remembers
-  its size.
+- **To zoom,** pinch, hold Ctrl and turn the scroll wheel, or use the slider at the bottom right. The browser of
+  each screen remembers the size for each folder, for up to 1,000 of them. A folder where you haven't changed it has the
+  size of the one above.
 - **The "i" button** beside the slider shows or hides the names of folders and photos, like the
   key I. On touch screens,
   the hearts and trash cans go with the names.
@@ -431,8 +433,8 @@ On a touch screen, you can swipe instead, in any layout: left for the next photo
 down to pause and to go on. Begin away from the edge of the screen,
 where the swipes of the system begin.
 
-The grid has no symbols. There, a swipe to the left changes all photos at once, and one to the right returns to the page
-before, up to 10 pages. The photos have to load first, which can take a while in a large grid with an empty image cache.
+In the grid, the symbols only show for a mouse. Forward or a swipe to the left changes all photos at once, and back or a swipe to the right
+returns to the page before, up to 10 pages. The photos have to load first, which can take a while in a large grid with an empty image cache.
 
 On a keyboard, the left and right arrows do the same as the symbols or swiping, and the up and down arrows and
 the space bar pause and resume. On a large photo, the space bar goes to the next one, and in the gallery it scrolls down
@@ -546,7 +548,7 @@ The admin page is the easiest way to change settings. They are stored in `/confi
 | Setting | Default | Values |
 | --- | --- | --- |
 | `openIn` | `slideshow` | `slideshow` or `gallery`: what the app opens in at its normal address |
-| `gallerySize` | `8` | 2 to 24, the number of photos along the longer side of the screen. Small screens show fewer: phones at most 5 along their shorter side, others as many as are at least 98 pixels wide |
+| `gallerySize` | `8` | 2 to 24, the number of photos along the longer side of the screen, at "All folders" and in folders without a size of their own. Small screens show fewer: phones at most 5 along their shorter side, others as many as are at least 98 pixels wide |
 | `galleryNames` | `true` | Shows the names of folders and photos in the gallery |
 | `favoritesFlat` | `false` | Shows all photos in the [favorites](#favorites), without their folders |
 | `favoritesOnly` | `false` | The slideshow [plays only favorites](#play-only-favorites) |

@@ -28,7 +28,7 @@
 	import { gridSpeeds, gridTiming, photoTime, slideFade } from '$lib/constants/timing';
 	import { shieldPending } from '$lib/stores/shield.store';
 	import { gridPhotoCount } from '$lib/stores/grid.store';
-	import { colorsTried, favoritesAgain, galleryAtTop, galleryBars, galleryOpen, inFavorites, leftFullscreen, menuButtonShown, namesHeld, viewedPhoto } from '$lib/stores/viewer.store';
+	import { colorsTried, favoritesAgain, galleryAtTop, galleryBars, galleryOpen, holdingShield, inFavorites, leftFullscreen, menuButtonShown, namesHeld, viewedPhoto } from '$lib/stores/viewer.store';
 	import { accentColors, accentNames } from '$lib/hooks/accent';
 	import { backgroundColors, backgrounds, inGallery } from '$lib/hooks/useTheme';
 	import { watchMouse } from '$lib/hooks/mouseOver';
@@ -40,6 +40,10 @@
 	const SHIELD_OFF_MS = 1000; // how long Ctrl, Shift and the left button turn it off
 	const NAMES_AFTER_MS = 330; // of holding the right button on a large photo
 	const RING_AFTER_MS = 150; // a click shows nothing
+	const FINGERS_OFF_MS = 3000; // the same for two fingers
+	const FINGERS_RING_AFTER_MS = 500;
+	const FINGERS_MOVE = 15; // in pixels, because they are never quite still
+	const RING_BACK_MS = 210; // for a full ring to run back
 	const RING_SIZE = 5.5; // in rem
 	const ABOVE_FINGER = 2; // rem, so that the finger doesn't cover the shield
 	const HOLD_MOVE = 10; // in pixels
@@ -476,37 +480,66 @@
 	let byTouch = false; // the last press
 	let ignoreClick = false; // of the second tap, which can land on a symbol that the first one made appear
 
-	// Holding Ctrl, Shift and the left button turns the shield off, and does nothing else
-	let offPress: { x: number; y: number; timer: number } | undefined;
+	// Holding Ctrl, Shift and the left button turns the shield off, and does nothing else. So does holding two fingers.
+	type Points = Map<number, { x: number; y: number }>; // by the id of the pointer
+	let offPress: { from: Points; timer: number } | undefined;
+	const fingers: Points = new Map();
 
 	function onOffPress(event: PointerEvent) {
 		stopOffPress();
 		offPress = undefined;
 		const forShield = event.pointerType === 'mouse' && event.button === 0 && event.ctrlKey && event.shiftKey;
-		if (!forShield || !shield || !shieldReady()) return false;
+		const isTouch = event.pointerType === 'touch';
+		if (isTouch && event.isPrimary) onFingersUp(); // no other one is down, even if its end was missed
 		if ((event.target as Element).closest('[data-quick-settings], input')) return false;
+		const at = { x: event.clientX, y: event.clientY };
+		if (isTouch) fingers.set(event.pointerId, at);
+		if (!(forShield || (isTouch && fingers.size === 2)) || !shield || !shieldReady()) return false;
+		if (!isTouch) startOffPress(new Map([[event.pointerId, at]]), at, SHIELD_OFF_MS, RING_AFTER_MS);
+		else {
+			if ($viewedPhoto || document.querySelector('[role="dialog"]')) return false;
+			const [a, b] = [...fingers.values()];
+			const above = Math.min(a.y, b.y) - remToPx(RING_SIZE / 2 + ABOVE_FINGER);
+			startOffPress(new Map(fingers), { x: (a.x + b.x) / 2, y: above }, FINGERS_OFF_MS, FINGERS_RING_AFTER_MS);
+		}
+		return true;
+	}
+
+	function startOffPress(from: Points, { x, y }: { x: number; y: number }, wait: number, ringAfter: number) {
 		const timer = window.setTimeout(() => {
 			if (!shield) return;
 			toggleShield();
 			unlocking = false;
 			flash('off');
-		}, SHIELD_OFF_MS);
-		// At the mouse, but all of it stays on the screen
-		ringAt = insideScreen(event.clientX, event.clientY);
-		ringTimer = window.setTimeout(() => (unlocking = true), RING_AFTER_MS);
-		offPress = { x: event.clientX, y: event.clientY, timer };
-		return true;
+		}, wait);
+		ringAt = insideScreen(x, y);
+		ringMs = wait - ringAfter;
+		ringTimer = window.setTimeout(() => {
+			unlocking = true;
+			$holdingShield = fingers.size > 0;
+		}, ringAfter);
+		offPress = { from, timer };
+	}
+
+	function onFingerUp(event: PointerEvent) {
+		if (fingers.delete(event.pointerId) && !fingers.size) onFingersUp();
+	}
+
+	function onFingersUp() {
+		fingers.clear();
+		$holdingShield = false;
 	}
 
 	// A ring fills around the shield meanwhile. It runs back when the button is let go too early.
 	let unlocking = $state(false);
 	let ringAt = $state.raw({ x: 0, y: 0 });
+	let ringMs = 0; // until it is full
 	let ringTimer: number | undefined;
 	let ring: Animation | undefined;
 
 	function fillRing(circle: SVGCircleElement) {
 		ring = circle.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], {
-			duration: SHIELD_OFF_MS - RING_AFTER_MS,
+			duration: ringMs,
 			fill: 'forwards'
 		});
 		return { destroy: () => (ring = undefined) };
@@ -517,12 +550,14 @@
 		window.clearTimeout(ringTimer);
 		if (!ring || ring.playbackRate < 0) return;
 		ring.onfinish = () => (unlocking = false);
-		ring.updatePlaybackRate(-4);
+		ring.updatePlaybackRate(-ringMs / RING_BACK_MS);
 		ring.play();
 	}
 
 	function onOffMove(event: PointerEvent) {
-		if (offPress && Math.hypot(event.clientX - offPress.x, event.clientY - offPress.y) > HOLD_MOVE) stopOffPress();
+		const from = offPress?.from.get(event.pointerId);
+		const most = event.pointerType === 'touch' ? FINGERS_MOVE : HOLD_MOVE;
+		if (from && Math.hypot(event.clientX - from.x, event.clientY - from.y) > most) stopOffPress();
 	}
 
 	function onOffKey(event: KeyboardEvent) {
@@ -615,7 +650,9 @@
 		window.addEventListener('pointerup', onTapEnd, true);
 		window.addEventListener('pointercancel', onTapCancel, true);
 		window.addEventListener('pointermove', onOffMove, true);
-		window.addEventListener('pointerup', stopOffPress, true);
+		const ends = ['pointerup', 'pointercancel'] as const;
+		for (const name of ends) window.addEventListener(name, stopOffPress, true);
+		for (const name of ends) window.addEventListener(name, onFingerUp, true);
 		window.addEventListener('keyup', onOffKey, true);
 		window.addEventListener('blur', stopOffPress);
 		window.addEventListener('blur', endRightPress);
@@ -647,7 +684,8 @@
 			window.removeEventListener('pointerup', onTapEnd, true);
 			window.removeEventListener('pointercancel', onTapCancel, true);
 			window.removeEventListener('pointermove', onOffMove, true);
-			window.removeEventListener('pointerup', stopOffPress, true);
+			for (const name of ends) window.removeEventListener(name, stopOffPress, true);
+			for (const name of ends) window.removeEventListener(name, onFingerUp, true);
 			window.removeEventListener('keyup', onOffKey, true);
 			window.removeEventListener('blur', stopOffPress);
 			window.removeEventListener('blur', endRightPress);
