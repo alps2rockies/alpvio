@@ -80,17 +80,22 @@ export interface GalleryFolder {
 type GalleryItem<T = object> = T & {
 	id: string;
 	name: string;
-	favorite: boolean;
+	mark: string; // the type of favorite that it is, or empty
 	where?: string; // its path, in the favorites
 };
 
 export const FAVORITES = 'favorites'; // stands for the id of a folder
 
-/** Gives folders and photos a heart, or takes it away. This is the same on all screens. */
-export const markFavorites = (folders: string[], photos: string[], on: boolean): Promise<unknown> =>
-	deviceRequest(JSON.stringify({ folders, photos, on }), '/api/Favorites');
+// One after the other, so that quick clicks arrive in their order
+let marking: Promise<unknown> = Promise.resolve();
 
-/** Those of the photos that a slideshow of only favorites still plays */
+/** Makes folders and photos this type of favorite, or none if it is empty. This is the same on all screens. */
+export function markFavorites(folders: string[], photos: string[], mark: string): Promise<unknown> {
+	const send = () => deviceRequest(JSON.stringify({ folders, photos, mark }), '/api/Favorites');
+	return (marking = marking.then(send, send));
+}
+
+/** Those of the photos that a slideshow with a filter still plays */
 export const stillPlaying = async (photos: string[]): Promise<Set<string>> =>
 	new Set((await deviceRequest(JSON.stringify({ photos }), '/api/Playing')).photos);
 
@@ -155,14 +160,14 @@ export interface PhotoAround {
 	folder: string; // only its name
 	folderId: string; // for the gallery, or empty at the top of a source
 	parent: string; // the name of the folder above it, or empty at the top of a source
-	favorite: boolean;
+	mark: string; // the type of favorite that it is, or empty
 	destructive: boolean; // photos can be deleted, by those who are signed in
 }
 
-/** Beside it in its folder, or in the list of favorites */
-export const getPhotoAround = async (id: string, favorites = false): Promise<PhotoAround> => {
+/** Beside it in its folder, there only those that the filter shows, or in the list of favorites */
+export const getPhotoAround = async (id: string, among: 'folder' | 'filter' | 'favorites' = 'folder'): Promise<PhotoAround> => {
 	const client = encodeURIComponent(get(clientIdentifierStore));
-	const res = await fetch(`/api/Asset/${encodeURIComponent(id)}/Beside?clientIdentifier=${client}${favorites ? '&favorites=1' : ''}`, {
+	const res = await fetch(`/api/Asset/${encodeURIComponent(id)}/Beside?clientIdentifier=${client}&among=${among}`, {
 		headers: { Authorization: 'Bearer ' + get(authSecretStore) }
 	});
 	if (!res.ok) throw new Error(await res.text());

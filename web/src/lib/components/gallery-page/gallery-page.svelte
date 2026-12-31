@@ -14,7 +14,9 @@
 		mdiPlay,
 		mdiTrashCanOutline
 	} from '@mdi/js';
-	import Heart from '../elements/heart.svelte';
+	import Mark from '../elements/mark.svelte';
+	import MarkMenu from './mark-menu.svelte';
+	import { favoriteType, favoriteTypes, markLabel, nextMark, pageFilter } from '$lib/constants/favorites';
 	import Icon from '../elements/icon.svelte';
 	import DeleteQuestion from './delete-question.svelte';
 	import IndexLine from './index-line.svelte';
@@ -24,7 +26,7 @@
 	import { MAC_NOTCH, RED_MS, TRASH_MS } from '$lib/constants/pinch';
 	import { configStore } from '$lib/stores/config.store';
 	import { saveSizes, setSize, sizeOf } from '$lib/stores/folderSizes';
-	import { deletingMany, favoritesAgain, galleryAtTop, galleryBars, galleryOpen, heartChanged, holdingShield, inFavorites, photoDeleted, removedPhotos, undoLineShown, viewedPhoto, wheelTaken } from '$lib/stores/viewer.store';
+	import { deletingMany, favoritesAgain, galleryAtTop, galleryBars, galleryOpen, markChanged, holdingShield, inFavorites, photoDeleted, playingPhotos, removedPhotos, undoLineShown, viewedPhoto, wheelTaken } from '$lib/stores/viewer.store';
 	import { Thumbnails } from './thumbnails';
 
 	const IDLE_MS = 10 * 60000; // without any input, the slideshow goes on
@@ -107,8 +109,14 @@
 				if (isOld()) return;
 				const none = $configStore.defaultOnly
 					? 'There are no favorites to show here.'
-					: 'There are no favorites here yet. Press the heart on a photo or folder to add it.';
-				message = problem || (wanted === api.FAVORITES ? none : 'There are no photos here.');
+					: 'There are no favorites here yet. Press the symbol at the top left of a photo or folder to add it.';
+				message =
+					problem ||
+					(wanted !== api.FAVORITES
+						? 'There are no photos here.'
+						: filter.length
+							? `Nothing is marked as ${filter.map((x) => favoriteType(x)?.name).join(' or ')}. The filter at the top left is on.`
+							: none);
 				if (looking) retryTimer = window.setTimeout(() => show(wanted, true, from), RETRY_MS);
 			}
 			const top = keepPlace ? list.scrollTop : (places.get(wanted) ?? 0);
@@ -167,6 +175,24 @@
 		else if (wanted !== id || from !== start) show(wanted, false, from);
 	}
 
+	// Another filter in the menu at the top left
+	const filter = $derived(pageFilter($configStore.favoriteFilter));
+	const filterNow = $derived(filter.join());
+	const typesNow = $derived(`${$configStore.favoriteTypes}`);
+	let before: string[] = [];
+	$effect(() => {
+		const now = [filterNow, typesNow];
+		const [byFilter, byTypes] = now.map((x, i) => !!before.length && before[i] !== x);
+		before = now;
+		if (!byTypes && !(byFilter && untrack(() => $inFavorites))) return;
+		untrack(() => {
+			clearChosen();
+			places.clear();
+			place(0);
+			show(id, true);
+		});
+	});
+
 	/** Goes to the favorites, or away from them */
 	async function toggleFavorites() {
 		if ($inFavorites) return goUp();
@@ -190,60 +216,76 @@
 		}
 	}
 
-	/** Goes to the slideshow, which plays only the favorites from then on */
+	/** Goes to the slideshow, which plays only favorites from then on: those of the filter on this page, or of all types */
 	async function play() {
 		try {
-			if (!$configStore.favoritesOnly) configStore.ps(await api.saveDeviceSettings({ favoritesOnly: true }));
+			const favoriteFilter = filter.length ? filter : $configStore.favoriteTypes;
+			if (`${favoriteFilter}` !== `${$configStore.favoriteFilter}`) configStore.ps(await api.saveDeviceSettings({ favoriteFilter }));
 			$galleryOpen = false;
 		} catch (err) {
 			say((err as Error).message);
 		}
 	}
 
-	let redHearts: ReadonlySet<string> = $state.raw(new Set()); // those just given
+	let justMarked: ReadonlySet<string> = $state.raw(new Set());
 	let redTimer: number | undefined;
 
-	function setHearts(ids: ReadonlySet<string>, on: boolean) {
-		const update = <T extends { id: string; favorite: boolean }>(items: T[]) =>
-			items.map((x) => (ids.has(x.id) ? { ...x, favorite: on } : x));
+	function setMarks(marks: ReadonlyMap<string, string>) {
+		const update = <T extends { id: string; mark: string }>(items: T[]) =>
+			items.map((x) => (marks.has(x.id) ? { ...x, mark: marks.get(x.id)! } : x));
 		folder = { ...folder, folders: update(folder.folders), photos: update(folder.photos) };
 	}
 
-	async function mark(folders: string[], photos: string[], on: boolean) {
+	// They show it at once, so that the next click goes on from there
+	async function setMark(folders: string[], photos: string[], mark: string) {
+		const ids = new Set([...folders, ...photos]);
+		const all = () => [...folder.folders, ...folder.photos].filter((x) => ids.has(x.id));
+		const before = new Map(all().map((x) => [x.id, x.mark]));
+		setMarks(new Map([...ids].map((x) => [x, mark])));
+		justMarked = mark ? ids : new Set();
+		window.clearTimeout(redTimer);
+		redTimer = window.setTimeout(() => (justMarked = new Set()), RED_MS);
 		try {
-			await api.markFavorites(folders, photos, on);
-			const ids = new Set([...folders, ...photos]);
-			setHearts(ids, on);
-			redHearts = on ? ids : new Set();
-			window.clearTimeout(redTimer);
-			redTimer = window.setTimeout(() => (redHearts = new Set()), RED_MS);
+			await api.markFavorites(folders, photos, mark);
 			return true;
 		} catch (err) {
+			// Unless they were clicked again meanwhile
+			setMarks(new Map(all().filter((x) => x.mark === mark).map((x) => [x.id, before.get(x.id) ?? ''])));
+			justMarked = new Set();
 			say((err as Error).message);
 		}
 	}
 
 	$effect(() => {
-		const change = $heartChanged;
+		const change = $markChanged;
 		if (!change) return;
 		untrack(() => {
-			$heartChanged = undefined;
-			setHearts(new Set([change.photo]), change.on);
+			$markChanged = undefined;
+			setMarks(new Map([[change.photo, change.mark]]));
 		});
 	});
+
+	const typesInUse = $derived(favoriteTypes($configStore.favoriteTypes));
+	// It is no longer part of the favorites, but stays until they are opened again
+	const isLeaving = (mark: string) => $inFavorites && (!mark || (filter.length > 0 && !filter.includes(mark)));
 
 	const chosenItems = $derived({
 		folders: chosen.size ? folder.folders.filter((x) => chosen.has(x.id)) : [],
 		photos: chosen.size ? folder.photos.filter((x) => chosen.has(x.id)) : []
 	});
-	const allHearts = $derived([...chosenItems.folders, ...chosenItems.photos].every((x) => x.favorite));
+	// The type that all of them are, or empty for none or several
+	const chosenMark = $derived.by(() => {
+		const marks = new Set([...chosenItems.folders, ...chosenItems.photos].map((x) => x.mark));
+		return marks.size === 1 ? [...marks][0] : '';
+	});
+	let marking = $state(false); // the list of types is open
 
-	async function markChosen() {
+	async function markChosen(mark: string) {
 		const { folders, photos } = chosenItems;
-		const on = !allHearts;
-		if (!(await mark(folders.map((x) => x.id), photos.map((x) => x.id), on))) return;
+		marking = false;
+		if (!(await setMark(folders.map((x) => x.id), photos.map((x) => x.id), mark))) return;
 		const count = (folders.length + photos.length).toLocaleString();
-		say(on ? `${count} added to favorites` : `${count} removed from favorites`);
+		say(mark ? `${count} marked as ${favoriteType(mark)?.name}` : `${count} no longer marked`);
 		clearChosen();
 	}
 
@@ -255,6 +297,7 @@
 
 	function clearChosen() {
 		chosen = new Set();
+		marking = false;
 		asking = indexing = undefined;
 	}
 
@@ -474,7 +517,7 @@
 	const zoomShown = $derived(zoomVisible || held);
 	const inUse = () =>
 		held ||
-		!!document.querySelector('#quick-settings, #deleted-list, [data-bar] :focus-visible, [data-bar]:focus-visible');
+		!!document.querySelector('#quick-settings, #filter-menu, [data-bar] :focus-visible, [data-bar]:focus-visible');
 
 	function showTop() {
 		$galleryBars = true;
@@ -767,6 +810,7 @@
 		}
 		if (event.key === 'Escape') {
 			if (event.repeat || document.getElementById('quick-settings')) return;
+			if (marking) return (marking = false);
 			if (chosen.size) return clearChosen();
 			goUp();
 		} else if (event.key === 'Backspace') goUp();
@@ -782,7 +826,7 @@
 	let idleTimer: number | undefined;
 	function onInput() {
 		window.clearTimeout(idleTimer);
-		idleTimer = window.setTimeout(() => ($galleryOpen = false), IDLE_MS);
+		idleTimer = window.setTimeout(() => ($playingPhotos ? onInput() : ($galleryOpen = false)), IDLE_MS);
 	}
 
 	// Buttons don't take the focus, so that the space bar stays for scrolling
@@ -929,9 +973,9 @@
 				{/each}
 			{/if}
 			{#each folderTiles as { index, x, y } (folder.folders[index].id)}
-				{@const { id, name, count, cover, favorite, where, source } = folder.folders[index]}
+				{@const { id, name, count, cover, mark, where, source } = folder.folders[index]}
 				{@const { tile } = layout.sections[0]}
-				<div class="cell" data-cell={id} data-hold class:leaving={$inFavorites && !favorite} class:trashed={trashed.has(id)} style="left: {x}px; top: {y}px; width: {tile}px; height: {tile}px;">
+				<div class="cell" data-cell={id} data-hold class:leaving={isLeaving(mark)} class:trashed={trashed.has(id)} style="left: {x}px; top: {y}px; width: {tile}px; height: {tile}px;">
 				<button
 					type="button"
 					class="tile"
@@ -956,15 +1000,15 @@
 				<button
 					type="button"
 					class="corner heart"
-					class:on={favorite && !$inFavorites}
-					class:given={redHearts.has(id)}
+					class:on={mark && (!$inFavorites || typesInUse.length > 1)}
+					class:given={justMarked.has(id)}
 					data-bar
-					aria-label="{favorite ? 'Remove' : 'Add'} {name} {favorite ? 'from' : 'to'} favorites"
-					title={favorite ? 'Remove from favorites' : 'Add to favorites'}
+					aria-label={markLabel(mark, $configStore.favoriteTypes, name)}
+					title={markLabel(mark, $configStore.favoriteTypes)}
 					onmousedown={keepFocus}
-					onclick={() => mark([id], [], !favorite)}
+					onclick={() => setMark([id], [], nextMark(mark, $configStore.favoriteTypes))}
 				>
-					<Heart on={favorite} size="1.1rem" given={redHearts.has(id)} splash={redHearts.size === 1} />
+					<Mark {mark} size="1.1rem" given={justMarked.has(id)} splash={justMarked.size === 1} />
 				</button>
 				{#if deletable}
 					<button
@@ -982,9 +1026,9 @@
 				</div>
 			{/each}
 			{#each photoTiles as { index, x, y } (folder.photos[index].id)}
-				{@const { id, name, favorite, where } = folder.photos[index]}
+				{@const { id, name, mark, where } = folder.photos[index]}
 				{@const { tile } = layout.sections[1]}
-				<div class="cell" data-cell={id} data-hold class:leaving={$inFavorites && !flat && !favorite} class:trashed={trashed.has(id)} style="left: {x}px; top: {y}px; width: {tile}px; height: {tile}px;">
+				<div class="cell" data-cell={id} data-hold class:leaving={!flat && isLeaving(mark)} class:trashed={trashed.has(id)} style="left: {x}px; top: {y}px; width: {tile}px; height: {tile}px;">
 				<div
 					class="tile"
 					role="button"
@@ -1001,15 +1045,15 @@
 				<button
 					type="button"
 					class="corner heart"
-					class:on={favorite && !$inFavorites}
-					class:given={redHearts.has(id)}
+					class:on={mark && (!$inFavorites || typesInUse.length > 1)}
+					class:given={justMarked.has(id)}
 					data-bar
-					aria-label="{favorite ? 'Remove' : 'Add'} {name} {favorite ? 'from' : 'to'} favorites"
-					title={favorite ? 'Remove from favorites' : 'Add to favorites'}
+					aria-label={markLabel(mark, $configStore.favoriteTypes, name)}
+					title={markLabel(mark, $configStore.favoriteTypes)}
 					onmousedown={keepFocus}
-					onclick={() => mark([], [id], !favorite)}
+					onclick={() => setMark([], [id], nextMark(mark, $configStore.favoriteTypes))}
 				>
-					<Heart on={favorite} size="1.1rem" given={redHearts.has(id)} splash={redHearts.size === 1} />
+					<Mark {mark} size="1.1rem" given={justMarked.has(id)} splash={justMarked.size === 1} />
 				</button>
 				{#if deletable}
 					<button
@@ -1039,7 +1083,7 @@
 			</svg>
 		</div>
 	{/if}
-	<!-- The symbol for deleted photos, the way back to the slideshow and the menu button are over its corners -->
+	<!-- The symbol for the filter menu, the way back to the slideshow and the menu button are over its corners -->
 	<header class:away={!topShown} class:for-path={crowded && (notice || caching)} class:in-middle={!crowded && (notice || caching)}>
 		<div class="way" data-bar>
 			{#if folder.path.length > 1}
@@ -1063,17 +1107,21 @@
 		{#if chosen.size}
 			<div class="chosen" data-bar>
 				<span role="status">{chosen.size.toLocaleString()} selected</span>
-				<button
-					type="button"
-					id="mark-chosen"
-					class="action"
-					aria-label={allHearts ? 'Remove from favorites' : 'Add to favorites'}
-					title={allHearts ? 'Remove from favorites' : 'Add to favorites'}
-					onmousedown={keepFocus}
-					onclick={markChosen}
-				>
-					<Icon path={allHearts ? mdiHeart : mdiHeartOutline} size="1.2rem" ariaHidden />
-				</button>
+				<div class="relative">
+					<button
+						type="button"
+						id="mark-chosen"
+						class="action"
+						aria-label="Mark as a type of favorite"
+						title="Mark as a type of favorite"
+						aria-expanded={marking}
+						onmousedown={keepFocus}
+						onclick={() => (marking = !marking)}
+					>
+						<Mark mark={chosenMark} size="1.2rem" />
+					</button>
+					{#if marking}<MarkMenu types={typesInUse} current={chosenMark} onchoose={markChosen} />{/if}
+				</div>
 				{#if signedIn}
 					<button type="button" id="index-chosen" class="action" onmousedown={keepFocus} onclick={askIndex}>Index</button>
 				{/if}
@@ -1102,7 +1150,7 @@
 					type="button"
 					id="favorites-flat"
 					class="action"
-					title="Every photo with a heart, and those in folders with one"
+					title="Every marked photo, and those in marked folders"
 					aria-pressed={flat}
 					onmousedown={keepFocus}
 					onclick={toggleFlat}

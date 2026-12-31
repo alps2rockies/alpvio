@@ -20,6 +20,17 @@
   .swatches { display: flex; flex-wrap: wrap; gap: .4rem; }
   .swatches button { width: 1.8rem; height: 1.8rem; padding: 0; border: 1px solid #888; border-radius: .4rem; cursor: pointer; }
   .swatches button[aria-pressed=true] { outline: 3px solid var(--accent); outline-offset: 1px; }
+  .field:has(> .types) { flex-wrap: wrap; gap: .3rem; }
+  .field:has(> .types) > span:first-child { width: 100%; }
+  .types { display: grid; grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr)); gap: 0 1rem; width: 100%; font-weight: 400; }
+  .types label { justify-content: flex-start; gap: .75rem; min-height: 1.75rem; margin: .2rem 0; }
+  .field[hidden] { display: none; }
+  .types.ordered { display: block; }
+  .type { display: flex; align-items: center; gap: .4rem; }
+  .type label { flex: 1; }
+  .type button { width: 2.25rem; height: 1.9rem; padding: 0; touch-action: manipulation; }
+  .types label[hidden] { display: none; }
+  .types label:has(:disabled) { opacity: .6; }
   .own { font-weight: 600; }
   .own > span:first-child::after { content: "own"; font-size: .7rem; font-weight: 400; padding: .1rem .4rem; border: 1px solid; border-radius: 1rem; margin-left: .5rem; }
   #target { flex: 1; min-width: 0; max-width: 20rem; }
@@ -43,7 +54,7 @@
   input[type=range] { touch-action: pan-y; }
   /* Large enough for a finger. The same is in web/src/lib/components/elements/quick-settings.svelte */
   @media (pointer: coarse) {
-    .steps button { width: 2.75rem; height: 2.75rem; }
+    .steps button, .type button { width: 2.75rem; height: 2.75rem; }
     input[type=range] { appearance: none; height: 2.75rem; padding: 0; background: linear-gradient(#8889, #8889) center / 100% .35rem no-repeat; }
     input[type=range]::-webkit-slider-thumb { appearance: none; width: 1.75rem; height: 1.75rem; border-radius: 50%; background: var(--accent); }
     input[type=range]::-moz-range-thumb { width: 1.75rem; height: 1.75rem; border: 0; border-radius: 50%; background: var(--accent); }
@@ -115,7 +126,7 @@
         <span id="sources-title">Photo sources</span>
         <p id="problem" role="alert" hidden></p>
         <div id="sources"></div>
-        <p class="hint" id="default-hint">A screen shows only the Default source while the shield in its quick settings is on.</p>
+        <p class="hint" id="default-hint">A screen shows only the Default source while the shield in its menu at the top left is on.</p>
       </div>
       <label>Destructive mode <input type="checkbox" id="destructive"></label>
       <p class="hint">Moves photos to your folder for deleted photos: with the Delete key or the trash button in the large view, or whole folders and selected photos in the gallery. Works only in browsers signed in here.</p>
@@ -256,6 +267,13 @@ const ACCENTS = {
 // Every number up to 20, then larger steps: the same as in web/src/lib/constants/timing.ts
 const SPEEDS = [];
 for (let x = 1; x <= 500; x += x < 20 ? 1 : x < 40 ? 2 : x < 100 ? 5 : x < 200 ? 10 : 20) SPEEDS.push(x);
+// The same as in server.py and web/src/lib/constants/favorites.ts
+const FAVORITE_TYPES = {
+  favorite: "Favorite", architecture: "Architecture", animals: "Animals", events: "Events", food: "Food & Drink", jewelry: "Jewelry",
+  landscape: "Landscape", macro: "Macro", party: "Party", portraits: "Portraits", travel: "Travel", transportation: "Transportation",
+  shoes: "Fashion",
+};
+const MOST_TYPES = 7;
 const GROUPS = {
   Layout: [
     ["layout", "Layout", [["single", "Single"], ["splitview", "Split view"],
@@ -282,7 +300,11 @@ const GROUPS = {
     ["imageZoom", "Zoom", "checkbox"],
     ["imagePan", "Pan", "checkbox"],
     ["imageFill", "Crop Images / Fill Frame", "checkbox"],
-    ["favoritesOnly", "Only favorites", "checkbox"],
+  ],
+  Favorites: [
+    ["favoriteOrder", "Order of the types", "order"], // changed with the arrows in the list below
+    ["favoriteTypes", "Types in use and their order, for all screens (up to 7)", "types"],
+    ["favoriteFilter", "Show only", "types"],
   ],
   "When the app opens": [
     ["openIn", "Open the app in", [["slideshow", "Slideshow"], ["gallery", "Gallery"]]],
@@ -381,6 +403,63 @@ function withButtons(input, text) {
   return row;
 }
 
+// A list of types of favorites, which its hidden input keeps as text with commas
+const listOf = (input) => input.value.split(",").filter(Boolean);
+
+function typeBoxes(input, key, text) {
+  input.isList = true;
+  const ordered = key === "favoriteTypes"; // with arrows
+  const row = Object.assign(document.createElement("span"), { className: ordered ? "types ordered" : "types" });
+  row.setAttribute("role", "group");
+  row.setAttribute("aria-label", text);
+  const boxes = Object.entries(FAVORITE_TYPES).map(([value, name]) => {
+    const label = document.createElement("label");
+    const box = Object.assign(document.createElement("input"), { type: "checkbox", value });
+    box.onchange = () => {
+      const checked = boxes.filter((x) => x.checked).map((x) => x.value);
+      input.value = listOf(inputs.favoriteOrder).filter((x) => checked.includes(x)).join();
+      input.dispatchEvent(new Event("input"));
+    };
+    label.append(box, name);
+    box.row = label;
+    if (ordered) {
+      box.row = Object.assign(document.createElement("div"), { className: "type" });
+      const arrow = (sign, direction, step) => {
+        const button = Object.assign(document.createElement("button"), { type: "button", textContent: sign, title: `Move ${direction}` });
+        button.setAttribute("aria-label", `Move ${name} ${direction}`);
+        button.onclick = () => {
+          const order = listOf(inputs.favoriteOrder);
+          const at = order.indexOf(value);
+          order.splice(at + step, 0, ...order.splice(at, 1));
+          inputs.favoriteOrder.value = order.join();
+          inputs.favoriteOrder.dispatchEvent(new Event("input"));
+          // Moving the row takes the focus away
+          (button.disabled ? box.arrows.find((x) => x !== button) : button).focus();
+        };
+        return button;
+      };
+      box.arrows = [arrow("↑", "up", -1), arrow("↓", "down", 1)];
+      box.row.append(label, ...box.arrows);
+    }
+    row.append(box.row);
+    return box;
+  });
+  input.oninput = () => {
+    const chosen = listOf(input);
+    const order = listOf(inputs.favoriteOrder);
+    boxes.sort((a, b) => order.indexOf(a.value) - order.indexOf(b.value));
+    if (boxes.some((box, i) => box.row !== row.children[i])) row.append(...boxes.map((box) => box.row));
+    for (const [i, box] of boxes.entries()) {
+      box.checked = chosen.includes(box.value);
+      if (ordered) [box.arrows[0].disabled, box.arrows[1].disabled] = [i === 0, i === boxes.length - 1];
+      if (ordered) box.disabled = box.checked ? chosen.length === 1 : chosen.length >= MOST_TYPES;
+      else box.parentElement.hidden = !listOf(inputs.favoriteTypes).includes(box.value);
+    }
+    if (ordered) inputs.favoriteFilter?.oninput?.();
+  };
+  return row;
+}
+
 for (const [title, fields] of Object.entries(GROUPS)) {
   const set = document.createElement("fieldset");
   set.append(Object.assign(document.createElement("legend"), { textContent: title }));
@@ -388,13 +467,13 @@ for (const [title, fields] of Object.entries(GROUPS)) {
   set.append(box);
   for (const [key, text, type, range] of fields) {
     // A label would pass clicks beside the buttons on to the first one
-    const label = document.createElement(type === "swatches" || range?.buttons ? "div" : "label");
+    const label = document.createElement(["swatches", "types"].includes(type) || range?.buttons ? "div" : "label");
     label.className = ["gridSpeed", "photoTime", "fadeTime", "gridSize"].includes(key) ? "field stacked" : "field";
     let input;
     if (Array.isArray(type)) {
       input = document.createElement("select");
       for (const [value, name] of type) input.add(new Option(name, value));
-    } else if (type === "swatches") {
+    } else if (["swatches", "types", "order"].includes(type)) {
       input = Object.assign(document.createElement("input"), { type: "hidden" });
     } else {
       input = Object.assign(document.createElement("input"), { type });
@@ -425,12 +504,21 @@ for (const [title, fields] of Object.entries(GROUPS)) {
       };
       label.append(output, row);
     }
+    if (type === "types") label.append(typeBoxes(input, key, text));
+    if (type === "order") {
+      input.isList = label.hidden = true;
+      input.oninput = () => inputs.favoriteTypes?.oninput?.();
+    }
     if (range?.buttons) input.setAttribute("aria-label", text);
     label.append(range?.buttons ? withButtons(input, text) : input);
     box.append(label);
   }
   $("fields").append(set);
   sections[title] = set;
+  if (title === "Favorites") {
+    set.append(Object.assign(document.createElement("p"), { className: "hint", textContent:
+      "A click on the symbol of a photo goes through the types in use, in this order. The menus have the same order. Photos keep the types that you turn off, but don't show them. Show only is for the slideshow and the favorites page of the gallery. With nothing chosen, everything shows. Each screen can change that in its menu at the top left." }));
+  }
   if (title === "Phones and tablets") {
     box.classList.add("pair");
     set.append(Object.assign(document.createElement("p"), { className: "hint", textContent:
@@ -507,7 +595,7 @@ function showLayout() {
   transition.exact = isGrid && chosen === "crossfade" ? chosen : undefined;
   transition.value = transition.exact ? "fade" : chosen;
 }
-const SERVER_ONLY = ["cacheLimit", "maxImageSize", "rescanSeconds", "photosProcessed", "destructive"]; // shared by all screens
+const SERVER_ONLY = ["cacheLimit", "maxImageSize", "rescanSeconds", "photosProcessed", "destructive", "favoriteOrder", "favoriteTypes"]; // shared by all screens
 
 let data = null; // the server's last answer
 let sourceEdits = {}; // name: on or off, not saved yet
@@ -761,10 +849,11 @@ $("login").onsubmit = async (event) => {
 $("settings").onsubmit = async (event) => {
   event.preventDefault();
   const changes = {};
+  const toSend = (input) => (input.isList ? listOf(input) : read(input));
   for (const [key, input] of Object.entries(inputs)) {
     if (target && SERVER_ONLY.includes(key)) continue;
     // Only what was changed, so that a screen follows the shared settings otherwise
-    if (read(input) !== input.shown) changes[key] = read(input);
+    if (read(input) !== input.shown) changes[key] = toSend(input);
   }
   const sourcesOff = changedSources();
   const defaultSource = defaultEdit === data.settings.defaultSource ? undefined : defaultEdit;
@@ -774,7 +863,7 @@ $("settings").onsubmit = async (event) => {
   if (!target) return run("settings", changes, done);
   // These aren't part of a screen's settings, so they are saved on their own
   const shared = SERVER_ONLY.filter((key) => read(inputs[key]) !== inputs[key].shown)
-    .map((key) => [key, read(inputs[key])]);
+    .map((key) => [key, toSend(inputs[key])]);
   if (sourcesOff) shared.push(["sourcesOff", sourcesOff]);
   if (defaultSource !== undefined) shared.push(["defaultSource", defaultSource]);
   const saved = await run("device", { id: target, name: $("name").value, settings: changes }, done);

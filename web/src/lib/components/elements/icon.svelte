@@ -9,6 +9,8 @@
 		title?: string | null;
 		desc?: string;
 		flipped?: boolean;
+		/** Only its lines */
+		outlined?: boolean;
 		class?: string;
 		viewBox?: string;
 		role?: AriaRole;
@@ -24,6 +26,7 @@
 		title = null,
 		desc = '',
 		flipped = false,
+		outlined = false,
 		class: className = '',
 		viewBox = '0 0 24 24',
 		role = 'img',
@@ -48,5 +51,9 @@
 	{#if desc}
 		<desc>{desc}</desc>
 	{/if}
-	<path d={path} fill={color} />
+	{#if outlined}
+		<path d={path} fill="none" stroke={color} stroke-width="1.5" stroke-linejoin="round" />
+	{:else}
+		<path d={path} fill={color} />
+	{/if}
 </svg>

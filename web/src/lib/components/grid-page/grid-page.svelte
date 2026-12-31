@@ -7,7 +7,7 @@
 	import { enter, leave, pickKind, type Kind } from '$lib/constants/transitions';
 	import { gridTiming } from '$lib/constants/timing';
 	import { gridPhotoCount } from '$lib/stores/grid.store';
-	import { followHearts } from '$lib/hooks/favoritesOnly';
+	import { followFavorites } from '$lib/hooks/favoriteFilter';
 	import { removedPhotos, showPause, slideshowWaits } from '$lib/stores/viewer.store';
 	import { authSecretStore, clientIdentifierStore } from '$lib/stores/persist.store';
 	import { applyBaseFontSize } from '$lib/hooks/useTheme';
@@ -641,7 +641,7 @@
 
 	// Photos on screen stay until it is their turn to change
 	onMount(() =>
-		followHearts(
+		followFavorites(
 			() => [...queue, ...ready.map((photo) => photo.asset)].map(({ id }) => id),
 			(gone) => {
 				queue = queue.filter(({ id }) => !gone.has(id));

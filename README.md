@@ -175,10 +175,9 @@ Either way:
 
 - **Undo:** a line at the bottom lets you put it back, for 2 seconds on a large photo and 3 in the gallery. It stays
   while the mouse is on it.
-- **Undelete:** a trash symbol with a number shows at the top left when the mouse comes close to that corner, or after
-  the Tab key, unless there is nothing to put back. In the gallery and on a touch screen, it shows together with the menu
-  button. It opens a list of the last 50 deleted photos, each with an
-  Undelete button. Those that were deleted together are one entry. The list fades out like the quick settings do. The **Deleted photos** button
+- **Undelete:** open the [filter menu](#filter-menu) with the magnifying glass at the top left, and press **Deleted photos** at its
+  bottom. It is there if there is something to put back, and lists the last 50 deleted photos, each with an
+  Undelete button. Those that were deleted together are one entry. The **Deleted photos** button
   on the admin page opens the same list while Destructive mode is on. **Clear list** beside it empties the list
   at once. The photos stay in your folder for deleted photos, but you can then only move them back by hand.
 - A photo goes back to its old folder, which is made again if needed. It is never put over another file.
@@ -262,18 +261,32 @@ Move the mouse or tap the slideshow, then open the menu at the top right.
 
 ![The quick settings menu over a grid of photos](docs/quick-settings.jpg)
 
-It changes the layout, timing or grid, transition, background, accent color, border size, zoom, pan, cropping,
-[only favorites](#play-only-favorites) and Day / Night mode, for that screen only. The buttons beside the screen's name are Full screen (in
+It changes the layout, timing or grid, transition, background, accent color, border size, zoom, pan, cropping
+and Day / Night mode, for that screen only. The buttons beside the screen's name are Full screen (in
 browsers that allow it), Day / Night mode, and Settings, which opens the admin page.
 
-**The shield** shows only the photos of one source on that screen, until you click it again. It appears after
+### Filter menu
+
+The magnifying glass at the top left opens a menu for what this screen shows. With a
+mouse, it shows in the slideshow and on a large photo when you come close to that corner, or after the Tab key. In the gallery and on
+a touch screen, it shows together with the menu button. On a keyboard, press and let go of Alt to open or close the menu. A dot on it means that a filter is on where you are. The menu fades out like the
+quick settings do. It has, from top to bottom:
+
+- **The shield,** which shows only the default source, as described below. Its row is red while it is on.
+- **A switch for each type of [favorites](#favorites)** in use, in the slideshow and on the favorites page of the gallery.
+  See [Filter by type](#filter-by-type).
+- **[Deleted photos](#delete-photos),** to put them back, if there are any. Press it to open or close the list.
+
+#### The shield
+
+It shows only the photos of one source on that screen, until you click it again. It appears after
 you mark a source as Default on the [admin page](#photos-and-image-cache). All other photos leave the
 screen at once, and back can't return to them. If the default source has no photos, the screen says so
 instead of showing others. It works even if that source is turned off for the normal slideshow.
 
 A right click on the slideshow or the gallery, the back button on the side of a mouse (except in the gallery),
 three quick presses of Escape, or three quick taps in one place on a touch screen turn the shield on too. In the gallery, two quick presses of Escape do that at "All folders" and in the favorites. Inside a
-folder, each press only goes up one. The shield's button in the menu turns it off, and so does holding Ctrl, Shift and
+folder, each press only goes up one. The shield's switch in the filter menu turns it off, and so does holding Ctrl, Shift and
 the left mouse button for 3 seconds, while a ring fills around a shield at the mouse. On a touch screen, hold two fingers
 still for 3 seconds, in the slideshow or the gallery. The ring shows above them. While no source is marked as Default, the right click and the back button do what
 they usually do in the browser.
@@ -292,8 +305,10 @@ To always open a screen with the shield on, use this address:
 
 The shield then stays on for that screen, also at the normal address, until you turn it off.
 
-With only one [photo folder](#photo-sources), there is no shield: its button, its shortcuts and the Default choice
+With only one [photo folder](#photo-sources), there is no shield: its switch, its shortcuts and the Default choice
 are hidden, and screens that had it turned on show all photos. A folder that is turned off counts too.
+
+### Pinching
 
 On a phone or tablet, **pinch** the slideshow to change the layout without the menu: single, split, triple and
 quad view, then the grid from large to small frames. Fingers together shows more photos, and apart fewer. A
@@ -320,7 +335,7 @@ the [favorites](#favorites) if you opened it there. To
 pass several photos at once on a touch screen, drag sideways and keep your finger down. A label shows where you
 are in the folder.
 With a mouse, the **scroll wheel** goes to the next or previous photo, and there are arrows at both sides. Each arrow and
-button shows when the mouse comes close to it. **F** makes the photo a [favorite](#favorites), or no longer one. On a touch
+button shows when the mouse comes close to it. **F** goes to the next type of [favorite](#favorites). On a touch
 screen, all buttons show for 2 seconds, and a tap on the photo brings them back. While they show, a tap closes the photo. A tap outside the
 photo always closes it. A double tap on the photo zooms in to that spot, and another one goes back to the normal size.
 A quick tap with two fingers closes it too. While it is zoomed in, the first one goes back to the normal size.
@@ -329,6 +344,13 @@ To look closer, hold Ctrl and turn the scroll wheel, or pinch, up to 8 times. Th
 size, pinching the fingers together closes the photo, and so do four clicks of the scroll wheel in a row, turning
 out with Ctrl. After zooming out to normal size, wait a moment first. Zooming loads your
 original file, so it can take a moment to get sharp.
+
+The **play button** at the bottom left goes through the same photos by itself, and starts over after the last one. Press
+it again to pause. Hold it for half a second to choose the transition (fade, slide, flip, scale or random) and how long
+each photo stays (1, 2 or 3 seconds). It starts with a fade and 2 seconds, and each browser remembers its own choice.
+Random never takes the same transition twice in a row.
+While it plays, the photo doesn't close by itself. The arrows and swiping still work, zooming pauses it, and closing the photo
+stops it. If a photo takes long to load, the one before it stays until it is ready.
 
 The "i" button at the bottom right, or the key I, shows the photo's folder and the one above it
 beside it. They stay on for the next photos too, until you press it again. Hold the right mouse button to see them only
@@ -355,14 +377,14 @@ while you look through your folders. The picture frame in the same place goes ba
   size of the one above.
 - **The "i" button** beside the slider shows or hides the names of folders and photos, like the
   key I. On touch screens,
-  the hearts and trash cans go with the names.
+  the symbols for favorites and the trash cans go with the names.
 - **The controls** are over the photos. With a mouse, they go away 1.6 seconds after you stop moving it, and
   the bar at the top only shows when you move near the top. On a touch screen,
   the bar goes away when you scroll down, and comes back when you scroll up or tap an empty spot. The slider and the "i"
   show while you scroll and for 1.6 seconds after. All of them stay while something is selected.
 - **To delete,** see [Delete photos](#delete-photos).
 - **To keep the best ones together,** see [Favorites](#favorites).
-- With [the shield](#quick-settings) on, only the default source is there. Sources that are turned off are not shown.
+- With [the shield](#the-shield) on, only the default source is there. Sources that are turned off are not shown.
 
 The first visit to a folder is slower, because its small copies are made then. While the server makes copies, a small
 text at the top says so.
@@ -392,36 +414,48 @@ While the opening picture shows, a button at the top of the screen opens the oth
 
 ### Favorites
 
-Give photos and folders a heart to find them again. Any screen with the access token can do this, and all screens share
-the same favorites.
+Mark photos and folders to find them again. There are 13 types: **Favorite** (heart), **Architecture** (building with
+columns), **Animals** (paw), **Events** (calendar), **Food & Drink** (fork and knife), **Jewelry** (ring), **Landscape** (mountains),
+**Macro** (flower), **Party** (party popper), **Portraits** (person), **Travel** (suitcase), **Transportation** (car) and **Fashion** (high heel).
+Choose one to seven of them under Favorites on the admin page, for all screens. At first, these are Favorite, Jewelry, Landscape and
+Transportation. The arrows there change the order, which counts for the presses on the symbol and in the menus. What was marked as Auto in
+an earlier version is now Transportation.
 
-- **In the gallery,** press the heart at the top left of a photo or folder. With a mouse, it shows when you point at it,
-  and on a touch screen while the "i" beside the slider is on. Those that have one show it filled.
-- **On an open photo,** press the heart at the top, or F on a keyboard.
-- **Several at once:** select them in the gallery and press the heart at the top right. If all of them already have one,
-  it takes the hearts away.
+Each photo or folder has one type at a time. Any screen with the access token can mark them, and all screens share the same marks.
 
-**Favorites** at the top right of the gallery shows only your favorites, folders first. On a phone, it is only a heart. The arrows on an open photo
-then go through the favorites. **All photos** takes the folders apart: it shows every photo with a heart and all photos
-inside of folders with one, each only once, by folder and file name. It lists at most 50,000. Each screen remembers which
-of the two it showed. With [the shield](#quick-settings) on, there are only favorites from the default source.
+- **In the gallery,** press the symbol at the top left of a photo or folder. Each press goes to the next type in use, and
+  after the last one to none. With a mouse, the symbol shows when you point at it,
+  and on a touch screen while the "i" beside the slider is on. Marked ones always show it filled.
+- **On an open photo,** press the symbol at the top. On a keyboard, F marks it as Favorite, J as Jewelry, P as Party and S as Fashion, if that
+  type is in use. The same key again removes the mark.
+- **Several at once:** select them in the gallery, press the symbol at the top right and choose a type or None.
+
+**Favorites** at the top right of the gallery shows only what is marked, folders first. On a phone, it is only a heart. The arrows on an open photo
+then go through the favorites. **All photos** takes the folders apart: it shows every marked photo and all photos
+inside of marked folders, each only once, by folder and file name. It lists at most 50,000. Each screen remembers which
+of the two it showed. With [the shield](#the-shield) on, there are only favorites from the default source.
 Turning it on or off keeps you in the favorites.
 
-A heart belongs to the name and folder of a photo. If you move or rename it outside of Alpvio, it loses its heart.
+If you turn off a type on the admin page, its photos keep it, but it doesn't show and can't be filtered by. Turn it on
+again to get it back. Giving such a photo another type replaces the old one.
+
+A mark belongs to the name and folder of a photo. If you move or rename it outside of Alpvio, it loses its mark.
 Deleting it in Alpvio and putting it back keeps it. Your photo folders aren't changed: the list is in
-`favorites.json` in your `/config` folder.
+`favorites.json` in your `/config` folder. If you go back to an older version, copy that file first: the first mark you change there removes the types that it doesn't know.
 
-#### Play only favorites
+#### Filter by type
 
-Turn on **Only favorites** in the slideshow's [quick settings](#quick-settings) for one screen, or on the admin page for
-all screens or one. **Play** on the favorites page of the gallery turns it on too, and goes to the slideshow.
+Turn on one or more types in the [filter menu](#filter-menu) for one screen, or under "Show only" on the admin page for
+all screens or one. With all of them off, everything shows. The slideshow and the favorites page of the gallery share the filter:
 
-It plays every photo with a heart and all photos inside of folders with one, in random order, and none repeats before all
-have been shown. A grid with more frames than that repeats some. New hearts join in, and photos that lose theirs drop
-out, without a reload: at once on the screen where you change them, and within a minute on others.
+- **The slideshow** plays the photos of these types and all photos inside of folders marked with them, in random order, and none repeats before all
+  have been shown. A grid with more frames than that repeats some. New ones join in, and photos that no longer match drop
+  out, without a reload: at once on the screen where you change them, and within a minute on others. The arrows on a large photo
+  stay within them too. If nothing matches, all photos play, or with the shield on, all of the default source.
+- **The favorites page** shows the photos and folders marked with these types. It has no switch for the type Favorite
+  and ignores it. **Play** there goes to the slideshow with the types that are on, or with all types.
 
-Without any favorites, all photos play. With the shield on, only favorites from the default source play, or all photos of
-that source if it has none.
+The folders of the gallery always show everything.
 
 ### Back, pause and forward
 
@@ -461,7 +495,7 @@ These settings on the admin page are shared by all screens:
 - **Photo sources:** which of your [photo folders](#photo-sources) are shown. New ones start turned on, and
   at least one has to stay on. After you turn one off, screens may still show photos that were already in
   their list. Reload a screen to stop that at once. Photos of a source you turn on are mixed in right away.
-- **Default:** the one source that screens show while the [shield](#quick-settings) in their quick settings is on.
+- **Default:** the one source that screens show while the [shield](#the-shield) in their filter menu is on.
 - **Check for new photos every:** from 10 seconds to 24 hours, 5 minutes at first. "Rescan photos now"
   does it at once.
 - **Max image size:** the longest edge of a resized copy, from 256 to 7680 pixels, 2560 at first.
@@ -514,7 +548,7 @@ The admin page is the easiest way to change settings. They are stored in `/confi
 | `devices.json` | The screens, with their names and own settings |
 | `sessions.json` | Admin sign-ins, stored as hashes and not as passwords |
 | `deleted.json`, `deleted-together/` | The list of deleted photos that can be put back |
-| `favorites.json` | The photos and folders with a heart |
+| `favorites.json` | The marked photos and folders |
 | `cache/` | Resized copies of photos. It is safe to delete them |
 
 ### Layout and timing
@@ -552,7 +586,9 @@ The admin page is the easiest way to change settings. They are stored in `/confi
 | `gallerySize` | `8` | 2 to 24, the number of photos along the longer side of the screen, at "All folders" and in folders without a size of their own. Small screens show fewer: phones at most 5 along their shorter side, others as many as are at least 98 pixels wide |
 | `galleryNames` | `true` | Shows the names of folders and photos in the gallery |
 | `favoritesFlat` | `false` | Shows all photos in the [favorites](#favorites), without their folders |
-| `favoritesOnly` | `false` | The slideshow [plays only favorites](#play-only-favorites) |
+| `favoriteTypes` | `["favorite", "jewelry", "landscape", "transportation"]` | The one to seven [types of favorites](#favorites) in use, also `architecture`, `animals`, `events`, `food`, `macro`, `party`, `portraits`, `travel` and `shoes` (Fashion) |
+| `favoriteOrder` | `[]` | The order of the types, or the one above if empty. Types that are missing come last |
+| `favoriteFilter` | `[]` | The types that a screen [shows only](#filter-by-type), or everything if empty |
 
 ### Transitions
 

@@ -1,12 +1,14 @@
 <script lang="ts">
 	import * as api from '$lib/index';
-	import { onMount, untrack } from 'svelte';
-	import { mdiClose, mdiTrashCanOutline } from '@mdi/js';
+	import { onMount, tick, untrack } from 'svelte';
+	import { mdiChevronDown, mdiChevronUp, mdiClose, mdiMagnify, mdiShieldCheck, mdiShieldOutline } from '@mdi/js';
 	import Icon from './icon.svelte';
+	import { favoriteTypes, pageFilter } from '$lib/constants/favorites';
 	import { isNear } from '$lib/constants/near';
 	import { watchMouse } from '$lib/hooks/mouseOver';
-	import { shieldPending } from '$lib/stores/shield.store';
-	import { deletingMany, galleryOpen, menuButtonShown, photoDeleted, removedPhotos, undoLineShown, viewedPhoto } from '$lib/stores/viewer.store';
+	import { configStore } from '$lib/stores/config.store';
+	import { shieldPending, shieldPressed, shieldProblem } from '$lib/stores/shield.store';
+	import { deletingMany, galleryOpen, inFavorites, menuButtonShown, photoDeleted, removedPhotos, undoLineShown, viewedPhoto } from '$lib/stores/viewer.store';
 
 	interface Props {
 		/** Shows a photo that was put back with Undo */
@@ -39,14 +41,47 @@
 	let onLine = false;
 	let lineTimer: number | undefined;
 
-	// The symbol at the top left, and its list
+	// The symbol at the top left, and its menu: the shield, the filter and the list of deleted photos
 	let count = $state(0);
 	// In the slideshow, a mouse has to come close to it. A finger or the Tab key shows it with the menu button.
 	let mouseAway = $state(!window.matchMedia('(hover: none)').matches);
 	const MIDDLE = 1.8; // of the symbol, in rem from both edges
+	const canPutBack = $derived(count > 0 && $shieldPending === undefined);
+
+	const shield = $derived($shieldPending ?? !!$configStore.defaultOnly);
+	const hasShield = $derived(!!$configStore.defaultSource || shield);
+	// The folders of the gallery always show everything, and on the favorites page all photos are favorites
+	const inUse = $derived(favoriteTypes($configStore.favoriteTypes));
+	const types = $derived(!$galleryOpen ? inUse : $inFavorites ? inUse.filter(({ id }) => id !== 'favorite') : []);
+	let wanted: string[] | undefined = $state.raw(); // the filter, until it is saved
+	const filter = $derived(wanted ?? $configStore.favoriteFilter ?? []);
+	const names = $derived(types.filter(({ id }) => filter.includes(id)).map(({ name }) => name).join(', '));
 	const symbolVisible = $derived(
-		(symbol ?? ($menuButtonShown && ($galleryOpen || !mouseAway))) && count > 0 && $shieldPending === undefined
+		(symbol ?? ($menuButtonShown && ($galleryOpen || !mouseAway))) && (hasShield || types.length > 0 || canPutBack)
 	);
+	let filterProblem = $state('');
+	let savingFilter = false;
+
+	async function toggleType(type: string) {
+		onActivity();
+		filterProblem = '';
+		wanted = inUse.map(({ id }) => id).filter((id) => filter.includes(id) !== (id === type));
+		if (savingFilter) return;
+		savingFilter = true;
+		try {
+			// Again if another one was pressed meanwhile
+			for (let saved; wanted && saved !== wanted; ) {
+				saved = wanted;
+				const config = await api.saveDeviceSettings({ favoriteFilter: saved });
+				if (saved === wanted) configStore.ps(config);
+			}
+		} catch (err) {
+			filterProblem = `Not saved. ${(err as Error).message}`;
+		} finally {
+			wanted = undefined;
+			savingFilter = false;
+		}
+	}
 
 	function onPointer(event: PointerEvent) {
 		if (event.pointerType === 'touch') return (mouseAway = false);
@@ -59,6 +94,7 @@
 	}
 	let countedAt = -Infinity;
 	let open = $state(false);
+	let listOpen = $state(false); // the deleted photos, at the end of the menu
 	let items: api.DeletedPhoto[] = $state.raw([]);
 	let problem = $state('');
 	let fading = $state(false);
@@ -72,7 +108,7 @@
 		undoMs = UNDO_MS;
 		showLine('undo', undoMs);
 		count = total;
-		if (open) load();
+		if (open && listOpen) load();
 	}
 
 	$effect(() => {
@@ -119,7 +155,7 @@
 			now.kind === 'delete'
 				? new Set([...$removedPhotos, ...ids])
 				: new Set([...$removedPhotos].filter((id) => !ids.has(id)));
-		if (open) load();
+		if (open && listOpen) load();
 		return now;
 	}
 
@@ -176,9 +212,11 @@
 		if (performance.now() - countedAt < COUNT_MS) return;
 		countedAt = performance.now();
 		try {
+			const current = shieldChanges;
 			const total = await api.countDeletedPhotos();
+			if (current !== shieldChanges) return;
 			if (total === undefined) countedAt = Infinity; // not signed in, until the page is loaded again
-			if ($shieldPending === undefined) count = total ?? 0;
+			count = total ?? 0;
 		} catch (err) {
 			console.warn('Could not count the deleted photos:', err);
 		}
@@ -225,7 +263,6 @@
 		problem = '';
 		try {
 			await putBack(item);
-			if (!items.length) close();
 		} catch (err) {
 			problem = (err as Error).message;
 		} finally {
@@ -235,20 +272,34 @@
 	}
 
 	async function load() {
+		const current = shieldChanges;
 		try {
-			items = await api.getDeletedPhotos();
+			const answer = await api.getDeletedPhotos();
+			if (current !== shieldChanges) return;
+			items = answer;
 			count = items.length;
 		} catch (err) {
-			problem = (err as Error).message;
+			if (current === shieldChanges) problem = (err as Error).message;
 		}
 	}
 
-	async function toggle() {
+	function toggle() {
 		if (open) return close();
-		problem = '';
-		await load();
+		problem = filterProblem = '';
+		listOpen = false;
+		items = [];
 		open = true;
 		onActivity();
+	}
+
+	async function toggleList() {
+		onActivity();
+		listOpen = !listOpen;
+		if (!listOpen) return;
+		problem = '';
+		await load();
+		await tick();
+		root.querySelector('#deleted-list')?.scrollIntoView({ block: 'nearest' });
 	}
 
 	function close() {
@@ -294,7 +345,7 @@
 				if (!blob || gone) return;
 				image.src = url = URL.createObjectURL(blob);
 			},
-			{ root: image.closest('#deleted-list'), rootMargin: '200px' }
+			{ root: image.closest('#filter-menu'), rootMargin: '200px' }
 		);
 		observer.observe(image);
 		return {
@@ -306,11 +357,15 @@
 		};
 	}
 
-	// The shield decides what is in the list
+	// The shield decides what is in the list, so an answer from before it has changed no longer counts
+	let shieldChanges = 0;
 	$effect(() => {
-		if ($shieldPending === undefined) return;
+		if ($shieldPending === undefined) {
+			if (untrack(() => open && listOpen)) load();
+			return;
+		}
+		shieldChanges++;
 		if (untrack(() => line) !== 'job') hideLine();
-		open = fading = false;
 		items = [];
 		count = 0;
 		countedAt = -Infinity;
@@ -345,14 +400,47 @@
 		close();
 	}
 
+	// The Alt key opens and closes the menu when it is let go, unless anything else was done while it was down
+	let altAlone = false;
+	const notAlone = () => (altAlone = false);
+
+	function onAltDown(event: KeyboardEvent) {
+		if (event.key !== 'Alt') return notAlone();
+		if (!event.repeat) {
+			altAlone =
+				!event.ctrlKey && !event.shiftKey && !event.metaKey && !document.querySelector('dialog[open]');
+		}
+		if (altAlone) event.preventDefault(); // else some browsers go to their own menu
+	}
+
+	async function onAltUp(event: KeyboardEvent) {
+		if (event.key !== 'Alt' || !altAlone) return;
+		altAlone = false;
+		event.preventDefault();
+		const hasContent = () => hasShield || types.length > 0 || canPutBack;
+		if (!open && !canPutBack) {
+			// The number may not have been asked for yet
+			if (hasContent()) updateCount();
+			else await updateCount();
+		}
+		if (open || hasContent()) toggle();
+	}
+
 	onMount(() => {
+		const others = ['pointerdown', 'wheel', 'blur'];
+		for (const name of others) window.addEventListener(name, notAlone, { capture: true, passive: true });
+		window.addEventListener('keydown', onAltDown, true);
+		window.addEventListener('keyup', onAltUp, true);
 		window.addEventListener('pointerdown', onPress, true);
 		window.addEventListener('click', onClick, true);
 		window.addEventListener('keydown', onKey, true);
-		const inList = (element: Element) => !!element.closest('#deleted-list, #deleted-photos');
+		const inList = (element: Element) => !!element.closest('#filter-menu, #filter-button');
 		const stopWatching = watchMouse(inList, onMouseOver);
 		return () => {
 			stopWatching();
+			for (const name of others) window.removeEventListener(name, notAlone, true);
+			window.removeEventListener('keydown', onAltDown, true);
+			window.removeEventListener('keyup', onAltUp, true);
 			window.removeEventListener('pointerdown', onPress, true);
 			window.removeEventListener('click', onClick, true);
 			window.removeEventListener('keydown', onKey, true);
@@ -406,33 +494,93 @@
 	{#if symbolVisible || open}
 		<button
 			type="button"
-			id="deleted-photos"
+			id="filter-button"
 			class="fixed top-3 left-3 z-1150 grid size-[2.1rem] cursor-pointer place-items-center rounded-lg bg-frame-secondary/50 text-frame-primary before:absolute before:-inset-[0.45rem] hover:bg-frame-secondary/80 pointer-coarse:before:-inset-[0.6rem]"
-			aria-label={open ? 'Close the deleted photos' : `Deleted photos: ${count}`}
+			aria-label={open ? 'Close the filter menu' : names ? `Filter: ${names}` : 'Filter menu'}
 			aria-expanded={open}
-			title="Deleted photos"
+			title={names ? `Filter: ${names}` : 'Filter menu'}
 			onmousedown={keepFocus}
 			onclick={toggle}
 		>
-			<Icon path={open ? mdiClose : mdiTrashCanOutline} size="1.4rem" ariaHidden />
-			{#if !open}<span class="count">{count}</span>{/if}
+			<Icon path={open ? mdiClose : mdiMagnify} size="1.4rem" ariaHidden />
+			{#if names && !open}<span class="dot"></span>{/if}
 		</button>
 	{/if}
 
 	{#if open}
 		<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 		<div
-			id="deleted-list"
+			id="filter-menu"
 			role="dialog"
-			aria-label="Deleted photos"
+			aria-label="Filter"
 			tabindex="-1"
 			class:fading
-			class="fixed top-16 left-3 z-1150 max-h-[calc(100dvh-5rem)] w-96 max-w-[calc(100vw-1.5rem)] overflow-y-auto overscroll-contain rounded-xl bg-frame-panel/75 backdrop-blur-[10px] p-4 text-frame-panel-text shadow-2xl"
+			class="fixed top-16 left-3 z-1150 max-h-[calc(100dvh-5rem)] flex w-96 max-w-[calc(100vw-1.5rem)] flex-col gap-4 overflow-y-auto overscroll-contain rounded-xl bg-frame-panel/75 backdrop-blur-[10px] p-4 text-frame-panel-text shadow-2xl"
 			onpointermove={onPointerMove}
 			onscroll={onActivity}
 			onwheel={onActivity}
 		>
-			<h2 class="text-lg font-semibold">Deleted photos</h2>
+			{#if hasShield}
+				<button
+					type="button"
+					id="shield"
+					class="switch"
+					role="switch"
+					aria-checked={shield}
+					onmousedown={keepFocus}
+					onclick={() => {
+						onActivity();
+						$shieldPressed = true;
+					}}
+				>
+					<Icon path={shield ? mdiShieldCheck : mdiShieldOutline} size="1.6rem" class="flex-none" ariaHidden />
+					<span class="flex-auto">Only show the default source</span>
+					<span class="track"></span>
+				</button>
+				{#if $shieldProblem}<p role="alert" class="text-sm font-semibold">{$shieldProblem}</p>{/if}
+			{/if}
+			{#if types.length}
+			<div>
+			<h2 class="text-lg font-semibold">Show only</h2>
+			<div class="mt-2 flex flex-col gap-2">
+				{#each types as { id, name, icon } (id)}
+					<button
+						type="button"
+						class="switch"
+						role="switch"
+						data-type={id}
+						aria-checked={filter.includes(id)}
+						onmousedown={keepFocus}
+						onclick={() => toggleType(id)}
+					>
+						<Icon path={icon} size="1.6rem" class="flex-none" ariaHidden />
+						<span class="flex-auto">{name}</span>
+						<span class="track"></span>
+					</button>
+				{/each}
+			</div>
+			<p id="filter-hint" role="status" class="mt-2 text-sm opacity-75">
+				{#if !names}
+					{$galleryOpen ? 'All are off, so everything you marked shows.' : 'All are off, so everything shows on this screen.'}
+				{:else if $galleryOpen}
+					Only what is marked with these shows here, and in the slideshow.
+				{:else if $configStore.noFavorites && !wanted}
+					No photos{shield ? ' in the default source' : ''} are marked with these yet, so the slideshow plays {shield ? 'everything in it' : 'all photos'}.
+				{:else}
+					The slideshow plays only photos marked with these.
+				{/if}
+			</p>
+			{#if filterProblem}<p role="alert" class="mt-2 text-sm font-semibold">{filterProblem}</p>{/if}
+			</div>
+			{/if}
+			{#if canPutBack || (listOpen && problem)}
+			<div id="deleted-photos">
+			<button type="button" class="switch" aria-expanded={listOpen} onmousedown={keepFocus} onclick={toggleList}>
+				<span class="flex-auto">Deleted photos ({count.toLocaleString()})</span>
+				<Icon path={listOpen ? mdiChevronUp : mdiChevronDown} size="1.6rem" class="flex-none" ariaHidden />
+			</button>
+			{#if listOpen}
+			<div id="deleted-list">
 			{#if problem}<p role="alert" class="mt-2 text-sm font-semibold">{problem}</p>{/if}
 			<ul class="mt-2 flex flex-col gap-2">
 				{#each items as { id, name, folder, files: number } (id)}
@@ -453,10 +601,12 @@
 							Undelete
 						</button>
 					</li>
-				{:else}
-					<li>Nothing to put back.</li>
 				{/each}
 			</ul>
+			</div>
+			{/if}
+			</div>
+			{/if}
 		</div>
 	{/if}
 </div>
@@ -466,8 +616,66 @@
 		opacity: 0;
 		transition: opacity 2.25s linear;
 	}
-	#deleted-list {
+	#filter-menu {
 		touch-action: pan-y;
+	}
+	.switch {
+		display: flex;
+		align-items: center;
+		gap: 0.75rem;
+		width: 100%;
+		min-height: 2.75rem;
+		padding: 0.35rem 0.75rem;
+		border-radius: 0.5rem;
+		text-align: left;
+		cursor: pointer;
+		background: color-mix(in srgb, currentColor 14%, transparent);
+	}
+	#shield[aria-checked='true'] {
+		background: #8e3b3b;
+		color: #fff;
+	}
+	#shield[aria-checked='true'] .track {
+		background: #fff;
+	}
+	#shield[aria-checked='true'] .track::after {
+		background: #8e3b3b;
+	}
+	.track {
+		position: relative;
+		flex: none;
+		width: 2.4rem;
+		height: 1.35rem;
+		border-radius: 1rem;
+		background: color-mix(in srgb, currentColor 30%, transparent);
+	}
+	.track::after {
+		position: absolute;
+		top: 0.2rem;
+		left: 0.2rem;
+		width: 0.95rem;
+		height: 0.95rem;
+		border-radius: 50%;
+		background: var(--panel-text-color);
+		content: '';
+		transition: translate 0.15s;
+	}
+	[aria-checked='true'] .track {
+		background: var(--panel-accent-color);
+	}
+	[aria-checked='true'] .track::after {
+		background: var(--panel-color);
+		translate: 1.05rem;
+	}
+	.dot {
+		position: absolute;
+		top: -0.15rem;
+		right: -0.15rem;
+		width: 0.65rem;
+		height: 0.65rem;
+		border-radius: 50%;
+		background: var(--panel-text-color);
+		box-shadow: 0 0 0 1px var(--panel-color);
 	}
 	/* Above the trash can of a large photo, with a gap so that nobody presses the wrong one */
 	#undo-line {
@@ -507,19 +715,5 @@
 		border-radius: 0.4rem;
 		object-fit: cover;
 		background: color-mix(in srgb, currentColor 14%, transparent);
-	}
-	.count {
-		position: absolute;
-		top: -0.4rem;
-		right: -0.4rem;
-		min-width: 1.15rem;
-		padding: 0 0.25rem;
-		border-radius: 1rem;
-		background: var(--panel-color);
-		color: var(--panel-text-color);
-		box-shadow: 0 0 0 1px color-mix(in srgb, currentColor 35%, transparent);
-		font-size: 0.7rem;
-		line-height: 1.15rem;
-		text-align: center;
 	}
 </style>

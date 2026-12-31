@@ -1,20 +1,22 @@
 <script lang="ts">
 	import * as api from '$lib/index';
-	import { onMount, untrack } from 'svelte';
-	import { mdiChevronLeft, mdiChevronRight, mdiHeart, mdiInformationVariant, mdiTrashCanOutline } from '@mdi/js';
+	import { onMount, tick, untrack } from 'svelte';
+	import { mdiChevronLeft, mdiChevronRight, mdiInformationVariant, mdiPause, mdiPlay, mdiTrashCanOutline } from '@mdi/js';
 	import DeletedPhotos from './deleted-photos.svelte';
-	import Heart from './heart.svelte';
+	import Mark from './mark.svelte';
+	import { markLabel, nextMark, typeOfKey, type FavoriteType } from '$lib/constants/favorites';
+	import PlayMenu from './play-menu.svelte';
 	import Icon from './icon.svelte';
 	import { cubicOut } from 'svelte/easing';
 	import { fade } from 'svelte/transition';
 	import { galleryState, onStep } from '$lib/hooks/galleryHistory';
 	import { isNear } from '$lib/constants/near';
-	import { isMouseWheel, MAC_NOTCH, RED_MS, wheelClicks, WHEEL_CLOSES, WHEEL_PAUSE_MS, WHEEL_ROW_MS } from '$lib/constants/pinch';
-	import { SPIRAL_MS, spiral } from '$lib/constants/spiral';
+	import { pickPlay, PLAY_MS, playDelays, playFrames, playTransitions, type PlayKind } from '$lib/constants/play';
+	import { isMouseWheel, MAC_NOTCH, RED_MS, TRASH_MS, wheelClicks, WHEEL_CLOSES, WHEEL_PAUSE_MS, WHEEL_ROW_MS } from '$lib/constants/pinch';
 	import { configStore } from '$lib/stores/config.store';
-	import { authSecretStore, clientIdentifierStore } from '$lib/stores/persist.store';
+	import { authSecretStore, clientIdentifierStore, playDelayStore, playTransitionStore } from '$lib/stores/persist.store';
 	import { shieldPending } from '$lib/stores/shield.store';
-	import { galleryOpen, heartChanged, inFavorites, namesHeld, removedPhotos, viewedPhoto, wheelTaken, type ViewedPhoto } from '$lib/stores/viewer.store';
+	import { galleryOpen, markChanged, inFavorites, namesHeld, playingPhotos, removedPhotos, viewedPhoto, wheelTaken, type ViewedPhoto } from '$lib/stores/viewer.store';
 
 	const LONG_PRESS_MS = 500;
 	const LONG_PRESS_MOVE = 10; // in pixels. More is not a press but a swipe.
@@ -26,6 +28,7 @@
 	const MAX_ZOOM = 8;
 	const CLOSING_PINCH = 0.7; // how much closer two fingers come to close a photo at its normal size
 	const MIN_DISTANCE = 40; // of two fingers. Closer together, they would count for too much.
+	const RETRY_MS = 5000; // while playing, when the next photo can't be loaded
 	const SETTLE_MS = 300; // a photo that has just appeared can't be deleted yet
 	const MESSAGE_MS = 6000;
 	const CONTROLS_MS = 2000; // like the symbols of the slideshow
@@ -90,6 +93,7 @@
 		url: string;
 		version: string;
 		ratio: number;
+		large?: boolean; // the largest one
 	}
 
 	let closable = false; // the press that opened the photo must not close it
@@ -117,37 +121,66 @@
 	let preview: Preview | undefined = $state.raw(); // a small copy, over the photo that is open
 	let position = $state(''); // such as 37 of 412
 
-	const lookAround = (id: string) => api.getPhotoAround(id, $galleryOpen && $inFavorites);
+	const lookAround = (id: string) => api.getPhotoAround(id, !$galleryOpen ? 'filter' : $inFavorites ? 'favorites' : 'folder');
 
-	let favorite: boolean | undefined = $state(); // once it is known
+	let mark: string | undefined = $state(); // the type of favorite that it is or empty for none, once it is known
 
-	async function toggleHeart() {
+	const changeMark = () => setMark((before) => nextMark(before, $configStore.favoriteTypes));
+
+	/** For a key: it gives the photo this type, or takes it away again */
+	function toggleMark({ id, name }: FavoriteType) {
+		if (!$configStore.favoriteTypes?.includes(id)) return say(`${name} isn't in use. Turn it on at the admin page.`);
+		setMark((before) => (before === id ? '' : id));
+	}
+
+	async function setMark(choose: (before: string) => string) {
 		const photo = $viewedPhoto;
-		if (photo && favorite === undefined) await around?.catch(() => {}); // the photo has just appeared
-		if (!photo || $viewedPhoto !== photo || favorite === undefined || invisible) return;
-		const on = !favorite;
-		favorite = on;
-		flashHeart(on);
+		if (photo && mark === undefined) await around?.catch(() => {}); // the photo has just appeared
+		if (!photo || $viewedPhoto !== photo || mark === undefined || invisible) return;
+		const before = mark;
+		const now = (mark = choose(before));
+		flashMark(!!now);
 		try {
-			await api.markFavorites([], [photo.id], on);
-			$heartChanged = { photo: photo.id, on };
+			await api.markFavorites([], [photo.id], now);
+			$markChanged = { photo: photo.id, mark: now };
 		} catch (err) {
-			if ($viewedPhoto !== photo) return;
-			favorite = !on;
+			if ($viewedPhoto !== photo || mark !== now) return;
+			mark = before;
 			flash = undefined;
 			say((err as Error).message);
 		}
 	}
 
-	// It shows for a moment when the key F has changed it, and is red after it was given
+	// It shows for a moment when a key has changed it, and is in its color after it was given
 	let flash: 'on' | 'off' | undefined = $state();
 	let flashTimer: number | undefined;
 
-	function flashHeart(on: boolean) {
+	function flashMark(on: boolean) {
 		flash = on ? 'on' : 'off';
 		window.clearTimeout(flashTimer);
 		flashTimer = window.setTimeout(() => (flash = undefined), RED_MS);
 	}
+
+	// Another filter also changes which photos are beside this one
+	const filterNow = $derived(`${$configStore.favoriteFilter} ${$configStore.favoriteTypes}`);
+	let filterBefore = '';
+	$effect(() => {
+		const changed = filterBefore && filterBefore !== filterNow;
+		filterBefore = filterNow;
+		const photo = $viewedPhoto;
+		if (!changed || !photo) return;
+		untrack(() => {
+			const asked = (around = lookAround(photo.id));
+			asked.then(
+				(names) => {
+					if ($viewedPhoto !== photo || around !== asked) return;
+					({ mark } = names);
+					others = !!names.next;
+				},
+				() => {}
+			);
+		});
+	});
 
 	let canDelete = $state(false);
 	let message = $state('');
@@ -170,12 +203,12 @@
 		$viewedPhoto = photo;
 		appeared();
 		if (isTouchDevice) showControls();
-		favorite = undefined;
+		mark = undefined;
 		around = lookAround(photo.id);
 		around.then(
 			({ next, ...names }) => {
 				if ($viewedPhoto !== photo) return;
-				favorite = names.favorite;
+				({ mark } = names);
 				others = !!next;
 				({ folder, parent } = names);
 			},
@@ -188,6 +221,9 @@
 	}
 
 	function close() {
+		$playingPhotos = playMenu = false;
+		stopPassing();
+		window.clearTimeout(holdTimer);
 		window.clearTimeout(closeTimer);
 		lastTap = undefined;
 		stopScrub();
@@ -286,23 +322,28 @@
 
 	function loadBeside(id: string) {
 		if (!loaded.has(id)) {
-			const copy = loadCopy(id, '&size=800');
+			// While playing, nothing should get sharper only after it has appeared
+			const large = $playingPhotos;
+			const copy = loadCopy(id, large ? '' : '&size=800').then((x) => ({ ...x, large }));
 			copy.catch(() => {});
 			loaded.set(id, copy);
 		}
 		return loaded.get(id)!;
 	}
 
+	function forget(id: string) {
+		loaded.get(id)?.then(({ url }) => URL.revokeObjectURL(url), () => {});
+		loaded.delete(id);
+	}
+
 	function keepOnly(ids: string[]) {
-		for (const [id, copy] of loaded) {
-			if (ids.includes(id)) continue;
-			loaded.delete(id);
-			copy.then(({ url }) => URL.revokeObjectURL(url), () => {});
+		for (const id of loaded.keys()) {
+			if (!ids.includes(id)) forget(id);
 		}
 	}
 
 	/** Goes to a photo of the same folder, and past those that can't be shown. Returns whether there was one. */
-	async function goTo(id: string, way: 'next' | 'previous') {
+	async function goTo(id: string, way: 'next' | 'previous', plays = false) {
 		const from = $viewedPhoto;
 		const still = () => $viewedPhoto === from && !invisible;
 		for (let tries = 0; id && id !== from?.id && tries < 20; tries++) {
@@ -316,16 +357,19 @@
 				loaded.delete(id);
 				flash = undefined;
 				const photo = { ...from!, id, src: copy.url, ratio: image.naturalWidth / image.naturalHeight };
+				stopPassing();
+				if (plays) pass();
 				$viewedPhoto = photo;
 				show(copy);
 				appeared();
-				loadLarge(photo);
-				favorite = undefined;
+				if (copy.large) failed = false;
+				else loadLarge(photo);
+				mark = undefined;
 				around = lookAround(id);
 				around.then(
 					({ next, previous, ...names }) => {
 						if ($viewedPhoto !== photo) return;
-						favorite = names.favorite;
+						({ mark } = names);
 						others = !!next;
 						({ folder, parent } = names);
 						keepOnly([next, previous]);
@@ -346,18 +390,115 @@
 		return false;
 	}
 
-	async function go(way: 'next' | 'previous') {
+	async function go(way: 'next' | 'previous', plays = false) {
 		if (busy || invisible || !around) return;
 		busy = true;
 		const photo = $viewedPhoto;
 		try {
 			const id = (await around)[way];
-			if ($viewedPhoto === photo && id && !(await goTo(id, way))) say('No other photo in this folder can be shown.');
+			if ($viewedPhoto === photo && id && !(await goTo(id, way, plays))) say('No other photo in this folder can be shown.');
 		} catch (err) {
 			if ($viewedPhoto) say((err as Error).message);
 		} finally {
 			busy = false;
 		}
+	}
+
+	// The play button goes through the same photos as the arrows. Holding it opens a menu, which it waits for.
+	let playMenu = $state(false);
+	const playDelay = $derived(playDelays.find((x) => x === Number($playDelayStore)) ?? 2);
+	const playTransition = $derived(playTransitions.find(([id]) => id === $playTransitionStore)?.[0] ?? 'fade');
+	let holdTimer: number | undefined;
+	let menuHeld = false; // this press has opened the menu, so its end is not a click
+
+	function togglePlay() {
+		if (menuHeld) return;
+		playMenu = false;
+		if ($playingPhotos) return ($playingPhotos = false);
+		if (zoom > 1) glideTo(1, { x: width / 2, y: height / 2 });
+		$playingPhotos = true;
+		const photo = $viewedPhoto;
+		around?.then(
+			({ next }) => {
+				if (!next || $viewedPhoto !== photo || busy) return;
+				forget(next); // a small copy
+				loadBeside(next);
+			},
+			() => {}
+		);
+	}
+
+	function holdPlay(event: PointerEvent) {
+		window.clearTimeout(holdTimer);
+		menuHeld = false;
+		if (event.button || !event.isPrimary) return;
+		holdTimer = window.setTimeout(() => {
+			if (gestured || invisible || !$viewedPhoto) return;
+			menuHeld = playMenu = true;
+		}, LONG_PRESS_MS);
+	}
+
+	// Each photo stays for the whole delay, also one that the arrows went to
+	$effect(() => {
+		const photo = $viewedPhoto;
+		const delay = 1000 * playDelay;
+		if (!photo || !$playingPhotos || playMenu) return;
+		let timer = 0;
+		let over = false;
+		const later = (ms: number) => {
+			if (!over) timer = window.setTimeout(next, ms);
+		};
+		async function next() {
+			if (busy || invisible || fingers.size || document.hidden) return later(delay);
+			try {
+				const { next: id } = await around!;
+				if (!id) return void ($playingPhotos = false);
+				await loadBeside(id).catch(() => {}); // goes past it then
+			} catch {
+				if (over) return;
+				around = lookAround(photo!.id); // the server may be back
+				return later(Math.max(delay, RETRY_MS));
+			}
+			if (over) return;
+			if (busy || invisible || fingers.size) return later(delay);
+			await go('next', true);
+			later(Math.max(delay, RETRY_MS)); // only if it is still the same photo
+		}
+		untrack(() => later(delay + (passing ? PLAY_MS : 0)));
+		return () => {
+			over = true;
+			window.clearTimeout(timer);
+		};
+	});
+
+	// The photo that leaves while the next one appears
+	let passing: { src: string; style: string } | undefined = $state.raw();
+	let picture: HTMLImageElement | undefined = $state();
+	let leaving: HTMLImageElement | undefined = $state();
+	let moves: Animation[] = [];
+	let lastKind: PlayKind | undefined;
+
+	function stopPassing() {
+		for (const move of moves) move.cancel();
+		moves = [];
+		passing = undefined;
+	}
+
+	/** Call it just before the photo changes */
+	async function pass() {
+		const { left, top, width: w, height: h } = box;
+		const photo = {
+			src: shown?.url ?? $viewedPhoto!.src,
+			style: `left: ${left}px; top: ${top}px; width: ${w}px; height: ${h}px`
+		};
+		passing = photo;
+		await tick();
+		if (passing !== photo || !picture || !leaving) return;
+		lastKind = pickPlay(playTransition, lastKind);
+		const frames = playFrames(still ? 'fade' : lastKind);
+		const options: KeyframeAnimationOptions = { duration: PLAY_MS, fill: 'both' };
+		moves = [leaving.animate(frames.old, options), picture.animate(frames.new, options)];
+		moves[1].onfinish = stopPassing;
 	}
 
 	// The wheel goes one photo for each click, also when it turns faster than they load
@@ -494,7 +635,7 @@
 	}
 
 	// Only the photo that is on screen, and never one that has just appeared
-	const isDeletable = () => canDelete && !busy && !invisible && performance.now() - shownAt > SETTLE_MS;
+	const isDeletable = () => canDelete && !busy && !invisible && !passing && performance.now() - shownAt > SETTLE_MS;
 
 	function deleteKey() {
 		if (canDelete) return remove();
@@ -507,7 +648,6 @@
 	interface Flying {
 		src: string;
 		style: string;
-		path: Keyframe[];
 	}
 	let flying: Flying[] = $state.raw([]); // several, when photos are deleted quickly
 	let gone: ViewedPhoto | undefined = $state.raw(); // hidden, because it is deleted or makes way for another one
@@ -518,24 +658,17 @@
 		const { left, top, width: w, height: h } = box;
 		const can = document.getElementById('delete-photo')?.getBoundingClientRect();
 		const trashY = can ? can.top + can.height / 2 : height - trashBottom;
+		const from = `translate(${place.x}px, ${place.y}px) scale(${zoom})`;
+		const to = `translate(${width / 2 - left - w / 2}px, ${trashY - top - h / 2}px) scale(${30 / Math.max(w, h)})`;
 		const flight = {
 			src: still ? '' : (preview?.url ?? shown?.url ?? photo.src),
-			style: `left: ${left}px; top: ${top}px; width: ${w}px; height: ${h}px`,
-			path: spiral(
-				{ ...place, zoom },
-				{ x: width / 2 - left - w / 2, y: trashY - top - h / 2, zoom: 30 / Math.max(w, h) },
-				2 * Math.max(w, h) * zoom
-			)
+			style: `left: ${left}px; top: ${top}px; width: ${w}px; height: ${h}px; --from: ${from}; --to: ${to}; animation-duration: ${TRASH_MS}ms`
 		};
 		const land = () => (flying = flying.filter((other) => other !== flight));
 		flying = [...flying, flight];
-		const landed = new Promise<void>((resolve) => window.setTimeout(resolve, still ? 0 : SPIRAL_MS));
-		window.setTimeout(land, SPIRAL_MS + 250); // the trash can stays a little longer
+		const landed = new Promise<void>((resolve) => window.setTimeout(resolve, still ? 0 : TRASH_MS));
+		window.setTimeout(land, 2 * TRASH_MS); // the trash can stays a little longer
 		return { land, landed };
-	}
-
-	function fly(img: HTMLImageElement, path: Keyframe[]) {
-		img.animate(path, { duration: SPIRAL_MS, fill: 'forwards' });
 	}
 
 	async function remove() {
@@ -620,7 +753,10 @@
 			to.x - width / 2 - (from.x - width / 2 - before.x) * change,
 			to.y - height / 2 - (from.y - height / 2 - before.y) * change
 		);
-		if (zoom > 1) loadOriginal();
+		if (zoom > 1) {
+			$playingPhotos = false;
+			loadOriginal();
+		}
 	}
 
 	function resetZoom() {
@@ -782,6 +918,10 @@
 			controlsAtPress = controls;
 			onControl = event.pointerType === 'touch' && !!(event.target as Element).closest('[data-control]');
 			if (onControl) showControls();
+			if (playMenu && !(event.target as Element).closest('[data-play]')) {
+				playMenu = false;
+				gestured = true; // this press does nothing else
+			}
 		}
 		if (event.button) return;
 		const at = { x: event.clientX, y: event.clientY };
@@ -858,13 +998,17 @@
 		else close();
 	}
 
-	// Without any input, the slideshow goes on after a while
+	// Without any input, the slideshow goes on after a while, but not while this plays
 	let openedAt = 0;
 	let idleTimer: number | undefined;
 
 	function onInput() {
 		window.clearTimeout(idleTimer);
-		if ($viewedPhoto) idleTimer = window.setTimeout(() => (busy ? onInput() : close()), IDLE_MS);
+		if ($viewedPhoto) idleTimer = window.setTimeout(() => {
+			playMenu = false;
+			if (busy || $playingPhotos) onInput();
+			else close();
+		}, IDLE_MS);
 	}
 
 	// The names of the folder that the photo is in and of the one above it. Once turned on, they show for
@@ -887,6 +1031,7 @@
 	// The trash can goes up when they reach it.
 	const BOTTOM = 'max(0.75rem, env(safe-area-inset-bottom, 0px) + 0.25rem)';
 	const NAME_RIGHT = 3.35; // in rem
+	const PLAY_RIGHT = 4.75; // the end of the play button, with a gap
 	let nameWidth = $state(0);
 	const raised = $derived(
 		canDelete && namesShown && !!folder && width - NAME_RIGHT * rem - nameWidth < width / 2 + 2.5 * rem
@@ -900,19 +1045,20 @@
 		heart: { x: width / 2, y: 2.5 * rem },
 		folder: { x: width - 1.8 * rem, y: height - 1.8 * rem },
 		trash: { x: width / 2, y: height - trashBottom },
-		deleted: { x: 1.8 * rem, y: 1.8 * rem }
+		play: { x: 2.75 * rem, y: height - 3.2 * rem },
+		filter: { x: 1.8 * rem, y: 1.8 * rem }
 	});
 	const shows = (button: keyof typeof middles) => {
 		if (!controls || !pointer) return controls;
 		const { x, y } = middles[button];
 		return isNear(pointer.x - x, pointer.y - y);
 	};
-	const heartShown = $derived(favorite !== undefined && (!!flash || shows('heart')));
-	// The symbol for deleted photos is not part of this, but shows the same way. On touch screens, it comes and
+	const heartShown = $derived(mark !== undefined && (!!flash || shows('heart')));
+	// The symbol for the filter menu is not part of this, but shows the same way. On touch screens, it comes and
 	// goes with the menu button, and also after the Tab key, which is the only way to it without a mouse.
 	let tabbed = $state(false);
-	const deletedShown = $derived(
-		!$viewedPhoto || (isTouchDevice && !pointer) || tabbed ? undefined : !!pointer && shows('deleted')
+	const filterShown = $derived(
+		!$viewedPhoto || (isTouchDevice && !pointer) || tabbed ? undefined : !!pointer && shows('filter')
 	);
 	const trashShown = $derived(canDelete && (!!flying.length || shows('trash')));
 	// With a mouse, there is always room for the heart, so that the text doesn't jump
@@ -946,7 +1092,7 @@
 		pointer = { x, y };
 		tabbed = false;
 		controlsTimer = window.setTimeout(() => {
-			controls = !!document.elementFromPoint(x, y)?.closest('#photo-viewer [data-control], #deleted-photos');
+			controls = !!document.elementFromPoint(x, y)?.closest('#photo-viewer [data-control], #filter-button');
 		}, CONTROLS_MS);
 	}
 
@@ -1079,14 +1225,17 @@
 			if (at?.closest?.('[data-quick-settings]')) return;
 			if (at?.closest?.('#photo-viewer button')) return event.stopPropagation(); // it presses that button
 			go('next');
-		} else if (event.key === 'Escape') close();
+		} else if (event.key === 'Escape') {
+			if (playMenu) playMenu = false;
+			else close();
+		}
 		else if (event.key === 'ArrowRight') go('next');
 		else if (event.key === 'ArrowLeft') go('previous');
 		else if (event.key === 'Delete') {
 			if (!event.repeat) deleteKey();
-		} else if (event.key.toLowerCase() === 'f' && !event.ctrlKey && !event.altKey && !event.metaKey) {
+		} else if (typeOfKey(event.key) && !event.ctrlKey && !event.altKey && !event.metaKey) {
 			if ((event.target as Element | null)?.closest?.('input, select')) return;
-			if (!event.repeat) toggleHeart();
+			if (!event.repeat) toggleMark(typeOfKey(event.key)!);
 		} else if (event.key.toLowerCase() === 'i' && !event.ctrlKey && !event.altKey && !event.metaKey) {
 			if ((event.target as Element | null)?.closest?.('input, select')) return;
 			if (!event.repeat) toggleName();
@@ -1121,7 +1270,7 @@
 			for (const [name, listener] of listeners) window.removeEventListener(name, listener, true);
 			stopPress();
 			window.clearTimeout(messageTimer);
-			for (const timer of [controlsTimer, flashTimer, glideTimer]) window.clearTimeout(timer);
+			for (const timer of [holdTimer, controlsTimer, flashTimer, glideTimer]) window.clearTimeout(timer);
 			close();
 		};
 	});
@@ -1129,7 +1278,7 @@
 
 <svelte:window bind:innerWidth={width} bind:innerHeight={height} />
 
-<DeletedPhotos bind:this={deletedPhotos} symbol={deletedShown} {lift} onundo={showAgain} />
+<DeletedPhotos bind:this={deletedPhotos} symbol={filterShown} {lift} onundo={showAgain} />
 
 {#snippet arrow(way: 'previous' | 'next', label: string, path: string, position: string)}
 	<!-- Larger than the symbol, so that it is easy to hit. The same as those of the slideshow. -->
@@ -1154,7 +1303,7 @@
 	</button>
 {/snippet}
 
-{#snippet round(id: string, label: string, path: string, action: () => void, pressed?: boolean, given = false)}
+{#snippet round(id: string, label: string, path: string, action: () => void, type?: string, given = false)}
 	<button
 		type="button"
 		{id}
@@ -1165,12 +1314,12 @@
 			? 'opacity-60 active:opacity-100'
 			: ''}"
 		aria-label={label}
-		aria-pressed={pressed}
+		title={type !== undefined && !isTouchDevice ? label : undefined}
 		style:opacity={given ? 1 : undefined}
 		onmousedown={keepFocus}
 		onclick={(event) => use(event, action)}
 	>
-		{#if pressed === undefined}<Icon {path} size="1.8rem" ariaHidden />{:else}<Heart on={pressed} size="1.8rem" {given} />{/if}
+		{#if type === undefined}<Icon {path} size="1.8rem" ariaHidden />{:else}<Mark mark={type} size="1.8rem" {given} />{/if}
 	</button>
 {/snippet}
 
@@ -1195,18 +1344,32 @@
 		out:fade={{ duration: 200 }}
 	>
 		<div class="backdrop absolute inset-0" in:fade={{ duration: GROW_MS }}></div>
-		<img
-			class="absolute max-w-none object-cover transition-opacity select-none {gone === $viewedPhoto ? 'opacity-0 duration-0' : 'duration-250'}"
-			class:gliding
-			style:--glide="{GLIDE_MS}ms"
-			style="left: {box.left}px; top: {box.top}px; width: {box.width}px; height: {box.height}px; transform: translate({place.x}px, {place.y}px) scale({zoom});"
-			src={preview?.url ?? shown?.url ?? $viewedPhoto.src}
-			alt=""
-			draggable="false"
-			in:grow={$viewedPhoto.from}
-		/>
+		<div class="absolute inset-0 isolate overflow-hidden">
+			{#if passing}
+				<img
+					bind:this={leaving}
+					class="pointer-events-none absolute max-w-none object-cover"
+					src={passing.src}
+					style={passing.style}
+					alt=""
+					decoding="sync"
+				/>
+			{/if}
+			<img
+				bind:this={picture}
+				class="absolute max-w-none object-cover transition-opacity select-none {gone === $viewedPhoto ? 'opacity-0 duration-0' : 'duration-250'}"
+				class:gliding
+				class:passing
+				style:--glide="{GLIDE_MS}ms"
+				style="left: {box.left}px; top: {box.top}px; width: {box.width}px; height: {box.height}px; transform: translate({place.x}px, {place.y}px) scale({zoom});"
+				src={preview?.url ?? shown?.url ?? $viewedPhoto.src}
+				alt=""
+				draggable="false"
+				in:grow={$viewedPhoto.from}
+			/>
+		</div>
 		{#each flying as flight (flight)}
-			{#if flight.src}<img class="flying" src={flight.src} style={flight.style} alt="" use:fly={flight.path} />{/if}
+			{#if flight.src}<img class="flying" src={flight.src} style={flight.style} alt="" />{/if}
 		{/each}
 		{#if others && shows('previous')}
 			{@render arrow('previous', 'Previous photo in this folder', mdiChevronLeft, 'left-0')}
@@ -1250,7 +1413,7 @@
 				role="status"
 				bind:offsetWidth={nameWidth}
 				class="pointer-events-none absolute flex w-max translate-y-1/2 items-center gap-[0.4em] rounded-md bg-frame-panel/65 px-1.5 py-0.5 whitespace-nowrap text-frame-panel-text {isTouchDevice ? 'text-[0.55rem]' : 'text-[0.733rem]'}"
-				style="right: {NAME_RIGHT}rem; bottom: calc({BOTTOM} + 1.05rem); max-width: calc(100vw - {NAME_RIGHT + 0.75}rem)"
+				style="right: {NAME_RIGHT}rem; bottom: calc({BOTTOM} + 1.05rem); max-width: calc(100vw - {NAME_RIGHT + (others ? PLAY_RIGHT : 0.75)}rem)"
 				out:fade={{ duration: 500 }}
 			>
 				{#if parent}
@@ -1270,7 +1433,7 @@
 				onclick={(event) => use(event)}
 				out:fade={leave}
 			>
-				{@render round('favorite-photo', favorite ? 'Remove from favorites' : 'Add to favorites', mdiHeart, toggleHeart, favorite, flash === 'on')}
+				{@render round('favorite-photo', markLabel(mark ?? '', $configStore.favoriteTypes), '', changeMark, mark ?? '', flash === 'on')}
 			</div>
 		{/if}
 		{#if trashShown}
@@ -1284,6 +1447,34 @@
 				out:fade={leave}
 			>
 				{@render round('delete-photo', 'Delete this photo', mdiTrashCanOutline, remove)}
+			</div>
+		{/if}
+		{#if others && (playMenu || shows('play'))}
+			<!-- A click just beside the button does nothing -->
+			<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+			<div
+				data-control="bottom"
+				data-play
+				class="absolute bottom-2 left-0 p-4"
+				onclick={(event) => use(event)}
+				onpointerup={() => window.clearTimeout(holdTimer)}
+				onpointercancel={() => window.clearTimeout(holdTimer)}
+				onpointerleave={() => window.clearTimeout(holdTimer)}
+				out:fade={leave}
+			>
+				{#if playMenu}
+					<div id="play-menu" class="absolute bottom-full left-4" transition:fade={{ duration: 100 }}>
+						<PlayMenu
+							transition={playTransition}
+							delay={playDelay}
+							ontransition={(id) => ($playTransitionStore = id)}
+							ondelay={(seconds) => ($playDelayStore = String(seconds))}
+						/>
+					</div>
+				{/if}
+				<div onpointerdown={holdPlay}>
+					{@render round('play-photos', $playingPhotos ? 'Pause' : 'Play the photos', $playingPhotos ? mdiPause : mdiPlay, togglePlay)}
+				</div>
 			</div>
 		{/if}
 		{#if message}
@@ -1307,11 +1498,28 @@
 	.gliding {
 		transition: transform var(--glide) ease-out;
 	}
+	/* Adds up the light of both photos, so that it doesn't get darker halfway */
+	.passing {
+		mix-blend-mode: plus-lighter;
+	}
 	.flying {
 		position: absolute;
 		max-width: none;
 		object-fit: cover;
 		pointer-events: none;
+		animation: fly ease-in forwards;
+	}
+	@keyframes fly {
+		from {
+			transform: var(--from);
+		}
+		60% {
+			opacity: 1;
+		}
+		to {
+			transform: var(--to);
+			opacity: 0;
+		}
 	}
 	.zoomed {
 		cursor: grab;
