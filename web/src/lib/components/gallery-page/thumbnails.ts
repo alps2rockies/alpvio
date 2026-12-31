@@ -9,13 +9,14 @@ const KEPT = 600; // small copies in memory, for scrolling back
 interface Wanted {
 	key: string;
 	id: string;
+	video: boolean;
 	size: number;
 	isVisible: () => boolean;
 	done: (url: string | undefined, format?: VideoFormat) => void;
 }
 
 /**
- * Loads small copies of photos, those on screen first. One that scrolls away before its turn is not
+ * Loads small copies of photos and pictures of videos, those on screen first. One that scrolls away before its turn is not
  * loaded at all. One that has started is, so that the server never has more to do than a few.
  */
 export class Thumbnails {
@@ -26,12 +27,10 @@ export class Thumbnails {
 	private ended = false;
 	private formats = new Map<string, VideoFormat>(); // of videos
 
-	constructor(private videos = false) {}
-
 	/** Returns the function that says that it isn't needed anymore */
-	want(id: string, size: number, isVisible: () => boolean, done: Wanted['done']) {
+	want(id: string, video: boolean, size: number, isVisible: () => boolean, done: Wanted['done']) {
 		const key = `${id} ${size}`;
-		const wanted = { key, id, size, isVisible, done };
+		const wanted = { key, id, video, size, isVisible, done };
 		this.used.set(key, (this.used.get(key) ?? 0) + 1);
 		const url = this.urls.get(key);
 		if (url) {
@@ -64,12 +63,12 @@ export class Thumbnails {
 	}
 
 	private async load(wanted: Wanted) {
-		const { key, id, size } = wanted;
+		const { key, id, video, size } = wanted;
 		let url = this.urls.get(key);
 		if (!url) {
 			try {
 				const client = get(clientIdentifierStore);
-				const address = this.videos
+				const address = video
 					? `/api/Video/${encodeURIComponent(id)}/Preview?clientIdentifier=${encodeURIComponent(client)}`
 					: api.getAssetStreamUrl(id, client);
 				const res = await fetch(`${address}&size=${size}`, {
@@ -84,7 +83,7 @@ export class Thumbnails {
 				this.urls.set(key, url);
 				this.trim();
 			} catch (err) {
-				console.warn(`${this.videos ? 'Video' : 'Photo'} ${id}:`, err);
+				console.warn(`${video ? 'Video' : 'Photo'} ${id}:`, err);
 			}
 		}
 		if (!this.ended) wanted.done(url, this.formats.get(id));

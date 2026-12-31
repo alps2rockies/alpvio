@@ -9,7 +9,7 @@
 	import { watchMouse } from '$lib/hooks/mouseOver';
 	import { configStore } from '$lib/stores/config.store';
 	import { shieldPending, shieldPressed, shieldProblem } from '$lib/stores/shield.store';
-	import { deleteProblem, deletingMany, fileJobRunning, galleryOpen, inFavorites, menuButtonShown, photoDeleted, removedPhotos, searchOpen, searchWanted, undoLineShown, videosLeaving, videosOpen, viewedPhoto, viewedVideo } from '$lib/stores/viewer.store';
+	import { deleteProblem, deletingMany, fileJobRunning, galleryOpen, inFavorites, menuButtonShown, photoDeleted, removedPhotos, searchOpen, searchWanted, undoLineShown, videosLeaving, viewedPhoto, viewedVideo } from '$lib/stores/viewer.store';
 	import { forgetWaiting } from '$lib/hooks/deleteVideos';
 
 	interface Props {
@@ -67,7 +67,7 @@
 
 	// The box for searching. What it finds shows in the gallery.
 	let text = $state('');
-	const searchLabel = $derived(amongFavorites ? 'Search favorites' : $galleryOpen && $videosOpen ? 'Search videos and folders' : 'Search photos and folders');
+	const searchLabel = $derived(amongFavorites ? 'Search favorites' : $configStore.hasVideos ? 'Search photos and videos' : 'Search photos and folders');
 	let typing = false; // the menu doesn't fade meanwhile
 
 	function onSearch(event: SubmitEvent) {
@@ -577,6 +577,24 @@
 			onscroll={onActivity}
 			onwheel={onActivity}
 		>
+			<div class="flex gap-2">
+			{#if hasShield}
+				<button
+					type="button"
+					id="shield"
+					role="switch"
+					aria-checked={shield}
+					aria-label="Only show default source"
+					title="Only show default source"
+					onmousedown={keepFocus}
+					onclick={() => {
+						onActivity();
+						$shieldPressed = true;
+					}}
+				>
+					<Icon path={shield ? mdiShieldCheck : mdiShieldOutline} size="1.6rem" ariaHidden />
+				</button>
+			{/if}
 			<form role="search" onsubmit={onSearch}>
 				<input
 					type="search"
@@ -597,25 +615,8 @@
 					<Icon path={mdiMagnify} size="1.4rem" ariaHidden />
 				</button>
 			</form>
-			{#if hasShield}
-				<button
-					type="button"
-					id="shield"
-					class="switch"
-					role="switch"
-					aria-checked={shield}
-					onmousedown={keepFocus}
-					onclick={() => {
-						onActivity();
-						$shieldPressed = true;
-					}}
-				>
-					<Icon path={shield ? mdiShieldCheck : mdiShieldOutline} size="1.6rem" class="flex-none" ariaHidden />
-					<span class="flex-auto">Only show the default source</span>
-					<span class="track"></span>
-				</button>
-				{#if $shieldProblem}<p role="alert" class="text-sm font-semibold">{$shieldProblem}</p>{/if}
-			{/if}
+			</div>
+			{#if hasShield && $shieldProblem}<p role="alert" class="text-sm font-semibold">{$shieldProblem}</p>{/if}
 			{#if types.length}
 			<div>
 			<h2 class="text-lg font-semibold">Show only</h2>
@@ -698,6 +699,8 @@
 	}
 	form {
 		position: relative;
+		flex: 1;
+		min-width: 0;
 	}
 	/* At least 16px, or an iPhone zooms the page in */
 	#search-text {
@@ -746,15 +749,19 @@
 		cursor: pointer;
 		background: color-mix(in srgb, currentColor 14%, transparent);
 	}
+	#shield {
+		display: grid;
+		flex: none;
+		place-items: center;
+		width: 2.75rem;
+		height: 2.75rem;
+		border-radius: 0.5rem;
+		cursor: pointer;
+		background: color-mix(in srgb, currentColor 14%, transparent);
+	}
 	#shield[aria-checked='false'] {
 		background: #8e3b3b;
 		color: #fff;
-	}
-	#shield[aria-checked='false'] .track {
-		background: #fff;
-	}
-	#shield[aria-checked='false'] .track::after {
-		background: #8e3b3b;
 	}
 	.track {
 		position: relative;

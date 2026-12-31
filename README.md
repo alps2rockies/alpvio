@@ -255,12 +255,13 @@ It needs the access token but not the admin password.
 
 The magnifying glass at the top left sets what this screen shows. A dot on it means that a filter is on where you are.
 
-- **Search:** type part of a name and press Enter. The results open in the gallery, folders first, and Back returns to where you were.
-  - It looks through all photo sources that are on, also from inside a folder. On the Videos page, it looks through the videos, and on the favorites page only through favorites, there also with "Show only".
+- **Search:** type part of a name and press Enter. The results open in the gallery, under the headings Photo Folders, Video Folders, Photos and Videos. Back returns to where you were.
+  - It looks through all photo and video sources that are on, wherever you start it. On the favorites page, it only looks through favorites, there also with "Show only".
   - Capitals and accents make no difference. With several words, all of them have to be in the name.
   - The name of a [favorite](#favorites) type in use, such as Travel, also finds everything marked with it.
-  - With the shield on, it only looks in the default source. It shows up to 5,000 folders and 5,000 files, and says how many there are.
-- **Only show the default source** is [the shield](#the-shield). Its row is red while it is off.
+  - With the shield on, it only looks in the default photo source and the default video source. Each heading shows up to 5,000, and a message says how many there are.
+  - The arrows of an open photo go through the photos that were found, and those of a video through the videos. You can mark both together, but not delete them together.
+- **The button left of the search box** is [the shield](#the-shield), which only shows the default source. It is red while it is off.
 - **Show only** has a switch for each type of [favorites](#favorites) in use, in the slideshow and on the favorites page. See [Filter by type](#filter-by-type).
 - **Deleted media** is there if there is something to [put back](#delete-photos-and-videos).
 
@@ -275,7 +276,7 @@ screen says so. Of the videos, only the Default video source shows. Without one,
 | **Turn it on** | Right click, the mouse's back button (not in the gallery), or Escape three times. In the gallery, Escape twice at "All folders" or in the favorites | Three quick taps in one place |
 | **Turn it off** | Hold Ctrl, Shift and the left button for 3 seconds | Hold two fingers still for 3 seconds |
 
-- The switch in the filter menu does both. A double click on the opening picture turns it on, and so does the address `/shield`.
+- The button in the filter menu does both. A double click on the opening picture turns it on, and so does the address `/shield`.
 - The presses must come within half a second of each other. A shield flashes when it turns on, and a ring fills while you turn it off.
 - With only one photo source, counting those that are turned off, there is no shield. While none is marked as Default, right click and back work as usual in the browser.
 

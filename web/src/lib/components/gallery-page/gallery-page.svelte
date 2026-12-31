@@ -70,12 +70,18 @@
 	const places = new Map<string, number>(); // how far each folder was scrolled
 
 	// It starts over when this changes
-	const videos = $videosOpen;
-	const word = videos ? 'video' : 'photo';
+	const home = $videosOpen; // this is the gallery of the videos
+	// A search also finds folders of the other gallery, and these open here too. Their ids begin with this.
+	const OTHER = home ? 'photos:' : 'videos:';
+	const isOther = (folder: string) => folder.startsWith(OTHER);
+	const bare = (folder: string) => (isOther(folder) ? folder.slice(OTHER.length) : folder);
+	let videos = $state(home); // whether the folder on screen is one of videos
+	const wordFor = (video?: boolean) => (video ? 'video' : 'photo');
+	const word = $derived(wordFor(videos));
 	const viewing = $derived(!!($viewedPhoto || $viewedVideo));
-	const thumbnails = new Thumbnails(videos);
+	const thumbnails = new Thumbnails();
 	// Their folders have sizes of their own
-	const sizeKey = (folder: string) => (videos ? 'videos:' : '') + (api.isSearch(folder) ? 'search' : folder);
+	const sizeKey = (folder: string) => (api.isSearch(folder) ? 'search' : (isOther(folder) !== home ? 'videos:' : '') + bare(folder));
 
 	let list: HTMLElement;
 	let crumbs: HTMLElement;
@@ -92,42 +98,106 @@
 	const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
 	const isNarrow = $derived(width <= 640);
 	const secondRow = $derived(isNarrow && (chosenCount > 0 || $inFavorites));
-	const hasButton = $derived(videos || $configStore.hasVideos === true); // for the videos, see the quick settings
+	const hasButton = $derived(home || $configStore.hasVideos === true); // for the videos, see the quick settings
 	// The text about the cache is in the middle, unless the buttons at the right reach that far, in rem
 	const taken = $derived((hasButton ? 3 : 0) + (isNarrow ? 9 : 13.2 + ($inFavorites ? 11.4 : 0) + (chosenCount ? 20.8 : 0)));
 	const crowded = $derived(isNarrow || width / 2 + 8.8 * rem > width - taken * rem);
 	const above = $derived(((secondRow ? 2.8 : 0) + 3.6) * rem);
 	const below = 5 * rem;
 	let flat = $state($configStore.favoritesFlat === true); // all favorite photos, without the folders
-	const heading = $derived($inFavorites && !flat ? HEADING * rem : 0);
+	const heading = $derived($searchOpen || ($inFavorites && !flat) ? HEADING * rem : 0);
+	// First all folders and then all files, in the order of the lists
+	const groups = $derived.by(() => {
+		const { folders, photos } = folder;
+		if (!$searchOpen) {
+			return [
+				{ title: 'Favorite Folders', count: folders.length },
+				{ title: videos ? 'Favorite Videos' : 'Favorite Photos', count: photos.length }
+			];
+		}
+		const [inFolders, files] = [folders, photos].map((list) => list.filter((x) => x.video).length);
+		return [
+			{ title: 'Photo Folders', count: folders.length - inFolders },
+			{ title: 'Video Folders', count: inFolders },
+			{ title: 'Photos', count: photos.length - files },
+			{ title: 'Videos', count: files }
+		];
+	});
 	const layout = $derived(
-		galleryLayout(steps[step], folder.folders.length, folder.photos.length, { width, height, above, below, heading })
+		galleryLayout(steps[step], groups.map((x) => x.count), { width, height, above, below, heading })
 	);
-	const between = (section: number) => tilesBetween(layout.sections[section], scrolled - height / 2, scrolled + height * 2);
-	const folderTiles = $derived(between(0));
-	const photoTiles = $derived(between(1));
+	/** Those near the screen, with their places in the list that these sections share */
+	function between(from: number, to: number) {
+		let before = 0;
+		return layout.sections.slice(from, to).flatMap((section) => {
+			const first = before;
+			before += section.count;
+			const near = tilesBetween(section, scrolled - height / 2, scrolled + height * 2);
+			return near.map((x) => ({ ...x, index: first + x.index, tile: section.tile }));
+		});
+	}
+	const folderTiles = $derived(between(0, layout.sections.length / 2));
+	const photoTiles = $derived(between(layout.sections.length / 2, layout.sections.length));
+
+	async function loadKind(wanted: string, video: boolean): Promise<api.GalleryFolder> {
+		const answer = await api.getGalleryFolder(bare(wanted), video);
+		const named = <T extends { id: string }>(x: T) => (video === home || !x.id ? x : { ...x, id: OTHER + x.id });
+		return {
+			...answer,
+			path: answer.path.map(named),
+			from: answer.from && named(answer.from),
+			folders: answer.folders.map((x) => ({ ...named(x), video })),
+			photos: answer.photos.map((x) => ({ ...x, video }))
+		};
+	}
+
+	/** A folder, or what a search has found in both galleries. Also says what is only listed in part. */
+	async function load(wanted: string) {
+		const search = api.isSearch(wanted);
+		const kinds = search ? [false, true] : [isOther(wanted) !== home];
+		const answers = await Promise.all(kinds.map((video) => loadKind(wanted, video)));
+		const cut = answers.flatMap(({ folders, photos, total = 0, totalFolders = 0 }, i) =>
+			[
+				[folders.length, totalFolders, `${wordFor(kinds[i])} folders`] as const,
+				[photos.length, total, `${wordFor(kinds[i])}s`] as const
+			].flatMap(([shown, all, what]) => (all > shown ? `the first ${shown.toLocaleString()} of ${all.toLocaleString()} ${what}` : []))
+		);
+		const answer = {
+			...answers[0],
+			folders: answers.flatMap((x) => x.folders),
+			photos: answers.flatMap((x) => x.photos)
+		};
+		return { answer, cut, video: search ? home : kinds[0] };
+	}
+
+	/** Why there is nothing to show, and whether the server is still looking */
+	async function getProblem(wanted: string) {
+		if (!api.isSearch(wanted)) return api.getProblem(isOther(wanted) !== home);
+		const both = await Promise.all([api.getProblem(), api.getProblem(true)]);
+		return { problem: '', looking: both.some((x) => x.looking) };
+	}
 
 	async function show(wanted: string, keepPlace = false, from = start, before = trail) {
 		window.clearTimeout(retryTimer);
 		const current = ++request;
 		const isOld = () => stopped || current !== request;
 		try {
-			const answer = await api.getGalleryFolder(wanted, videos);
+			const { answer, cut, video } = await load(wanted);
 			if (isOld()) return;
 			message = '';
 			leaving = false;
 			if (!answer.folders.length && !answer.photos.length) {
-				const { problem, looking } = await api.getProblem(videos);
+				const { problem, looking } = await getProblem(wanted);
 				if (isOld()) return;
 				const none = $configStore.defaultOnly
 					? 'There are no favorites to show here.'
-					: 'There are no favorites here yet. Press the symbol at the top left of a ' + word + ' or folder to add it.';
+					: 'There are no favorites here yet. Press the symbol at the top left of a ' + wordFor(video) + ' or folder to add it.';
 				message =
 					problem ||
 					(api.isSearch(wanted)
 						? nothingFound(wanted)
 						: wanted !== api.FAVORITES
-						? `There are no ${word}s here.`
+						? `There are no ${wordFor(video)}s here.`
 						: filter.length
 							? `Nothing is marked as ${filter.map((x) => favoriteType(x)?.name).join(' or ')}. The filter at the top left is on.`
 							: none);
@@ -142,15 +212,12 @@
 			const above = before.length ? before : [way[0], { id: api.FAVORITES, name: 'Favorites' }];
 			const path = at >= 0 ? [...above, ...way.slice(at)] : before.length && !from ? before : answer.path;
 			folder = { ...answer, path };
+			videos = video;
 			trashed = new Set([...trashed].filter((x) => x === deletingPhoto));
 			start = from;
 			trail = before;
 			$inFavorites = wanted === api.FAVORITES;
 			$searchOpen = api.isSearch(wanted) ? wanted : '';
-			const cut = [
-				[answer.folders.length, answer.totalFolders, 'folders'] as const,
-				[answer.photos.length, answer.total, `${word}s`] as const
-			].flatMap(([shown, total, what]) => ((total ?? 0) > shown ? `the first ${shown.toLocaleString()} of ${total!.toLocaleString()} ${what}` : []));
 			if (!keepPlace && cut.length) say(`Showing ${cut.join(' and ')}.`);
 			settledAt = performance.now();
 			if (id !== wanted) clearChosen();
@@ -194,7 +261,7 @@
 
 	/** Opens a page with what it finds, one step below the folder on screen, or in place of the search before it */
 	async function search(text: string) {
-		const top = [{ id: '', name: videos ? 'Videos' : 'All folders' }];
+		const top = [{ id: '', name: home ? 'Videos' : 'All folders' }];
 		const above = trail.length ? trail.slice(0, -1) : folder.path.length ? folder.path : top;
 		const wanted = api.searchId(text, $inFavorites || api.searchesFavorites($searchOpen));
 		const before = [...above, { id: wanted, name: `Search: ${text}` }];
@@ -287,20 +354,28 @@
 	async function setMark(folders: string[], photos: string[], mark: string) {
 		const ids = new Set([...folders, ...photos]);
 		const all = () => [...folder.folders, ...folder.photos].filter((x) => ids.has(x.id));
+		const kindOf = new Map(all().map((x) => [x.id, !!x.video]));
 		const before = new Map(all().map((x) => [x.id, x.mark]));
 		setMarks(new Map([...ids].map((x) => [x, mark])));
 		justMarked = mark ? ids : new Set();
 		window.clearTimeout(redTimer);
 		redTimer = window.setTimeout(() => (justMarked = new Set()), RED_MS);
-		try {
-			await api.markFavorites(folders, photos, mark, videos);
-			return true;
-		} catch (err) {
-			// Unless they were clicked again meanwhile
-			setMarks(new Map(all().filter((x) => x.mark === mark).map((x) => [x.id, before.get(x.id) ?? ''])));
-			justMarked = new Set();
-			say((err as Error).message);
-		}
+		// Photos and videos have lists of their own
+		const saved = [false, true].map(async (video) => {
+			const [some, files] = [folders, photos].map((list) => list.filter((x) => kindOf.get(x) === video));
+			if (!some.length && !files.length) return true;
+			try {
+				await api.markFavorites(some.map(bare), files, mark, video);
+				return true;
+			} catch (err) {
+				// Unless they were clicked again meanwhile
+				setMarks(new Map(all().filter((x) => !!x.video === video && x.mark === mark).map((x) => [x.id, before.get(x.id) ?? ''])));
+				justMarked = new Set();
+				say((err as Error).message);
+				return false;
+			}
+		});
+		return (await Promise.all(saved)).every(Boolean);
 	}
 
 	$effect(() => {
@@ -325,6 +400,9 @@
 		const marks = new Set([...chosenItems.folders, ...chosenItems.photos].map((x) => x.mark));
 		return marks.size === 1 ? [...marks][0] : '';
 	});
+	const chosenVideos = $derived([...chosenItems.folders, ...chosenItems.photos].filter((x) => x.video).length);
+	// The server deletes photos and videos separately, and no folders of videos
+	const canDeleteChosen = $derived(!chosenVideos || (chosenVideos === chosenCount && !chosenItems.folders.length));
 	let marking = $state(false); // the list of types is open
 
 	async function markChosen(mark: string) {
@@ -340,7 +418,7 @@
 	let signedIn = $state(false); // which is enough to index
 	let canDelete = $state(false);
 	const deletable = $derived(canDelete && folder.path.length > 0);
-	let asking: { title: string; ids: string[]; plan?: api.DeletePlan; problem?: string } | undefined = $state.raw();
+	let asking: { title: string; ids: string[]; video: boolean; plan?: api.DeletePlan; problem?: string } | undefined = $state.raw();
 
 	function clearChosen() {
 		chosen = new Set();
@@ -424,30 +502,30 @@
 		node.addEventListener('pointercancel', stopHold);
 	}
 
-	async function ask(folders: { id: string; name: string }[], photos: string[]) {
+	async function ask(folders: { id: string; name: string }[], photos: string[], video = false) {
 		if (asking) return;
 		const count = (number: number, name: string) => (number ? [`${number.toLocaleString()} ${name}${number > 1 ? 's' : ''}`] : []);
 		const title =
 			folders.length === 1 && !photos.length
 				? `Delete the folder “${folders[0].name}”?`
-				: `Delete ${[...count(folders.length, 'folder'), ...count(photos.length, word)].join(' and ')}?`;
+				: `Delete ${[...count(folders.length, 'folder'), ...count(photos.length, wordFor(video))].join(' and ')}?`;
 		const ids = [...folders.map((x) => x.id), ...photos];
-		const question = (asking = { title, ids });
+		const question = (asking = { title, ids, video });
 		try {
-			const plan = await api.planDelete(folders.map((x) => x.id), photos, videos);
-			if (asking === question) asking = { title, ids, plan };
+			const plan = await api.planDelete(folders.map((x) => bare(x.id)), photos, video);
+			if (asking === question) asking = { title, ids, video, plan };
 		} catch (err) {
-			if (asking === question) asking = { title, ids, problem: (err as Error).message };
+			if (asking === question) asking = { title, ids, video, problem: (err as Error).message };
 		}
 	}
 
 	const askChosen = () =>
-		ask(folder.folders.filter((x) => chosen.has(x.id)), folder.photos.filter((x) => chosen.has(x.id)).map((x) => x.id));
+		ask(chosenItems.folders, chosenItems.photos.map((x) => x.id), chosenVideos > 0);
 
 	async function deletePlanned(plan: string) {
 		const question = asking;
 		try {
-			$deletingMany = await api.deleteMany(plan, videos);
+			$deletingMany = await api.deleteMany(plan, question?.video);
 			// The folder on screen is one of them if the trash can of a photo was held down
 			const here = question?.ids.includes(id) ? [...folder.folders, ...folder.photos].map((x) => x.id) : [];
 			trashed = new Set([...trashed, ...(question?.ids ?? []), ...here]);
@@ -499,7 +577,7 @@
 			const { folder: name, folderId } = await api.getPhotoAround(photo);
 			if (!folderId) return say("A whole photo source can't be deleted");
 			// In the favorites, photos come from many folders
-			ask([{ id: folderId, name: where?.split('/').slice(0, -1).join(' / ') ?? name }], []);
+			ask([{ id: home ? OTHER + folderId : folderId, name: where?.split('/').slice(0, -1).join(' / ') ?? name }], []);
 		} catch (err) {
 			say((err as Error).message);
 		}
@@ -538,16 +616,22 @@
 	let indexLine: IndexLine;
 	let indexLineShown = $state(false);
 
+	// Only photos have copies to make
+	const toIndex = () => ({
+		folders: chosenItems.folders.filter((x) => !x.video),
+		photos: chosenItems.photos.filter((x) => !x.video)
+	});
+
 	function askIndex() {
-		const inside = folder.folders.filter((x) => chosen.has(x.id)).reduce((sum, { count }) => sum + count, 0);
-		indexing = { photos: inside + folder.photos.filter((x) => chosen.has(x.id)).length };
+		const { folders, photos } = toIndex();
+		indexing = { photos: folders.reduce((sum, { count }) => sum + count, 0) + photos.length };
 	}
 
 	async function startIndex(large: boolean) {
 		const question = indexing;
-		const ids = (items: { id: string }[]) => items.map((x) => x.id).filter((id) => chosen.has(id));
+		const { folders, photos } = toIndex();
 		try {
-			const job = await api.startIndex(ids(folder.folders), ids(folder.photos), large);
+			const job = await api.startIndex(folders.map((x) => bare(x.id)), photos.map((x) => x.id), large);
 			clearChosen();
 			indexLine.follow(job);
 		} catch (err) {
@@ -682,7 +766,7 @@
 	async function keepMiddle(change: () => void) {
 		const middle = list.scrollTop + height / 2;
 		const atTop = !list.scrollTop;
-		const at = layout.sections[1].count && middle >= layout.sections[1].top ? 1 : 0;
+		const at = Math.max(0, layout.sections.findLastIndex(({ count, top }) => count && middle >= top));
 		const before = layout.sections[at];
 		const row = (middle - before.top) / (before.height || 1);
 		change();
@@ -723,7 +807,7 @@
 		saveTimer = undefined;
 		saveSizes();
 		// The size at the top is also for folders that have none, in case this browser forgets them
-		const top = (videos ? undefined : sizeOf([''])) ?? $configStore.gallerySize;
+		const top = (home ? undefined : sizeOf([''])) ?? $configStore.gallerySize;
 		if (top === $configStore.gallerySize && names === ($configStore.galleryNames !== false)) return;
 		try {
 			configStore.ps(await api.saveDeviceSettings({ gallerySize: top, galleryNames: names }));
@@ -890,7 +974,7 @@
 	// Buttons don't take the focus, so that the space bar stays for scrolling
 	const keepFocus = (event: MouseEvent) => event.preventDefault();
 
-	function thumbnail(place: HTMLElement, tile: { photo: string; size: number }) {
+	function thumbnail(place: HTMLElement, tile: { photo: string; video?: boolean; size: number }) {
 		const image = place.querySelector('img')!;
 		let current = '';
 		let cancel: (() => void) | undefined;
@@ -898,12 +982,12 @@
 			const { top, bottom } = place.getBoundingClientRect();
 			return bottom > 0 && top < window.innerHeight;
 		};
-		function update({ photo, size: pixels }: typeof tile) {
+		function update({ photo, video, size: pixels }: typeof tile) {
 			const copy = pixels * window.devicePixelRatio > 400 ? 800 : 400;
 			if (current === `${photo} ${copy}`) return;
 			current = `${photo} ${copy}`;
 			const before = cancel;
-			cancel = thumbnails.want(photo, copy, isVisible, (url, format) => {
+			cancel = thumbnails.want(photo, !!video, copy, isVisible, (url, format) => {
 				const length = place.querySelector<HTMLElement>('.length');
 				if (length && format?.length) length.textContent = lengthText(format.length);
 				if (length && format && !canPlay(format)) place.dataset.unplayable = format.name ?? '';
@@ -946,8 +1030,7 @@
 		api.getRights().then((rights) => {
 			if (stopped) return;
 			({ signedIn, canDelete } = rights);
-			if (videos) signedIn = false; // they can't be indexed
-			if (signedIn) indexLine.resume();
+			if (signedIn && !home) indexLine.resume();
 		});
 		const stopSteps = onStep(onHistory);
 		return () => {
@@ -1035,22 +1118,21 @@
 	>
 		<div class="relative" style="height: {layout.height}px">
 			{#if heading}
-				{#each ['Favorite Folders', videos ? 'Favorite Videos' : 'Favorite Photos'] as title, i (title)}
-					{#if layout.sections[i].count}
+				{#each groups as { title, count }, i (title)}
+					{#if count}
 						<h2 style="top: {layout.sections[i].top - heading}px; height: {heading}px">{title}</h2>
 					{/if}
 				{/each}
 			{/if}
-			{#each folderTiles as { index, x, y } (folder.folders[index].id)}
-				{@const { id, name, count, cover, mark, where, source } = folder.folders[index]}
-				{@const { tile } = layout.sections[0]}
+			{#each folderTiles as { index, x, y, tile } (folder.folders[index].id)}
+				{@const { id, name, count, cover, mark, where, source, video } = folder.folders[index]}
 				<div class="cell" data-cell={id} data-hold class:leaving={isLeaving(mark)} class:trashed={trashed.has(id)} style="left: {x}px; top: {y}px; width: {tile}px; height: {tile}px;">
 				<button
 					type="button"
 					class="tile"
 					data-folder={id}
 					title={where ?? (source ? `${name} (${source})` : name)}
-					use:thumbnail={{ photo: cover, size: tile }}
+					use:thumbnail={{ photo: cover, video, size: tile }}
 					onmousedown={keepFocus}
 					onclick={() => open(id)}
 				>
@@ -1079,7 +1161,7 @@
 				>
 					<Mark {mark} size="1.1rem" given={justMarked.has(id)} splash={justMarked.size === 1} />
 				</button>
-				{#if deletable && !videos}
+				{#if deletable && !video}
 					<button
 						type="button"
 						class="corner trash"
@@ -1094,24 +1176,23 @@
 				{/if}
 				</div>
 			{/each}
-			{#each photoTiles as { index, x, y } (folder.photos[index].id)}
-				{@const { id, name, mark, where } = folder.photos[index]}
-				{@const { tile } = layout.sections[1]}
-				<div class="cell" data-cell={id} data-hold class:leaving={!flat && isLeaving(mark)} class:trashed={trashed.has(id) || (videos && $videosLeaving.has(id))} style="left: {x}px; top: {y}px; width: {tile}px; height: {tile}px;">
+			{#each photoTiles as { index, x, y, tile } (folder.photos[index].id)}
+				{@const { id, name, mark, where, video } = folder.photos[index]}
+				<div class="cell" data-cell={id} data-hold class:leaving={!flat && isLeaving(mark)} class:trashed={trashed.has(id) || (video && $videosLeaving.has(id))} style="left: {x}px; top: {y}px; width: {tile}px; height: {tile}px;">
 				<div
 					class="tile"
 					role="button"
 					tabindex="0"
-					data-photo={videos ? undefined : id}
-					data-video={videos ? id : undefined}
+					data-photo={video ? undefined : id}
+					data-video={video ? id : undefined}
 					title={where ?? name}
-					onclick={videos ? () => ($viewedVideo = { id, name }) : undefined}
-					onkeydown={videos ? (event) => event.key === 'Enter' && ($viewedVideo = { id, name }) : undefined}
-					use:thumbnail={{ photo: id, size: tile }}
+					onclick={video ? () => ($viewedVideo = { id, name }) : undefined}
+					onkeydown={video ? (event) => event.key === 'Enter' && ($viewedVideo = { id, name }) : undefined}
+					use:thumbnail={{ photo: id, video, size: tile }}
 				>
-					<span class="broken"><Icon path={videos ? mdiMovieOffOutline : mdiImageBrokenVariant} size="1.6rem" ariaHidden /></span>
+					<span class="broken"><Icon path={video ? mdiMovieOffOutline : mdiImageBrokenVariant} size="1.6rem" ariaHidden /></span>
 					<img alt={name} draggable="false" />
-					{#if videos}
+					{#if video}
 						<span class="about">
 							<span class="unplayable" title="This video can't play on this device"><Icon path={mdiMovieOffOutline} size="0.9rem" ariaHidden /></span>
 							<span class="length"></span>
@@ -1138,12 +1219,12 @@
 						type="button"
 						class="corner trash of-photo"
 						class:holding={holdingTrash === id}
-						onpointerdown={videos ? undefined : (event) => onTrashDown(event, id, where)}
+						onpointerdown={video ? undefined : (event) => onTrashDown(event, id, where)}
 						data-bar
 						aria-label="Delete {name}"
-						title={videos ? 'Delete this video' : 'Delete this photo. Hold for 2 seconds to delete its folder.'}
+						title={video ? 'Delete this video' : 'Delete this photo. Hold for 2 seconds to delete its folder.'}
 						onmousedown={keepFocus}
-						onclick={(event) => (videos ? deleteOneVideo(event, id) : deletePhoto(event, id))}
+						onclick={(event) => (video ? deleteOneVideo(event, id) : deletePhoto(event, id))}
 					>
 						<Icon path={mdiTrashCanOutline} size="1.1rem" ariaHidden />
 					</button>
@@ -1200,10 +1281,10 @@
 					</button>
 					{#if marking}<MarkMenu types={typesInUse} current={chosenMark} onchoose={markChosen} />{/if}
 				</div>
-				{#if signedIn}
+				{#if signedIn && chosenVideos < chosenCount}
 					<button type="button" id="index-chosen" class="action" onmousedown={keepFocus} onclick={askIndex}>Index</button>
 				{/if}
-				{#if deletable && !(videos && chosenItems.folders.length)}
+				{#if deletable && canDeleteChosen}
 					<button type="button" id="delete-chosen" class="action" onmousedown={keepFocus} onclick={askChosen}>Delete</button>
 				{/if}
 				<button type="button" id="clear-chosen" class="action" onmousedown={keepFocus} onclick={clearChosen}>Clear</button>
@@ -1290,7 +1371,7 @@
 		<IndexQuestion {...indexing} oncancel={() => (indexing = undefined)} onstart={startIndex} />
 	{/if}
 	{#if asking}
-		<DeleteQuestion {...asking} {word} oncancel={() => (asking = undefined)} ondelete={deletePlanned} />
+		<DeleteQuestion title={asking.title} plan={asking.plan} problem={asking.problem} word={wordFor(asking.video)} oncancel={() => (asking = undefined)} ondelete={deletePlanned} />
 	{/if}
 </section>
 {#if $viewedVideo}

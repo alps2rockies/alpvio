@@ -84,6 +84,7 @@ type GalleryItem<T = object> = T & {
 	name: string;
 	mark: string; // the type of favorite that it is, or empty
 	where?: string; // its path, in the favorites and in what a search has found
+	video?: boolean; // it is a video, or a folder with videos. The gallery sets it.
 };
 
 export const FAVORITES = 'favorites'; // stands for the id of a folder
