@@ -37,7 +37,7 @@
 	const SHIELD_RETRY_MS = 3000;
 	const SHIELD_FLASH_MS = 1000;
 	const TAPS = 3; // in one place turn on the shield
-	const SHIELD_OFF_MS = 1000; // how long Ctrl, Shift and the left button turn it off
+	const SHIELD_OFF_MS = 3000; // how long Ctrl, Shift and the left button turn it off
 	const NAMES_AFTER_MS = 330; // of holding the right button on a large photo
 	const RING_AFTER_MS = 150; // a click shows nothing
 	const FINGERS_OFF_MS = 3000; // the same for two fingers

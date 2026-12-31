@@ -9,7 +9,8 @@
 	import { fade } from 'svelte/transition';
 	import { galleryState, onStep } from '$lib/hooks/galleryHistory';
 	import { isNear } from '$lib/constants/near';
-	import { isMouseWheel, MAC_NOTCH, RED_MS, TRASH_MS, wheelClicks, WHEEL_CLOSES, WHEEL_PAUSE_MS, WHEEL_ROW_MS } from '$lib/constants/pinch';
+	import { isMouseWheel, MAC_NOTCH, RED_MS, wheelClicks, WHEEL_CLOSES, WHEEL_PAUSE_MS, WHEEL_ROW_MS } from '$lib/constants/pinch';
+	import { SPIRAL_MS, spiral } from '$lib/constants/spiral';
 	import { configStore } from '$lib/stores/config.store';
 	import { authSecretStore, clientIdentifierStore } from '$lib/stores/persist.store';
 	import { shieldPending } from '$lib/stores/shield.store';
@@ -154,6 +155,7 @@
 		shown = undefined;
 		preview = undefined;
 		failed = false;
+		flying = [];
 		busy = canDelete = controls = others = tabbed = onControl = false;
 		folder = parent = '';
 		openedAt = performance.now();
@@ -497,9 +499,9 @@
 	interface Flying {
 		src: string;
 		style: string;
+		path: Keyframe[];
 	}
-	let flying: Flying | undefined = $state.raw();
-	let flyingTimer: number | undefined;
+	let flying: Flying[] = $state.raw([]); // several, when photos are deleted quickly
 	let gone: ViewedPhoto | undefined = $state.raw(); // hidden, because it is deleted or makes way for another one
 	const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -508,14 +510,24 @@
 		const { left, top, width: w, height: h } = box;
 		const can = document.getElementById('delete-photo')?.getBoundingClientRect();
 		const trashY = can ? can.top + can.height / 2 : height - trashBottom;
-		const from = `--from: ${place.x}px ${place.y}px; --from-scale: ${zoom}`;
-		const to = `--to: ${width / 2 - left - w / 2}px ${trashY - top - h / 2}px; --to-scale: ${30 / Math.max(w, h)}`;
-		flying = {
+		const flight = {
 			src: still ? '' : (preview?.url ?? shown?.url ?? photo.src),
-			style: `left: ${left}px; top: ${top}px; width: ${w}px; height: ${h}px; ${from}; ${to}; animation-duration: ${TRASH_MS}ms`
+			style: `left: ${left}px; top: ${top}px; width: ${w}px; height: ${h}px`,
+			path: spiral(
+				{ ...place, zoom },
+				{ x: width / 2 - left - w / 2, y: trashY - top - h / 2, zoom: 30 / Math.max(w, h) },
+				2 * Math.max(w, h) * zoom
+			)
 		};
-		window.clearTimeout(flyingTimer);
-		flyingTimer = window.setTimeout(() => (flying = undefined), 2 * TRASH_MS);
+		const land = () => (flying = flying.filter((other) => other !== flight));
+		flying = [...flying, flight];
+		const landed = new Promise<void>((resolve) => window.setTimeout(resolve, still ? 0 : SPIRAL_MS));
+		window.setTimeout(land, SPIRAL_MS + 250); // the trash can stays a little longer
+		return { land, landed };
+	}
+
+	function fly(img: HTMLImageElement, path: Keyframe[]) {
+		img.animate(path, { duration: SPIRAL_MS, fill: 'forwards' });
 	}
 
 	async function remove() {
@@ -524,20 +536,21 @@
 		if (!shown) return say(failed ? "This photo can't be loaded, so it can't be deleted." : 'One moment, the photo is still loading.');
 		busy = true;
 		message = '';
-		flyAway(photo);
+		const { land, landed } = flyAway(photo);
 		try {
 			const next = (await around!.catch(() => undefined))?.next ?? '';
 			if ($viewedPhoto !== photo || invisible) return;
 			const { id, count } = await api.deletePhoto(photo.id, shown.version);
-			$removedPhotos = new Set([...$removedPhotos, photo.id]);
 			removed = photo;
 			deletedPhotos?.deleted(id, photo.id, count);
+			if (!next) await landed; // because an empty folder closes, and this view with it
+			$removedPhotos = new Set([...$removedPhotos, photo.id]);
 			if ($viewedPhoto !== photo) return;
 			// It is gone, so it must not stay on screen without another one
 			if (!(await goTo(next, 'next'))) close();
 			else if ($viewedPhoto === photo) close();
 		} catch (err) {
-			flying = undefined;
+			land();
 			if ($viewedPhoto) say((err as Error).message);
 		} finally {
 			busy = false;
@@ -834,7 +847,7 @@
 	const deletedShown = $derived(
 		!$viewedPhoto || (isTouchDevice && !pointer) || tabbed ? undefined : !!pointer && shows('deleted')
 	);
-	const trashShown = $derived(canDelete && (!!flying || shows('trash')));
+	const trashShown = $derived(canDelete && (!!flying.length || shows('trash')));
 	// With a mouse, there is always room for the heart, so that the text doesn't jump
 	const heartRoom = $derived(heartShown || !!pointer || !isTouchDevice);
 	const textTop = $derived(heartRoom ? 5 : 0.75); // in rem
@@ -1041,7 +1054,7 @@
 			for (const [name, listener] of listeners) window.removeEventListener(name, listener, true);
 			stopPress();
 			window.clearTimeout(messageTimer);
-			for (const timer of [controlsTimer, flashTimer, flyingTimer]) window.clearTimeout(timer);
+			for (const timer of [controlsTimer, flashTimer]) window.clearTimeout(timer);
 			close();
 		};
 	});
@@ -1123,7 +1136,9 @@
 			draggable="false"
 			in:grow={$viewedPhoto.from}
 		/>
-		{#if flying?.src}<img class="flying" src={flying.src} style={flying.style} alt="" />{/if}
+		{#each flying as flight (flight)}
+			{#if flight.src}<img class="flying" src={flight.src} style={flight.style} alt="" use:fly={flight.path} />{/if}
+		{/each}
 		{#if others && shows('previous')}
 			{@render arrow('previous', 'Previous photo in this folder', mdiChevronLeft, 'left-0')}
 		{/if}
@@ -1225,37 +1240,6 @@
 		max-width: none;
 		object-fit: cover;
 		pointer-events: none;
-		animation:
-			fly ease-in forwards,
-			twist forwards;
-	}
-	@keyframes fly {
-		from {
-			translate: var(--from);
-			scale: var(--from-scale);
-		}
-		60% {
-			opacity: 1;
-		}
-		to {
-			translate: var(--to);
-			scale: var(--to-scale);
-			opacity: 0;
-		}
-	}
-	/* It leans to the left before it turns to the right */
-	@keyframes twist {
-		from {
-			rotate: 0deg;
-			animation-timing-function: ease-out;
-		}
-		35% {
-			rotate: -10deg;
-			animation-timing-function: ease-in;
-		}
-		to {
-			rotate: 110deg;
-		}
 	}
 	.zoomed {
 		cursor: grab;

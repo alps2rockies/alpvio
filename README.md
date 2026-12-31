@@ -274,7 +274,7 @@ instead of showing others. It works even if that source is turned off for the no
 A right click on the slideshow or the gallery, the back button on the side of a mouse (except in the gallery),
 three quick presses of Escape, or three quick taps in one place on a touch screen turn the shield on too. In the gallery, two quick presses of Escape do that at "All folders" and in the favorites. Inside a
 folder, each press only goes up one. The shield's button in the menu turns it off, and so does holding Ctrl, Shift and
-the left mouse button for 1 second, while a ring fills around a shield at the mouse. On a touch screen, hold two fingers
+the left mouse button for 3 seconds, while a ring fills around a shield at the mouse. On a touch screen, hold two fingers
 still for 3 seconds, in the slideshow or the gallery. The ring shows above them. While no source is marked as Default, the right click and the back button do what
 they usually do in the browser.
 
