@@ -2,26 +2,29 @@
 	// For the next videos too, until the page is loaded again
 	let volume = 1;
 	let muted = false;
+	let nameShown = $state(false);
 </script>
 
 <script lang="ts">
 	import * as api from '$lib/index';
 	import { onMount, untrack } from 'svelte';
 	import { fade } from 'svelte/transition';
-	import { mdiChevronLeft, mdiChevronRight, mdiClose, mdiTrashCanOutline } from '@mdi/js';
+	import { mdiChevronLeft, mdiChevronRight, mdiClose, mdiInformationVariant, mdiTrashCanOutline } from '@mdi/js';
 	import Icon from './icon.svelte';
 	import Mark from './mark.svelte';
 	import { markLabel, nextMark, typeOfKey } from '$lib/constants/favorites';
+	import { isNear, isNearTop } from '$lib/constants/near';
 	import { canHear, canPlay, type VideoFormat } from '$lib/constants/video';
 	import { deleteVideo } from '$lib/hooks/deleteVideos';
-	import { RED_MS } from '$lib/constants/pinch';
+	import { isMouseWheel, RED_MS, wheelClicks } from '$lib/constants/pinch';
 	import { galleryState, onStep } from '$lib/hooks/galleryHistory';
 	import { configStore } from '$lib/stores/config.store';
-	import { inFavorites, markChanged, videoControls, videoPlaying, videosLeaving, viewedVideo } from '$lib/stores/viewer.store';
+	import { inFavorites, markChanged, namesHeld, videoControls, videoPlaying, videosLeaving, viewedVideo } from '$lib/stores/viewer.store';
 
 	const CONTROLS_MS = 2500; // without any movement of the mouse, or after a tap
 	const SKIP = 5; // seconds, with the arrow keys
 	const LOUDER = 0.1;
+	const BAR_KEYS = [' ', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'm']; // these show the bar
 	const NOTE_MS = 6000;
 
 	let video: HTMLVideoElement;
@@ -32,14 +35,13 @@
 	let message = $state(''); // why it doesn't play
 	let note = $state('');
 	let paused = $state(true);
-	let controls = $state(true);
-	const controlsShown = $derived(controls || paused || !!message);
-	$effect(() => videoControls.set(controlsShown));
 	let failedAt = -Infinity; // in seconds, where it was tried again
 	let controlsTimer: number | undefined;
 	let noteTimer: number | undefined;
 	let givenTimer: number | undefined;
 
+	const name = $derived($viewedVideo?.name || around?.name);
+	const toggleName = () => (nameShown = !nameShown);
 	const close = () => ($viewedVideo = undefined);
 
 	$effect(() => {
@@ -53,7 +55,9 @@
 		message = note = '';
 		failedAt = -Infinity;
 		stop();
-		showControls();
+		wheelTo = undefined;
+		blocked = false;
+		if (touch) showControls();
 		api.getPhotoAround(id, $inFavorites ? 'favorites' : 'folder', true).then(
 			(found) => {
 				if (isOld(id)) return;
@@ -80,6 +84,7 @@
 			await video.play();
 		} catch (err) {
 			// Safari can ask for another tap on its play button first, and the next video ends the wait for this one
+			if (!isOld(id) && (err as Error).name === 'NotAllowedError') blocked = true;
 			if (isOld(id) || ['NotAllowedError', 'AbortError', 'NotSupportedError'].includes((err as Error).name)) return;
 			message = (err as Error).message;
 		}
@@ -113,9 +118,6 @@
 	// Those that are being deleted are left out
 	const beside = (way: 'next' | 'previous') =>
 		around?.[way === 'next' ? 'after' : 'before'].find((id) => id !== $viewedVideo?.id && !$videosLeaving.has(id));
-
-	// Both lists go round, so near the ends a video can be in both
-	const leaving = (ids: string[]) => ids.filter((id) => $videosLeaving.has(id)).length;
 
 	function go(way: 'next' | 'previous') {
 		const id = beside(way);
@@ -159,13 +161,104 @@
 	}
 	const changeMark = () => setMark(nextMark(mark ?? '', $configStore.favoriteTypes));
 
-	function showControls() {
-		controls = true;
+	// On touch screens, a tap shows all controls for a moment. With a mouse, each of them shows only close to it.
+	type Part = 'top' | 'bar' | 'previous' | 'next';
+	let touch = $state(window.matchMedia('(hover: none) and (pointer: coarse)').matches);
+	let controls = $state(false); // all of them
+	let keyed: Part | undefined = $state(); // what a key was for
+	let near: Part[] = $state.raw([]);
+	let moving = $state(false);
+	let blocked = $state(false); // the browser waits for a press on its own play button
+	let inCorner = false; // where the menu of the bar opens, which reaches far up. The browser doesn't tell that it is open.
+	let mouseAt = '';
+	const shows = (part: Part) =>
+		!!message || controls || (touch ? paused : keyed === part || ((moving || part === 'bar') && near.includes(part)));
+	const barShown = $derived(!message && (touch || blocked || shows('bar')));
+	$effect(() => videoControls.set(shows('top')));
+
+	function hideLater() {
 		window.clearTimeout(controlsTimer);
 		controlsTimer = window.setTimeout(() => {
-			if (document.querySelector('#video-player button:hover') && window.matchMedia('(hover: hover)').matches) showControls();
-			else controls = false;
+			if (!touch && document.querySelector('#video-player button:hover, #filter-button:hover')) return hideLater();
+			controls = moving = false;
+			keyed = undefined;
 		}, CONTROLS_MS);
+	}
+
+	function showControls() {
+		controls = true;
+		hideLater();
+	}
+
+	function showPart(part: Part) {
+		if (touch) return showControls();
+		keyed = part;
+		hideLater();
+	}
+
+	function findNear({ clientX: x, clientY: y }: PointerEvent) {
+		const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+		const { innerWidth: width, innerHeight: height } = window;
+		const fromBottom = height - y;
+		const fromRight = width - x;
+		if (fromBottom < 6 * rem && fromRight < 5 * rem) inCorner = true;
+		else if (fromBottom > Math.min(26 * rem, 0.75 * height) || fromRight > 18 * rem) inCorner = false;
+		const parts: Part[] = [];
+		if (isNearTop(y, rem)) parts.push('top');
+		if (inCorner || fromBottom < Math.min(9 * rem, 0.3 * height)) parts.push('bar');
+		if (isNear(x - 3 * rem, y - height / 2)) parts.push('previous');
+		if (!inCorner && isNear(fromRight - 3 * rem, y - height / 2)) parts.push('next');
+		return parts;
+	}
+
+	function onPointer(event: PointerEvent) {
+		if (event.pointerType === 'touch') {
+			touch = true;
+			return showControls();
+		}
+		const at = `${event.screenX},${event.screenY}`;
+		if (event.type === 'pointermove' && at === mouseAt) return; // Chrome also reports it when only what is under it changes
+		mouseAt = at;
+		if (touch) controls = touch = false;
+		moving = true;
+		hideLater();
+		// The bar must not go away while something on it is dragged
+		if (!event.buttons) near = findNear(event);
+	}
+
+	// The wheel moves through the video. While the browser looks for a place, what is turned meanwhile adds up to one jump.
+	let wheelTo: number | undefined;
+
+	function onWheel(event: WheelEvent) {
+		if (event.ctrlKey || message) return;
+		event.preventDefault();
+		const clicks = isMouseWheel(event) ? wheelClicks(event) : event.deltaY / 100;
+		const { duration } = video;
+		if (!clicks || !Number.isFinite(duration)) return;
+		const step = Math.max(1, Math.min(30, 0.02 * duration));
+		wheelTo = Math.max(0, Math.min(duration, (wheelTo ?? video.currentTime) + clicks * step));
+		if (!video.seeking) video.currentTime = wheelTo;
+		showPart('bar');
+	}
+
+	function onSeeked() {
+		if (wheelTo !== undefined && Math.abs(video.currentTime - wheelTo) > 0.1) video.currentTime = wheelTo;
+		else wheelTo = undefined;
+	}
+
+	function wheel(node: HTMLElement) {
+		node.addEventListener('wheel', onWheel, { passive: false }); // or what is behind it would scroll
+	}
+
+	// Without its controls, the browser does nothing with these
+	function onVideoClick() {
+		if (!barShown && !message) togglePlay();
+	}
+
+	function onVideoDoubleClick() {
+		if (barShown || message) return;
+		if (document.fullscreenElement === video) document.exitFullscreen().catch(() => {});
+		else video.requestFullscreen?.().catch(() => {});
 	}
 
 	function onVolume() {
@@ -179,7 +272,7 @@
 		if (event.ctrlKey || event.altKey || event.metaKey) return;
 		const at = event.target as Element | null;
 		if (at?.closest?.('[data-quick-settings], [data-deleted-photos], input, select')) return;
-		showControls();
+		if (event.key === 'Tab') showControls(); // to all of them
 		event.stopPropagation();
 		const onButton = !!at?.closest?.('#video-player button');
 		const type = typeOfKey(event.key);
@@ -192,14 +285,24 @@
 		else if (event.key === 'ArrowLeft') video.currentTime -= SKIP;
 		else if (event.key === 'ArrowUp') video.volume = Math.min(1, video.volume + LOUDER);
 		else if (event.key === 'ArrowDown') video.volume = Math.max(0, video.volume - LOUDER);
-		else if (event.key === 'PageDown') go('next');
-		else if (event.key === 'PageUp') go('previous');
+		else if (event.key === 'PageDown') {
+			go('next');
+			showPart('top');
+		} else if (event.key === 'PageUp') {
+			go('previous');
+			showPart('top');
+		}
 		else if (event.key === 'Delete') {
 			if (!event.repeat) remove();
 		} else if (event.key.toLowerCase() === 'm') video.muted = !video.muted;
+		else if (event.key.toLowerCase() === 'i') {
+			if (!event.repeat) toggleName();
+		}
 		else if (type && !event.repeat) {
 			if ($configStore.favoriteTypes?.includes(type.id)) setMark(mark === type.id ? '' : type.id);
+			showPart('top');
 		} else return;
+		if (BAR_KEYS.includes(event.key.toLowerCase())) showPart('bar');
 		event.preventDefault();
 	}
 
@@ -238,27 +341,29 @@
 	</button>
 {/snippet}
 
+<svelte:window onpointermove={onPointer} onpointerdown={onPointer} />
+
 <div
 	id="video-player"
 	role="group"
 	aria-label="Video"
+	use:wheel
 	class="fixed inset-0 z-1100 text-frame-primary"
-	class:cursor-none={!controlsShown}
-	onpointermove={showControls}
-	onpointerdown={showControls}
+	class:cursor-none={!moving && !controls && !paused && !message}
 	transition:fade={{ duration: 150 }}
 >
 	<video
 		bind:this={video}
 		class="absolute inset-0 size-full object-contain"
-		controls={!message}
+		controls={barShown}
 		playsinline
 		preload="auto"
 		aria-label={$viewedVideo?.name}
 		onplaying={() => {
 			paused = false;
 			$videoPlaying = true;
-			showControls();
+			blocked = false;
+			if (touch) showControls();
 		}}
 		onpause={() => {
 			paused = true;
@@ -266,16 +371,28 @@
 		}}
 		onvolumechange={onVolume}
 		onerror={onError}
+		onseeked={onSeeked}
+		onclick={onVideoClick}
+		ondblclick={onVideoDoubleClick}
 	></video>
 	{#if message}
 		<p id="video-problem" role="alert" class="absolute inset-x-24 top-1/2 -translate-y-1/2 text-center text-lg">{message}</p>
 	{/if}
-	{#if controlsShown}
+	{#if shows('top')}
 		<header transition:fade={{ duration: 150 }}>
-			<p class="min-w-0 flex-1 truncate">
-				{$viewedVideo?.name || around?.name}
-				{#if around && around.count > 1}<span class="ml-2 opacity-70">{(around.position - leaving(around.before.slice(0, around.position - 1))).toLocaleString()} / {(around.count - leaving([...new Set([...around.before, ...around.after])])).toLocaleString()}</span>{/if}
-			</p>
+			<button
+				type="button"
+				id="show-video-name"
+				data-shown
+				class="round size-11"
+				aria-label="File name"
+				title="File name"
+				aria-pressed={nameShown}
+				onmousedown={keepFocus}
+				onclick={toggleName}
+			>
+				<Icon path={mdiInformationVariant} size="1.5rem" ariaHidden />
+			</button>
 			{#if mark !== undefined}
 				<button
 					type="button"
@@ -299,10 +416,14 @@
 				<Icon path={mdiClose} size="1.5rem" ariaHidden />
 			</button>
 		</header>
-		{#if beside('next')}
-			{@render arrow('previous', 'Previous video', mdiChevronLeft, 'left-0')}
-			{@render arrow('next', 'Next video', mdiChevronRight, 'right-0')}
-		{/if}
+	{/if}
+	{#if beside('next')}
+		{#if shows('previous')}{@render arrow('previous', 'Previous video', mdiChevronLeft, 'left-0')}{/if}
+		{#if shows('next')}{@render arrow('next', 'Next video', mdiChevronRight, 'right-0')}{/if}
+	{/if}
+	{#if (nameShown || $namesHeld) && name}
+		<!-- At the left of the "i", also while that is hidden, and on a narrow screen below it -->
+		<p id="video-name" role="status" style:--buttons={2 + (mark === undefined ? 0 : 1) + (canDelete ? 1 : 0)} transition:fade={{ duration: 150 }}>{name}</p>
 	{/if}
 	{#if note}
 		<p id="video-note" role="status" class="pointer-events-none absolute top-20 left-1/2 w-max max-w-[90vw] -translate-x-1/2 rounded-lg bg-frame-panel px-4 py-2 text-center text-frame-panel-text">{note}</p>
@@ -317,19 +438,41 @@
 		--secondary-color: #000;
 		color: #fff;
 	}
-	/* The symbol for the filter menu is at its left */
 	header {
 		position: absolute;
 		inset: 0 0 auto;
 		display: flex;
 		align-items: center;
+		justify-content: flex-end;
 		gap: 0.75rem;
-		padding: max(0.6rem, env(safe-area-inset-top, 0px)) 0.75rem 1.5rem 3.6rem;
+		padding: max(0.6rem, env(safe-area-inset-top, 0px)) 0.75rem 1.5rem;
 		background: linear-gradient(rgb(0 0 0 / 65%), transparent);
 		pointer-events: none;
 	}
 	header button {
 		pointer-events: auto;
+	}
+	#video-name {
+		position: absolute;
+		top: calc(max(0.6rem, env(safe-area-inset-top, 0px)) + 1.375rem);
+		right: calc(var(--buttons) * 3.5rem + 0.75rem);
+		max-width: calc(100vw - var(--buttons) * 3.5rem - 4.5rem);
+		overflow: hidden;
+		padding: 0.125rem 0.375rem;
+		border-radius: 0.375rem;
+		background: rgb(0 0 0 / 65%);
+		font-size: 0.733rem;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		pointer-events: none;
+		translate: 0 -50%;
+	}
+	@media (max-width: 40rem) {
+		#video-name {
+			top: calc(max(0.6rem, env(safe-area-inset-top, 0px)) + 4rem);
+			right: 0.75rem;
+			max-width: calc(100vw - 1.5rem);
+		}
 	}
 	.round {
 		display: grid;

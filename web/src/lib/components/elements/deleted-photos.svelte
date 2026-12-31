@@ -20,7 +20,7 @@
 		/** How much higher the line with Undo is, because the trash can below it is */
 		lift?: string;
 	}
-	let { onundo, symbol, lift = '0px' }: Props = $props();
+	let { onundo, symbol }: Props = $props();
 
 	const UNDO_MS = 2000; // on a large photo
 	const UNDO_GALLERY_MS = 3000;
@@ -501,7 +501,7 @@
 			id="undo-line"
 			role="status"
 			class:in-gallery={$galleryOpen && !$viewedPhoto && !$viewedVideo}
-			style:--lift={$viewedVideo ? '4.5rem' : lift}
+			style:--lift={$viewedVideo ? '4.5rem' : '0px'}
 			class="fixed left-1/2 z-1150 flex w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-4 rounded-lg px-4 py-1"
 			onpointerenter={onLineHover}
 			onpointerleave={onLineHover}
@@ -718,7 +718,7 @@
 		background: var(--panel-text-color);
 		box-shadow: 0 0 0 1px var(--panel-color);
 	}
-	/* Above the trash can of a large photo, with a gap so that nobody presses the wrong one */
+	/* Above the names of a large photo's folders, and the controls of a video */
 	#undo-line {
 		bottom: calc(6.5rem + var(--lift));
 		background: rgb(0 0 0 / 80%);

@@ -178,7 +178,7 @@ choice, and never empties that folder.
 3. On the admin page, turn on **Destructive mode**. It is off at first.
 
 Then [open a photo](#open-one-photo) in a browser that is signed in to the admin page, and press the Delete
-key or the trash button. It shows when the mouse comes close to it, at the bottom. The photo is deleted
+key or the trash can at the top right. It shows when the mouse comes close to it. The photo is deleted
 without a question, and the next one of the folder follows.
 
 In the [gallery](#gallery), you can delete without opening a photo:
@@ -371,7 +371,7 @@ The menu needs the access token but not the admin password, so anyone at a signe
 ### Open one photo
 
 In the grid and in split, triple and quad view, click a photo, or press and hold it on a touch screen. It
-opens in full over the slideshow, which waits. Another click, a right click, a tap or Escape closes it. After 30 seconds
+opens in full over the slideshow, which waits. The X at the top right, another click, a right click, a tap or Escape closes it. After 30 seconds
 without any input, it closes by itself.
 
 The left and right arrow keys, or swiping sideways, go through the photos in the same folder by file name, or through
@@ -379,7 +379,7 @@ the [favorites](#favorites) if you opened it there. To
 pass several photos at once on a touch screen, drag sideways and keep your finger down. A label shows where you
 are in the folder.
 With a mouse, the **scroll wheel** goes to the next or previous photo, and there are arrows at both sides. Each arrow and
-button shows when the mouse comes close to it. **F** goes to the next type of [favorite](#favorites). On a touch
+button shows when the mouse comes close to it, and those along the top show together. **F** goes to the next type of [favorite](#favorites). On a touch
 screen, all buttons show for 2 seconds, and a tap on the photo brings them back. While they show, a tap closes the photo. A tap outside the
 photo always closes it. A double tap on the photo zooms in to that spot, and another one goes back to the normal size.
 A quick tap with two fingers closes it too. While it is zoomed in, the first one goes back to the normal size.
@@ -389,10 +389,10 @@ size, pinching the fingers together closes the photo, and so do four clicks of t
 out with Ctrl. After zooming out to normal size, wait a moment first. Zooming loads your
 original file, so it can take a moment to get sharp.
 
-The **play button** at the bottom left goes through the same photos by itself, and starts over after the last one. Press
+The **play button** in the middle goes through the same photos by itself, and starts over after the last one. Press
 it again to pause. Hold it for half a second to choose the transition (fade, slide, flip, scale or random) and how long
 each photo stays (1, 2 or 3 seconds). It starts with a fade and 2 seconds, and each browser remembers its own choice.
-Random never takes the same transition twice in a row.
+Random never takes the same transition twice in a row. The button isn't there while the photo is zoomed in.
 While it plays, the photo doesn't close by itself. The arrows and swiping still work, zooming pauses it, and closing the photo
 stops it. If a photo takes long to load, the one before it stays until it is ready.
 
@@ -464,9 +464,11 @@ If there are [video folders](#video-folders), a clapperboard is at the top right
 the picture frame in the gallery. It opens the gallery with your videos. There, the button in the same place goes to the photos. Everything
 works as for photos, except that folders can't be indexed or [deleted](#delete-videos) as a whole. Each video shows its length. The slideshow never plays videos.
 
-A click or a tap plays a video with sound. At the bottom are the usual controls of the browser: pause, the bar to move to another
-place, the volume and full screen. At the top are its name, the symbol for [favorites](#favorites) and a button to
-close it. The arrows at both sides go to the next or previous video of the folder. While a video plays, the 10 minutes
+A click or a tap plays a video with sound. With a mouse, the controls show only when you come close to them, and a click
+elsewhere on the video pauses it. A tap shows all of them for a moment. At the bottom are the usual controls of the browser: pause, the bar to move to another
+place, the volume and full screen. At the top are the "i", the symbol for [favorites](#favorites) and a button to
+close it. The "i" shows the name of the file, also for the next videos, until you press it again. Hold the right mouse button to see it only until you let go.
+The arrows at both sides go to the next or previous video of the folder. While a video plays, the 10 minutes
 without input don't count.
 
 | Key | What it does |
@@ -475,10 +477,14 @@ without input don't count.
 | Left, Right | 5 seconds back or forward |
 | Up, Down | Volume |
 | M | Sound off or on |
+| I | Show or hide the name of the file |
 | Page Up, Page Down | Previous or next video |
 | Delete | [Delete the video](#delete-videos), if that is set up |
 | F, J, P, S | Mark as a [favorite](#favorites) |
 | Escape | Close |
+
+The **scroll wheel** moves through the video: down goes forward and up goes back. Each click is 2% of the video, but at least 1 second
+and at most 30. Two fingers on a touchpad do the same, more smoothly.
 
 A right click, or going back, closes it too.
 
