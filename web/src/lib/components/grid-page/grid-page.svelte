@@ -8,7 +8,7 @@
 	import { gridTiming } from '$lib/constants/timing';
 	import { gridPhotoCount } from '$lib/stores/grid.store';
 	import { followHearts } from '$lib/hooks/favoritesOnly';
-	import { removedPhotos, slideshowWaits } from '$lib/stores/viewer.store';
+	import { removedPhotos, showPause, slideshowWaits } from '$lib/stores/viewer.store';
 	import { authSecretStore, clientIdentifierStore } from '$lib/stores/persist.store';
 	import { applyBaseFontSize } from '$lib/hooks/useTheme';
 	import { page } from '$app/state';
@@ -376,6 +376,12 @@
 			change();
 			schedule(due);
 		}, due - performance.now());
+	}
+
+	// With a swipe or a key
+	function pause() {
+		showPause(status === ProgressBarStatus.Paused ? 'play' : 'pause');
+		togglePause();
 	}
 
 	function togglePause() {
@@ -768,9 +774,9 @@
 			<LoadingElement />
 		{/if}
 		<CacheMessage {waiting} />
-		<KeyboardShortcuts {next} {back} pause={togglePause} />
+		<KeyboardShortcuts {next} {back} {pause} />
 		{#if !loading && !$slideshowWaits}
-			<GridControls {next} {back} pause={togglePause} paused={status === ProgressBarStatus.Paused} />
+			<GridControls {next} {back} {pause} paused={status === ProgressBarStatus.Paused} />
 		{/if}
 	{/if}
 </section>

@@ -8,6 +8,7 @@
 	import { cubicOut } from 'svelte/easing';
 	import { fade } from 'svelte/transition';
 	import { galleryState, onStep } from '$lib/hooks/galleryHistory';
+	import { isNear } from '$lib/constants/near';
 	import { isMouseWheel, MAC_NOTCH, RED_MS, TRASH_MS, wheelClicks, WHEEL_CLOSES, WHEEL_PAUSE_MS, WHEEL_ROW_MS } from '$lib/constants/pinch';
 	import { configStore } from '$lib/stores/config.store';
 	import { authSecretStore, clientIdentifierStore } from '$lib/stores/persist.store';
@@ -29,7 +30,6 @@
 	const CONTROLS_MS = 2000; // like the symbols of the slideshow
 	const IDLE_MS = 30000; // without any input, the slideshow goes on
 	const DOUBLE_CLICK_MS = 500;
-	const NEAR = 200; // how close the mouse comes to a button until it shows, in pixels, and less in a small window
 	const PAGE_STEP = 100; // how far a touchpad scrolls for one photo, in pixels
 	const PAGE_MS = 250; // and the shortest time between two of them
 	const MOST_PAGES = 5; // clicks of the wheel that wait for their photo
@@ -825,7 +825,7 @@
 	const shows = (button: keyof typeof middles) => {
 		if (!controls || !pointer) return controls;
 		const { x, y } = middles[button];
-		return Math.hypot(pointer.x - x, pointer.y - y) < Math.min(NEAR, 0.3 * Math.min(width, height));
+		return isNear(pointer.x - x, pointer.y - y);
 	};
 	const heartShown = $derived(favorite !== undefined && (!!flash || shows('heart')));
 	// The symbol for deleted photos is not part of this, but shows the same way. On touch screens, it comes and

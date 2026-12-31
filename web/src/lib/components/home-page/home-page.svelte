@@ -17,7 +17,7 @@
 	import Swipes from '../elements/swipes.svelte';
 	import ClickControls from '../elements/click-controls.svelte';
 	import { followHearts } from '$lib/hooks/favoritesOnly';
-	import { removedPhotos, slideshowWaits } from '$lib/stores/viewer.store';
+	import { removedPhotos, showPause, slideshowWaits } from '$lib/stores/viewer.store';
 	import { page } from '$app/state';
 	import { ProgressBarStatus } from '../elements/progress-bar.types';
 	import { photoTime } from '$lib/constants/timing';
@@ -269,6 +269,11 @@
 	};
 	const back = async () => {
 		await handleDone(true, true);
+	};
+	// With a swipe or a key, which have no button that changes
+	const pause = () => {
+		showPause(progressBarStatus == ProgressBarStatus.Paused ? 'play' : 'pause');
+		return togglePause();
 	};
 	const togglePause = async () => {
 		if (progressBarStatus == ProgressBarStatus.Paused) {
@@ -653,12 +658,12 @@
 			/>
 		</div>
 
-		<KeyboardShortcuts {next} {back} pause={togglePause} />
+		<KeyboardShortcuts {next} {back} {pause} />
 		{#if layout() !== 'grid'}
 			<WheelSteps {next} {back} busy={isHandlingAssetTransition} />
 		{/if}
 		{#if assetsState.loaded && !$slideshowWaits}
-			<Swipes pause={togglePause} paused={userPaused} />
+			<Swipes {next} {back} {pause} />
 			<ClickControls {next} {back} pause={togglePause} paused={userPaused} />
 		{/if}
 

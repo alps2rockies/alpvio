@@ -13,7 +13,7 @@
 	let { next, back, pause, paused }: Props = $props();
 </script>
 
-<Swipes {next} {back} {pause} {paused} />
+<Swipes {next} {back} {pause} />
 
 {#if paused && !$pauseShown}
 	<!-- Only a sign, or the grid would seem to have stopped working -->

@@ -49,8 +49,16 @@ export const galleryAtTop = writable(false);
 // The first of those presses has left the favorites, so the gallery opens them again with the shield on
 export const favoritesAgain = writable(false);
 
-// The symbol that shows for a moment after a swipe has paused the slideshow or let it go on
+// The symbol that shows for a moment after a swipe or a key has paused the slideshow or let it go on
 export const pauseShown = writable<'pause' | 'play' | undefined>(undefined);
+const PAUSE_SHOWN_MS = 800;
+let pauseTimer: number | undefined;
+
+export function showPause(symbol: 'pause' | 'play') {
+	pauseShown.set(symbol);
+	window.clearTimeout(pauseTimer);
+	pauseTimer = window.setTimeout(() => pauseShown.set(undefined), PAUSE_SHOWN_MS);
+}
 
 // The right mouse button is held on the large photo, which shows the names of its folders meanwhile
 export const namesHeld = writable(false);

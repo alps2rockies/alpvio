@@ -175,9 +175,9 @@ Either way:
 
 - **Undo:** a line at the bottom lets you put it back, for 2 seconds on a large photo and 3 in the gallery. It stays
   while the mouse is on it.
-- **Undelete:** a trash symbol with a number shows at the top left whenever the menu button shows at the top
-  right, unless there is nothing to put back. On a large photo, it shows when the mouse comes close to that corner,
-  or after the Tab key. It opens a list of the last 50 deleted photos, each with an
+- **Undelete:** a trash symbol with a number shows at the top left when the mouse comes close to that corner, or after
+  the Tab key, unless there is nothing to put back. In the gallery and on a touch screen, it shows together with the menu
+  button. It opens a list of the last 50 deleted photos, each with an
   Undelete button. Those that were deleted together are one entry. The list fades out like the quick settings do. The **Deleted photos** button
   on the admin page opens the same list while Destructive mode is on. **Clear list** beside it empties the list
   at once. The photos stay in your folder for deleted photos, but you can then only move them back by hand.
@@ -422,15 +422,16 @@ that source if it has none.
 
 ### Back, pause and forward
 
-Move the mouse to the left, middle or right of the screen and click the symbol that appears. A click
+Move the mouse close to the left or right edge or to the middle of the screen, and click the symbol that appears. A click
 beside it opens the photo there. On a touch
 screen, tap once to show the symbols, then tap one. A small pause symbol stays while the slideshow is
 paused.
 
-On a touch screen, swipe up or down to pause in any layout, and once more to go on. Begin away from the edge of the
-screen, where the swipes of the system begin.
+On a touch screen, you can swipe instead, in any layout: left for the next photos, right for the ones before, and up or
+down to pause and to go on. Begin away from the edge of the screen,
+where the swipes of the system begin.
 
-The grid has no symbols. On a touch screen, swipe left to change all photos at once, and right to return to the page
+The grid has no symbols. There, a swipe to the left changes all photos at once, and one to the right returns to the page
 before, up to 10 pages. The photos have to load first, which can take a while in a large grid with an empty image cache.
 
 On a keyboard, the left and right arrows do the same as the symbols or swiping, and the up and down arrows and

@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
 	import { fade } from 'svelte/transition';
 	import { mdiPause, mdiPlay } from '@mdi/js';
 	import Icon from './icon.svelte';
@@ -7,17 +6,13 @@
 	import { pauseShown } from '$lib/stores/viewer.store';
 
 	interface Props {
-		next?: () => void;
-		back?: () => void;
+		next: () => void;
+		back: () => void;
 		pause: () => void;
-		paused: boolean;
 	}
-	let { next, back, pause, paused }: Props = $props();
-
-	const SHOW_MS = 800;
+	let { next, back, pause }: Props = $props();
 
 	let start: Point | undefined; // of the only finger that is down
-	let timer: number | undefined;
 
 	function onpointerdown(event: PointerEvent) {
 		start = undefined;
@@ -30,34 +25,22 @@
 		if (!start || !event.isPrimary) return;
 		const swipe = swipeOf(start, event);
 		start = undefined;
-		if (swipe === 'left') next?.();
-		else if (swipe === 'right') back?.();
-		else if (swipe) togglePause();
+		if (swipe === 'left') next();
+		else if (swipe === 'right') back();
+		else if (swipe) pause();
 	}
-
-	function togglePause() {
-		$pauseShown = paused ? 'play' : 'pause';
-		window.clearTimeout(timer);
-		timer = window.setTimeout(() => ($pauseShown = undefined), SHOW_MS);
-		pause();
-	}
-
-	onMount(() => () => {
-		window.clearTimeout(timer);
-		$pauseShown = undefined;
-	});
 </script>
 
 <!-- Before the menu closes itself -->
 <svelte:window onpointerdowncapture={onpointerdown} {onpointerup} onpointercancel={() => (start = undefined)} />
 
 {#if $pauseShown}
-	<!-- What the swipe did -->
+	<!-- What the swipe or a key did -->
 	<div
-		id="swipe-pause"
+		id="pause-shown"
 		role="status"
 		aria-label={$pauseShown === 'pause' ? 'Paused' : 'Playing'}
-		class="pointer-events-none fixed top-1/2 left-1/2 z-90 grid size-14 -translate-1/2 place-items-center rounded-full bg-frame-secondary/50 text-frame-primary"
+		class="pointer-events-none fixed top-1/2 left-1/2 z-90 grid size-14 -translate-1/2 place-items-center rounded-full bg-frame-secondary/50 text-frame-primary inset-ring-2 inset-ring-frame-primary/50"
 		out:fade={{ duration: 200 }}
 	>
 		<Icon path={$pauseShown === 'pause' ? mdiPause : mdiPlay} size="2.2rem" ariaHidden />
