@@ -8,5 +8,5 @@ if [ -d /deleted ] && ! setpriv --reuid="$PUID" --regid="$PGID" --clear-groups t
   chown "$PUID:$PGID" /deleted 2>/dev/null || true
 fi
 exec setpriv --reuid="$PUID" --regid="$PGID" --clear-groups \
-  python /app/server.py --sources /sources --deleted /deleted --host 0.0.0.0 --port 8080 \
+  python /app/server.py --sources /sources --videos /videos --deleted /deleted --host 0.0.0.0 --port 8080 \
   --config /config/config.json --cache /config/cache

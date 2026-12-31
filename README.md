@@ -21,6 +21,7 @@ It is originally based on the [ImmichFrame](https://github.com/immichFrame/Immic
 - **Adjustable grid:** choose the size, the shape of the frames from 9:16 to 16:9, and the speed, from
   1 to 500 photos every 10 seconds. Photos can take two frames when that suits their shape.
 - **Gallery:** browse all your folders and photos, from a few large tiles to hundreds of small ones.
+- **Videos:** a page like the gallery for folders of videos, which play with sound and full screen.
 - **Transitions:** fade, crossfade, slide, flip, scale in, or a random mix of them.
 - **Quick settings:** a menu on the slideshow itself, for changes to that screen only.
 - **Settings for each screen:** name your screens and give each its own look, or let them share one.
@@ -30,7 +31,8 @@ It is originally based on the [ImmichFrame](https://github.com/immichFrame/Immic
 - **Access control:** a token for the screens and a separate password for the admin page.
 - **New photos appear by themselves,** and every photo is shown once before any repeats.
 
-It shows JPEG, PNG, WebP and GIF files. HEIC, RAW and videos are not supported.
+It shows JPEG, PNG, WebP and GIF files, and plays [videos](#videos) that the browser supports. HEIC and RAW are not
+supported.
 
 ## Install with Docker
 
@@ -44,7 +46,8 @@ Choose one of these: [docker run](#docker-run), [Docker Compose](#docker-compose
 | --- | --- |
 | Port `8080` | The web page inside the container. The examples make it available on port `8090` |
 | `/sources/<name>` | A photo folder, mounted read-only (`:ro`). Add as many as you like, see [Photo sources](#photo-sources) |
-| `/deleted` | Optional, for [deleting photos](#delete-photos). Leave it out to keep your photos safe from the app |
+| `/videos/<name>` | Optional. A folder of [videos](#videos), mounted read-only (`:ro`). Add as many as you like |
+| `/deleted` | Optional, for [deleting photos and videos](#delete-photos). Leave it out to keep them safe from the app |
 | `/config` | Where settings and the image cache are kept. Use a folder that stays when the container is replaced |
 | `AUTH_TOKEN` | The [access token](#access-token) for the screens. Without it, anyone who can reach the server can see the photos |
 | `ADMIN_PASSWORD` | The password for the [admin page](#admin-page). Without it, that page is off |
@@ -137,6 +140,19 @@ Photos that are directly in `/sources`, and not in a folder there, are not shown
 **From an older version:** `/photos` is no longer read. Change that container path to `/sources/Photos`.
 Resized copies are then made again once.
 
+### Video folders
+
+Videos have folders of their own, apart from the photos. Every folder under `/videos` in the container is a video
+source, such as `/videos/Videos` or `/videos/Family`:
+
+- **Docker:** add an option such as `-v /path/to/videos:/videos/Videos:ro`, or that line under `volumes`.
+- **Unraid:** a new container has a path named Videos in its template. For a container that you already have, go to
+  Docker tab > alpvio > Edit > "Add another Path, Port, Variable, Label or Device". Choose Path, enter `/videos/Videos` as the
+  container path and your folder as the host path, set Access Mode to Read Only, then Apply.
+
+They then show on the admin page under **Video sources**. The app only changes them if you set it up to
+[delete videos](#delete-videos).
+
 ### Delete photos
 
 The app can't change your photos unless you set this up. It then moves photos you delete to a folder of your
@@ -194,6 +210,21 @@ More about deleting:
 - Photos that are links, or behind a link, can't be deleted.
 
 ## First setup
+
+### Delete videos
+
+This works as for [photos](#delete-photos), with the same `/deleted` folder and the same Destructive mode. The folder of
+videos needs Read/Write access: with Docker, leave out `:ro`. While it is read-only, nothing is deleted, and a
+message says so.
+
+- **In the player:** press the Delete key or the trash can at the top right. The next video of the folder plays then.
+- **In the gallery:** press the trash can at the top right of a video, or select several and press Delete. Folders of videos
+  can't be deleted as a whole, so Delete isn't there while one is selected.
+
+Videos go to `/deleted/Videos`, such as `/deleted/Videos/Family/2019/birthday.mp4`. The app copies each video, compares the
+copy with the original, and only then removes the original. A large video takes a while, and the line at the bottom shows
+how far it is. Stop, a restart or a full disk leaves the original where it was. Undo and **Deleted photos** put a video back in the
+same way, which takes as long.
 
 ### Access token
 
@@ -365,7 +396,8 @@ while you look through your folders. The picture frame in the same place goes ba
 - **At the top** are the first folders of all your [photo sources](#photo-sources) in one list. If two have the same name,
   each shows its source in small text. Photos that are directly in a source come below the folders.
 - **Folders** come first, each with a picture from it and the number of photos in it and further inside. Then
-  come the photos, by file name. Files that the app can't show, such as videos, are left out.
+  come the photos, by file name. Files that the app can't show are left out. That includes videos, which have
+  [folders of their own](#videos).
 - **To go back up,** use the back button of your mouse, the browser or Android, press a name in the path at the
   top, or press the arrow beside it, Escape or Backspace. Escape first closes what is open and clears a selection. In
   full screen, the browser uses the first Escape to leave it. On a touch screen, pinching goes up too once the photos have their smallest size: lift your
@@ -408,9 +440,48 @@ To open the app in the gallery, choose it at "Open the app in" on the admin page
 10 minutes without any input, it still changes to the slideshow. These addresses don't depend on that choice:
 
     http://<server-ip>:8090/gallery
+    http://<server-ip>:8090/videos
     http://<server-ip>:8090/slideshow
 
 While the opening picture shows, a button at the top of the screen opens the other one instead.
+
+### Videos
+
+If there are [video folders](#video-folders), a clapperboard is at the top right: left of the gallery button in the slideshow, and left of
+the picture frame in the gallery. It opens the gallery with your videos. There, the button in the same place goes to the photos. Everything
+works as for photos, except that folders can't be indexed or [deleted](#delete-videos) as a whole. Each video shows its length. The slideshow never plays videos.
+
+A click or a tap plays a video with sound. At the bottom are the usual controls of the browser: pause, the bar to move to another
+place, the volume and full screen. At the top are its name, the symbol for [favorites](#favorites) and a button to
+close it. The arrows at both sides go to the next or previous video of the folder. While a video plays, the 10 minutes
+without input don't count.
+
+| Key | What it does |
+| --- | --- |
+| Space | Pause and go on |
+| Left, Right | 5 seconds back or forward |
+| Up, Down | Volume |
+| M | Sound off or on |
+| Page Up, Page Down | Previous or next video |
+| Delete | [Delete the video](#delete-videos), if that is set up |
+| F, J, P, S | Mark as a [favorite](#favorites) |
+| Escape | Close |
+
+A right click, or going back, closes it too.
+
+**Which files play:** the app lists MP4, M4V, MOV and WebM files, and sends them as they are. What is inside of a file decides
+whether it plays. H.264 plays nearly everywhere. HEVC (H.265), which iPhones often record, plays in Safari and in Chrome on Mac and
+Android, and on Windows only with the right hardware. A video that this device can't play is grey, with a crossed-out
+symbol, and says so when you open it. MKV and AVI files are not listed.
+
+**The shield:** while it is on, only the Default video source shows. If none is marked as Default on the admin page, the videos
+and their button are hidden.
+
+**Favorites:** videos have the same types as photos, and a favorites page of their own. They are kept in
+`favorite-videos.json`.
+
+The first visit to a folder is slower, because the server reads each video once to make its picture. These are kept in the
+image cache.
 
 ### Favorites
 
@@ -496,6 +567,8 @@ These settings on the admin page are shared by all screens:
   at least one has to stay on. After you turn one off, screens may still show photos that were already in
   their list. Reload a screen to stop that at once. Photos of a source you turn on are mixed in right away.
 - **Default:** the one source that screens show while the [shield](#the-shield) in their filter menu is on.
+- **Video sources:** the same for your [video folders](#video-folders), if there are any. All of them can be off. Without a Default one, no
+  videos show while the shield is on.
 - **Check for new photos every:** from 10 seconds to 24 hours, 5 minutes at first. "Rescan photos now"
   does it at once.
 - **Max image size:** the longest edge of a resized copy, from 256 to 7680 pixels, 2560 at first.
@@ -547,9 +620,10 @@ The admin page is the easiest way to change settings. They are stored in `/confi
 | `config.json` | The shared settings, listed below. Restart the container after editing it by hand |
 | `devices.json` | The screens, with their names and own settings |
 | `sessions.json` | Admin sign-ins, stored as hashes and not as passwords |
-| `deleted.json`, `deleted-together/` | The list of deleted photos that can be put back |
+| `deleted.json`, `deleted-together/` | The list of deleted photos and videos that can be put back |
 | `favorites.json` | The marked photos and folders |
-| `cache/` | Resized copies of photos. It is safe to delete them |
+| `favorite-videos.json` | The marked videos and their folders |
+| `cache/` | Resized copies of photos, and pictures of videos. It is safe to delete them |
 
 ### Layout and timing
 
@@ -624,7 +698,9 @@ The admin page is the easiest way to change settings. They are stored in `/confi
 | `photosProcessed` | `4` | Photos processed at once, 4 to 10 |
 | `sourcesOff` | `[]` | Names of the photo sources that are turned off, for example `["Travel Photos"]` |
 | `defaultSource` | empty | Name of the source that screens show while their shield is on |
-| `destructive` | `false` | Whether photos can be [deleted](#delete-photos) in the large view and the gallery |
+| `videoSourcesOff` | `[]` | Names of the video sources that are turned off |
+| `defaultVideoSource` | empty | Name of the video source that screens show while their shield is on |
+| `destructive` | `false` | Whether photos and videos can be [deleted](#delete-photos) in the large view and the gallery |
 | `cacheLimit` | `0` | Maximum cache size in GB, 0 to 1000. `0` means no limit |
 
 If you change `maxImageSize` here instead of on the admin page, the copies in the old size stay in the

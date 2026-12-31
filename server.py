@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Alpvio: serves the ImmichFrame slideshow UI from a folder tree (GPL-3.0)."""
-import argparse, errno, hashlib, hmac, io, json, math, mimetypes, os, random, re, secrets, shutil, stat, sys, threading, time, uuid
+import argparse, errno, hashlib, hmac, io, json, math, mimetypes, os, random, re, secrets, shutil, stat, subprocess, sys, threading, time, uuid
 from collections import Counter, OrderedDict
 from contextlib import contextmanager
 from datetime import datetime
@@ -11,6 +11,7 @@ from urllib.parse import urlsplit, parse_qs, unquote
 from PIL import Image, ImageOps
 
 EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
+VIDEO_EXTENSIONS = {".mp4", ".m4v", ".mov", ".webm"}  # that browsers can play, depending on what is inside
 BATCH = 25
 OLD_PHOTOS = Path("/photos")  # where the container read photos before there were sources
 HERE = Path(__file__).resolve().parent
@@ -27,6 +28,7 @@ DEFAULTS = {
     "favoriteTypes": ["favorite", "jewelry", "landscape", "transportation"], "favoriteOrder": [], "favoriteFilter": [],
     "cacheLimit": 0, "maxImageSize": 2560, "rescanSeconds": 300, "photosProcessed": 4,
     "sourcesOff": [], "defaultSource": "", "destructive": False,
+    "videoSourcesOff": [], "defaultVideoSource": "",
 }
 # Features the folder version does not have
 FIXED = {"showClock": False, "showImageDesc": False, "showPeopleDesc": False,
@@ -35,6 +37,8 @@ FIXED = {"showClock": False, "showImageDesc": False, "showPeopleDesc": False,
 
 class Library:
     """The photos of all sources. Each source is a folder tree with a name, and can be turned off."""
+    WORD, EXTENSIONS, TOP = "photo", EXTENSIONS, "All folders"  # TOP is the name of the first page of the gallery
+    TRASH = ""  # where they go in the folder for deleted photos
 
     def __init__(self, folders, parent, rescan_seconds, off, default, trash, favorites=None):
         self.folders = folders  # name: folder, for those given one by one
@@ -93,7 +97,7 @@ class Library:
                 self.select()
             for name in names:
                 if first:
-                    print(f"Looking for photos in {name}")
+                    print(f"Looking for {self.WORD}s in {name}")
                 found, inside = self.scan_source(name, folders[name])
                 with self.lock:
                     for (source, key), path in self.moved.items():
@@ -103,13 +107,13 @@ class Library:
                     self.trees.pop(name, None)
                     self.select()
                 if first:
-                    print(f"Source {name}: {len(found)} photos{' (off)' if name in self.off else ''}")
+                    print(f"{self.WORD.capitalize()} source {name}: {len(found)} {self.WORD}s{' (off)' if name in self.off else ''}")
         finally:
             self.scanned = time.time()
         if first:
-            if self.problem():
+            if self.problem() and (self.sources or self.WORD == "photo"):  # most have no videos
                 print(f"WARNING: {self.problem()}")
-            print(f"Found {len(self.ids)} photos")
+            print(f"Found {len(self.ids)} {self.WORD}s")
             self.tidy_after_restart()
 
     def find_folders(self):
@@ -134,9 +138,9 @@ class Library:
         address = os.fsencode(address).decode("utf-8", "backslashreplace")
         return str(uuid.uuid5(uuid.NAMESPACE_URL, address))
 
-    @staticmethod
-    def is_photo(name):
-        return not name.startswith(".") and os.path.splitext(name)[1].lower() in EXTENSIONS
+    @classmethod
+    def is_photo(cls, name):
+        return not name.startswith(".") and os.path.splitext(name)[1].lower() in cls.EXTENSIONS
 
     def scan_source(self, source, root):
         # Kept simple and quick, because there can be more than a million photos
@@ -191,7 +195,7 @@ class Library:
         for name, found in list(self.sources.items()):
             if key in found and (name == self.default or not default_only):
                 return name, found[key]
-        raise ValueError("That photo isn't there anymore")
+        raise ValueError(f"That {self.WORD} isn't there anymore")
 
     def beside(self, key, default_only, favorites=None, wanted=()):
         """The photos before and after this one in its folder, by file name. After the last comes the first.
@@ -210,7 +214,7 @@ class Library:
                 with os.scandir(folder) as entries:
                     names = sorted((e.name for e in entries if self.is_photo(e.name)), key=natural)
             except OSError:
-                raise ValueError("The folder of that photo can't be read")
+                raise ValueError(f"The folder of that {self.WORD} can't be read")
             cached = (self.scanned, [self.photo_id(prefix + name) for name in names])
             with self.lock:
                 self.neighbors[folder] = cached
@@ -239,7 +243,8 @@ class Library:
             folder_id = self.tree(source).ids.get(inside, "") if inside else ""
         return {"previous": before[0] if before else "", "next": after[0] if after else "", "version": version_of(path),
                 "before": before, "after": after, "position": at + 1, "count": len(ids),
-                "folder": name, "folderId": folder_id, "parent": "" if folder == root else above, "mark": self.mark_of(key)}
+                "folder": name, "folderId": folder_id, "parent": "" if folder == root else above, "mark": self.mark_of(key),
+                "name": readable(os.path.basename(path))}
 
     def mark_of(self, key):
         """The type of favorite that a photo or folder is, or an empty text. Types that aren't chosen don't show."""
@@ -251,7 +256,7 @@ class Library:
 
         ValueError says why it can't be done. The photo is still in its place then.
         """
-        with self.deleting:
+        with self.free_to_delete():
             source, path = self.find(key, default_only)
             item = {"photo": key, **self.trash.move(path, source, self.roots[source], version)}
             self.trash.remember(item)
@@ -262,10 +267,23 @@ class Library:
         timer.start()
         return item
 
-    def undelete(self, name, default_only):
+    @contextmanager
+    def free_to_delete(self):
+        """A large video can take minutes, and a screen shouldn't wait for that."""
+        if not self.deleting.acquire(timeout=10):
+            raise ValueError("Something large is still being deleted or put back. Try again when that is done.")
+        try:
+            yield
+        finally:
+            self.deleting.release()
+
+    def words(self, text):
+        return text
+
+    def undelete(self, item):
         """Puts a photo from the list of deleted photos back in its folder. ValueError says why it can't be done."""
-        with self.deleting:
-            item = self.trash.find(name, self.default if default_only else None)
+        with self.free_to_delete():
+            item = self.trash.find(item["id"], None)  # or someone else has put it back meanwhile
             root = self.roots.get(item["source"])
             if not root or not os.path.isdir(root):
                 raise ValueError(f"The source {item['source']} isn't there anymore, so the photo can't be put back")
@@ -287,7 +305,7 @@ class Library:
         """
         with self.lock:
             trees = {name: self.tree(name) for name in sorted(self.visible(default_only), key=natural) if self.folders_in.get(name)}
-            path, from_source = [{"id": "", "name": TOP}], None
+            path, from_source = [{"id": "", "name": self.TOP}], None
             if key:
                 source = next((name for name, tree in trees.items() if key in tree.folders), None)
                 if source is None:
@@ -344,7 +362,7 @@ class Library:
                     photos.append({"id": key, "name": readable(os.path.basename(path)), "mark": self.mark_of(key),
                                    "where": readable(source + path[len(str(self.roots[source])):].replace(os.sep, "/"))})
         folders.sort(key=lambda x: (natural(x["name"]), natural(x["where"])))
-        return {"path": [{"id": "", "name": TOP}, {"id": FAVORITES, "name": "Favorites"}], "folders": folders, "photos": photos,
+        return {"path": [{"id": "", "name": self.TOP}, {"id": FAVORITES, "name": "Favorites"}], "folders": folders, "photos": photos,
                 "total": total}
 
     def list_favorites(self, default_only, flat, types):
@@ -517,15 +535,16 @@ class Library:
         """The last or current deleting or putting back"""
         return self.jobs.get("files", {})
 
-    def start_job(self, kind, total, work):
+    def start_job(self, kind, total, work, size=0):
         """Runs `work` in the background, because many files take a while. Only one at a time, and one for indexing."""
         with self.lock:
             slot = "index" if kind == "index" else "files"
             if self.jobs.get(slot, {}).get("running"):
                 raise ValueError("Other folders are still being indexed. Stop that first, or wait until it is done." if kind == "index" else
-                                 "Other photos are still being deleted or put back. Try again when that is done.")
+                                 "Other files are still being deleted or put back. Try again when that is done.")
             job = self.jobs[slot] = {"id": secrets.token_hex(8), "kind": kind, "total": total, "done": 0, "failed": 0, "reason": "",
-                              "running": True, "stop": False, "item": "", "photos": []}
+                              "running": True, "stop": False, "item": "", "photos": [], "size": size, "copied": 0,
+                              "videos": self.WORD == "video"}
 
         def run():
             try:
@@ -587,21 +606,32 @@ class Library:
     def each(self, job, source, files, action):
         """Does it with one file after the other, and keeps the lists of photos up to date meanwhile."""
         moves, noted, in_a_row = [], time.time(), 0
+
+        def watch(count):
+            job["copied"] += count
+            if job["stop"]:
+                raise Stopped("Stopped")
         try:
             for file in files:
                 if job["stop"]:
                     break
                 try:
                     with self.deleting:  # not for all of them, so that other screens don't wait
-                        move = action(file)
+                        self.trash.watch = watch
+                        try:
+                            move = action(file)
+                        finally:
+                            self.trash.watch = None
                     job["done"] += 1
                     in_a_row = 0
                     if move[0]:
                         moves.append(move)
                         job["photos"].append(move[0])
+                except Stopped:
+                    break  # that file stayed where it was
                 except ValueError as error:
                     job["failed"] += 1
-                    job["reason"] = str(error)
+                    job["reason"] = self.words(str(error))
                     in_a_row += 1
                     if isinstance(error, NoSpace) or in_a_row >= GIVE_UP_AFTER:
                         break
@@ -619,13 +649,13 @@ class Library:
             raise ValueError("Too much has changed since the question. Please try again.")
         source, root = plan["source"], self.roots[plan["source"]]
         item = {"id": secrets.token_hex(8), "photo": "", "source": source, "inside": plan["inside"], "name": plan["label"],
-                "copy": "", "version": "", "count": 0, "folders": plan["folders"], "tidy": True}
+                "copy": "", "version": "", "count": 0, "folders": plan["folders"], "tidy": True, **({"video": True} if self.WORD == "video" else {})}
 
         def move(file):
             inside, shown, version = file
             path = os.path.join(root, inside)
             key = self.photo_id(f"{source}/{inside.replace(os.sep, '/')}") if shown else ""
-            moved = {"photo": key, **self.trash.move(path, source, root, version)}
+            moved = {"photo": key, **self.trash.move(path, source, root, version, self.TRASH)}
             self.trash.add_to(item, moved)
             ondeleted(Path(path), version)
             return key, None
@@ -644,7 +674,7 @@ class Library:
                     timer.daemon = True
                     timer.start()
 
-        job = self.start_job("delete", len(plan["files"]), work)
+        job = self.start_job("delete", len(plan["files"]), work, sum(size_in(version) for *_, version in plan["files"]))
         self.plans.pop(name, None)
         return job
 
@@ -665,10 +695,12 @@ class Library:
                 with self.deleting:
                     self.trash.refresh(item)
 
-        return self.start_job("undelete", len(files), work)
+        return self.start_job("undelete", len(files), work, sum(size_in(x["version"]) for x in files))
 
     def tidy(self, item):
         """Removes the folder of a deleted photo, if that is empty now."""
+        if item.get("video", False) != (self.WORD == "video"):
+            return
         with self.deleting:
             root = self.roots.get(item["source"])
             if item.pop("tidy", False) and root:
@@ -767,6 +799,46 @@ class Library:
         return random.sample(left, min(BATCH, len(left)))
 
 
+class Videos(Library):
+    """The videos of their own sources. They are only in the gallery. Their folders can't be deleted."""
+    WORD, EXTENSIONS, TOP = "video", VIDEO_EXTENSIONS, "Videos"
+    TRASH = "Videos"
+
+    def __init__(self, parent, rescan_seconds, off, default, photos, favorites):
+        super().__init__({}, parent, rescan_seconds, off, default, photos.trash, favorites)
+        # Both use the same list of deleted photos, so only one of them can change it at a time
+        self.lock, self.deleting, self.jobs = photos.lock, photos.deleting, photos.jobs
+
+    def words(self, text):
+        """The messages about deleting are the same ones, but the folder is still the one for deleted photos."""
+        return re.sub(r"(?<!deleted )\b([Pp])hoto", lambda x: "Video" if x[1] == "P" else "video", text)
+
+    def plan_delete(self, folders, photos, default_only):
+        if folders:
+            raise ValueError("Folders of videos can't be deleted")
+        return super().plan_delete([], photos, default_only)
+
+    def refresh(self):
+        """Nothing plays by itself here, so new videos are looked for when someone opens a folder."""
+        if self.scanned and time.time() - self.scanned > self.rescan:
+            self.scan_soon()
+
+    def has_any(self, default_only):
+        """Whether a screen has something to show, or may have it once the first scan has ended"""
+        return any(self.sources.get(x) or (self.looking() and x in self.sources) for x in self.visible(default_only))
+
+    def problem(self, default_only=False, types=()):
+        if default_only and not self.has_any(True):
+            return "There are no videos to show here."  # and no more than that, because the shield is on
+        if not self.sources:
+            return "" if self.looking() else "No video folders found. Add one to the container, for example as /videos/Videos."
+        if all(name in self.off for name in self.sources):
+            return "All video sources are turned off. Turn one on at the admin page."
+        if self.looking() and not self.ids:
+            return "Looking for videos. This can take a while if there are many."
+        return ""
+
+
 class Tree:
     """The folders of a source that have photos in them or further inside."""
 
@@ -813,7 +885,6 @@ OTHERS_NAMED = 500  # files that the app doesn't show, in the question before th
 GIVE_UP_AFTER = 10  # files in a row that can't be deleted or put back
 
 
-TOP = "All folders"  # the name of the first page of the gallery
 FAVORITES = "favorites"  # stands for the id of a folder
 # In the order that they have until it is changed on the admin page
 FAVORITE_TYPES = ("favorite", "architecture", "animals", "events", "food", "jewelry", "landscape", "macro", "party", "portraits",
@@ -888,6 +959,14 @@ class NoSpace(ValueError):
     """The disk is full, so there is no use in trying the next file."""
 
 
+class Stopped(ValueError):
+    """Someone pressed Stop while a file was copied."""
+
+
+def size_in(version):
+    return int(version.rpartition("-")[2] or 0)
+
+
 class Trash:
     """The folder for deleted photos. Nothing in here ever removes a photo that wasn't copied there first."""
     MOUNT = Path("/deleted")  # in the container
@@ -898,6 +977,7 @@ class Trash:
         self.folder, self.list_path = folder, list_path
         self.records = list_path.with_name("deleted-together")  # a file for each entry of many files, with a line for each of them
         self.items = []  # the last deleted photos, newest first
+        self.watch = None  # called with the number of bytes while a file is copied and compared, and can stop that
         try:
             items = json.loads(list_path.read_text())
             texts = ("id", "photo", "source", "inside", "name", "copy", "version")
@@ -986,15 +1066,15 @@ class Trash:
             pass
         return None
 
-    def listing(self, only_source=None):
-        """Those that can still be put back. A shielded screen only gets the default source."""
+    def listing(self, only=None):
+        """Those that can still be put back. A shielded screen only gets the default sources, of photos and of videos."""
         if self.problem():
             return []
         return [item for item in list(self.items)
-                if only_source in (None, item["source"]) and ("count" in item or self.file(item))]
+                if (not only or item["source"] == only[item.get("video", False)]) and ("count" in item or self.file(item))]
 
-    def find(self, name, only_source):
-        item = next((x for x in self.listing(only_source) if x["id"] == name), None)
+    def find(self, name, only):
+        item = next((x for x in self.listing(only) if x["id"] == name), None)
         if not item:
             raise ValueError(self.problem() or "That photo isn't in the folder for deleted photos anymore")
         return item
@@ -1018,7 +1098,17 @@ class Trash:
         except OSError:
             return os.path.ismount(self.folder)
 
-    def move(self, path, source, root, version):
+    def clean_up(self):
+        """Removes copies of videos that weren't finished when the server was stopped. Their originals are still in place."""
+        for folder, _, names in os.walk(os.path.join(self.folder, Videos.TRASH)) if self.folder and not self.problem() else ():
+            for name in names:
+                if re.fullmatch(r"\.[0-9a-f]{16}\.partial", name):
+                    try:
+                        os.unlink(os.path.join(folder, name))
+                    except OSError as error:
+                        print(f"Can't remove an unfinished copy: {error}")
+
+    def move(self, path, source, root, version, into=""):
         """Returns where the photo was and where its copy is now."""
         problem = self.problem()
         if problem:
@@ -1039,7 +1129,7 @@ class Trash:
                 raise ValueError(f"The source {source} is read-only. To delete photos in it, set its path to Read/Write in the container's settings.")
             if not os.access(real, os.W_OK | os.X_OK):
                 raise ValueError("The app has no permission to remove photos from that folder")
-            copy = self.copy_and_remove(place, name, source, inside, version)
+            copy = self.copy_and_remove(place, name, os.path.join(into, source), inside, version)
         finally:
             os.close(place)
         return {"id": secrets.token_hex(8), "source": source, "inside": "" if inside == "." else inside, "name": name,
@@ -1191,18 +1281,24 @@ class Trash:
             if error.errno != errno.ENOTEMPTY:
                 print(f"Put a photo back, but could not clean up: {error}")
 
-    @staticmethod
-    def copy(original, temp, info):
+    def copy(self, original, temp, info):
         """Copies the file, and reads the copy again to compare it."""
-        digest = hashlib.sha256()
+        if shutil.disk_usage(os.path.dirname(temp)).free < info.st_size:
+            raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+        watch = self.watch or (lambda count: None)
+        digest, again = hashlib.sha256(), hashlib.sha256()
         with open(temp, "xb") as copy:
             while block := os.read(original, 1 << 20):
                 digest.update(block)
                 copy.write(block)
+                watch(len(block) / 2)
             copy.flush()
             os.fsync(copy.fileno())
         with open(temp, "rb") as copy:
-            if hashlib.file_digest(copy, "sha256").digest() != digest.digest() or os.path.getsize(temp) != info.st_size:
+            while block := copy.read(1 << 20):
+                again.update(block)
+                watch(len(block) / 2)
+            if again.digest() != digest.digest() or os.path.getsize(temp) != info.st_size:
                 raise ValueError("The copy didn't match, so the photo was not deleted")
         try:  # nice to have, but not possible everywhere
             os.utime(temp, ns=(info.st_atime_ns, info.st_mtime_ns))
@@ -1494,6 +1590,91 @@ def make_copies(path, sizes, cache, slots):
                     raise NoSpace(f"The image cache can't be written: {error.strerror}")
 
 
+class Previews:
+    """A picture of each video for the gallery, in the image cache. What is known about the video is in its comment."""
+    LARGE, SMALL = 800, 400
+    AT_ONCE = 2
+    LONGEST = 30  # seconds to read a video
+    AGAIN = 600  # seconds until one that couldn't be read is tried again
+
+    def __init__(self, cache):
+        self.cache, self.slots = cache, Slots(self.AT_ONCE)
+        self.failed = {}  # name of the copy: when
+        self.locks = [threading.Lock() for _ in range(16)]  # so that no video is read twice at the same time
+
+    @classmethod
+    def names(cls, path, version):
+        return [copy_name(path, version, f"video {size}") for size in (cls.SMALL, cls.LARGE)]
+
+    def get(self, path, large):
+        """Returns the picture, or None if the video can't be read."""
+        info = path.stat()
+        names = self.names(path, f"{info.st_mtime_ns}-{info.st_size}")
+        cached = self.cache.read(names[large])
+        if cached is not None:
+            return cached
+        with self.locks[int(names[0][:4], 16) % len(self.locks)]:
+            cached = self.cache.read(names[large])
+            if cached is not None:
+                return cached
+            if time.time() - self.failed.get(names[0], 0) < self.AGAIN:
+                return None
+            with self.slots, self.cache.resizing_one():
+                copies = self.make(path)
+            if not copies:
+                self.failed = {k: v for k, v in self.failed.items() if time.time() - v < self.AGAIN}
+                self.failed[names[0]] = time.time()
+                return None
+            for name, data in zip(names, copies):
+                self.cache.write(name, data)
+            return copies[large]
+
+    def make(self, path):
+        try:
+            result = subprocess.run([sys.executable, "-I", str(HERE / "video.py"), str(path), str(self.LARGE)],
+                                    stdin=subprocess.DEVNULL, capture_output=True, timeout=self.LONGEST)
+        except subprocess.TimeoutExpired:
+            return print(f"Can't read the video {path}: it takes too long")
+        about, _, data = result.stdout.partition(b"\n")
+        if result.returncode or not data:
+            reason = result.stderr.decode("utf-8", "replace").strip().splitlines()
+            return print(f"Can't read the video {path}: {reason[-1] if reason else result.returncode}")
+        copies = []
+        with Image.open(io.BytesIO(data)) as image:
+            for size in (self.LARGE, self.SMALL):
+                image.thumbnail((size, size))
+                buffer = io.BytesIO()
+                image.save(buffer, "JPEG", quality=88, comment=about)
+                copies.insert(0, buffer.getvalue())
+        return copies
+
+    @staticmethod
+    def about(data):
+        """The length and formats of the video, from its picture"""
+        try:
+            with Image.open(io.BytesIO(data)) as image:
+                return json.loads(image.info["comment"])
+        except (OSError, KeyError, ValueError):
+            return {}
+
+
+def byte_range(header, size):
+    """The first byte and the number of bytes that are asked for, None for everything, or ValueError if they aren't there."""
+    match = re.fullmatch(r"bytes=(\d*)-(\d*)", (header or "").strip())
+    if not match or not any(match.groups()):
+        return None
+    first, last = match.groups()
+    if not first:
+        start, end = max(0, size - int(last)), size - 1
+    else:
+        start, end = int(first), min(int(last or size - 1), size - 1)
+        if last and int(last) < start:
+            return None
+    if start >= size or end < start:
+        raise ValueError("That part isn't there")
+    return start, end - start + 1
+
+
 BOOLEANS = ("galleryNames", "favoritesFlat", "destructive", "defaultOnly", "fullscreenOnTap", "keepAwake", "gridWideCells", "imageZoom", "imagePan", "imageFill", "showAlbumName")
 NUMBERS = {"gridSpeed": (1, 500), "photoTime": (1, 3600), "fadeTime": (0, 5), "photosAtOnce": (1, 40),
            "interval": (1, 3600), "transitionDuration": (0, 5), "gridInterval": (0.1, 5), "gridChangeCount": (1, 30),
@@ -1504,7 +1685,7 @@ INTEGERS = ("gallerySize", "gridSpeed", "photosAtOnce", "gridColumns", "gridRows
             "rescanSeconds", "photosProcessed")
 TENTHS = ("photoTime", "fadeTime", "transitionDuration", "gridInterval", "cacheLimit")
 AUTOMATIC = {"fadeTime": 1, "photosAtOnce": 1}  # one beta stored None, which now means these
-SERVER_ONLY = ("cacheLimit", "maxImageSize", "rescanSeconds", "photosProcessed", "sourcesOff", "defaultSource", "destructive", "favoriteOrder")  # about the server, so not part of what a screen gets or stores
+SERVER_ONLY = ("cacheLimit", "maxImageSize", "rescanSeconds", "photosProcessed", "sourcesOff", "defaultSource", "videoSourcesOff", "defaultVideoSource", "destructive", "favoriteOrder")  # about the server, so not part of what a screen gets or stores
 FRAME_SHAPES = {"9:16": 9 / 16, "2:3": 2 / 3, "3:4": 3 / 4, "4:5": 4 / 5, "1:1": 1,
                 "5:4": 5 / 4, "4:3": 4 / 3, "3:2": 3 / 2, "16:9": 16 / 9}
 CHOICES = {"gridShape": tuple(FRAME_SHAPES), "layout": ("single", "splitview", "tripleview", "quadview", "grid"), "style": ("none", "solid", "transition", "blur"),
@@ -1563,7 +1744,7 @@ def validate(changes):
                 value = round(value, 1)
         elif key in CHOICES:
             valid = value in CHOICES[key]
-        elif key == "sourcesOff":
+        elif key in ("sourcesOff", "videoSourcesOff"):
             valid = is_name_list(value)
         elif key in ("favoriteTypes", "favoriteFilter"):
             valid = isinstance(value, list) and all(x in FAVORITE_TYPES for x in value)
@@ -1575,7 +1756,7 @@ def validate(changes):
             valid = isinstance(value, list) and all(x in FAVORITE_TYPES for x in value)
             if valid:
                 value = list(dict.fromkeys((*value, *FAVORITE_TYPES)))  # with those that are missing at the end
-        elif key == "defaultSource":
+        elif key in ("defaultSource", "defaultVideoSource"):
             valid = isinstance(value, str) and len(value) <= 255
         elif key in PATTERNS:
             if key in OPTIONAL and value in ("", None):
@@ -1833,13 +2014,18 @@ class Sessions:
             self.save()
 
 
-def make_handler(library, settings, cache, token, admin_password, config_path, devices, sessions, trash):
+def make_handler(library, settings, cache, token, admin_password, config_path, devices, sessions, trash, videos):
     save_lock = threading.Lock()
     slots = Slots(settings["photosProcessed"])
+    previews = Previews(cache)
+    link_key = secrets.token_bytes(32)  # for the links to videos, which end with the server
+    LINK_LASTS = 6 * 3600  # seconds
 
     class Handler(BaseHTTPRequestHandler):
-        def send(self, data, mime, status=200):
+        def send(self, data, mime, status=200, about=None):
             self.send_response(status)
+            if about:
+                self.send_header("X-Video", about)
             self.send_header("Content-Type", mime)
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
@@ -1873,19 +2059,26 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
         def status(self):
             self.json({"settings": {k: settings[k] for k in DEFAULTS}, "photos": len(library.ids),
                        "scanned": library.scanned, "sources": library.listing(),
-                       "problem": library.problem(), "looking": library.looking(), "deleteProblem": trash.problem(), "deleted": len(trash.listing()), "devices": devices.listing(), "cache": cache.usage()})
+                       "problem": library.problem(), "looking": library.looking(),
+                       "videoSources": videos.listing(), "videosLooking": videos.looking(), "deleteProblem": trash.problem(), "deleted": len(trash.listing()), "devices": devices.listing(), "cache": cache.usage()})
 
         def config_for(self, client):
             own = devices.settings(client)
             shown = {k: v for k, v in {**settings, **own}.items() if k not in (*SERVER_ONLY, *OLD_GRID, *OLD_TIMING, "accentColor")}
             # Tells screens when the default source changes. Not its name, because this needs no token.
             name = settings["defaultSource"] if library.has_shield() else ""
+            video_name = settings["defaultVideoSource"]
             wanted, shielded = self.wanted(client), self.default_only(client)
             return {**shown, "favoriteFilter": list(wanted), "defaultOnly": shielded, "tokenMissing": not token,
-                    "defaultSource": name and hmac.new(token.encode(), name.encode("utf-8", "surrogateescape"), "sha256").hexdigest()[:8],
+                    "defaultSource": self.hint(name), "defaultVideoSource": self.hint(video_name),
+                    "hasVideos": videos.has_any(shielded),
                     # For screens with a filter: when to check the photos they have loaded, and whether there are none
                     "favoritesVersion": library.favorites.version if wanted else 0,
                     "noFavorites": bool(wanted) and not library.looking() and not library.playable_favorites(shielded, wanted)}
+
+        @staticmethod
+        def hint(name):
+            return name and hmac.new(token.encode(), name.encode("utf-8", "surrogateescape"), "sha256").hexdigest()[:8]
 
         def wanted(self, client):
             """The types of favorites that a screen shows only, or none for all photos. Those not in use don't count."""
@@ -1939,7 +2132,7 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                 raise ValueError("Expected folders and photos")
             if body.get("mark") not in ("", *library.types):
                 raise ValueError("That type of favorites isn't in use anymore. Reload the page.")
-            library.mark(*chosen, body["mark"], self.default_only(client))
+            (videos if body.get("kind") == "videos" else library).mark(*chosen, body["mark"], self.default_only(client))
             self.json({})
 
         def delete_photo(self, body):
@@ -1956,7 +2149,7 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
 
         def after_delete(self, path, version):
             print(f"Moved to the deleted photos: {path}")
-            cache.remove([copy_name(path, version, size) for size in {*GRID_SIZES, settings["maxImageSize"]}])
+            cache.remove([copy_name(path, version, size) for size in {*GRID_SIZES, settings["maxImageSize"]}] + Previews.names(path, version))
 
         def delete_many(self, path, body):
             """First what would be deleted, for the question, and with its id then the work itself."""
@@ -1965,12 +2158,16 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
             if not isinstance(body.get("client"), str):
                 raise ValueError("Expected a screen")
             shielded = self.default_only(body["client"])
+            source = videos if body.get("kind") == "videos" else library
             if path.endswith("/plan"):
                 chosen = [body.get(k) for k in ("folders", "photos")]
                 if not all(isinstance(x, list) and all(isinstance(y, str) for y in x) for x in chosen) or not any(chosen):
                     raise ValueError("Expected folders and photos")
-                return self.json(library.plan_delete(*chosen, shielded))
-            library.delete_many(body.get("plan"), shielded, self.after_delete)
+                try:
+                    return self.json(source.plan_delete(*chosen, shielded))
+                except ValueError as error:
+                    raise ValueError(source.words(str(error)))
+            source.delete_many(body.get("plan"), shielded, self.after_delete)
             self.show_job(body["client"])
 
         def index(self, body):
@@ -1997,7 +2194,11 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                        "photos": [] if job.get("running") else job.get("photos", []), "count": len(self.deleted(client))})
 
         def deleted(self, client):
-            return trash.listing(settings["defaultSource"] if self.default_only(client) else None)
+            return trash.listing(self.only(client))
+
+        def only(self, client):
+            """The names of the default sources, if a screen shows only those"""
+            return (settings["defaultSource"], settings["defaultVideoSource"]) if self.default_only(client) else None
 
         def undelete_photo(self, body):
             if not settings["destructive"]:
@@ -2005,7 +2206,8 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
             name, client = body.get("id"), body.get("client")
             if not all(isinstance(x, str) for x in (name, client)):  # the admin page has no screen
                 raise ValueError("Expected a photo and a screen")
-            item = library.undelete(name, self.default_only(client))
+            item = trash.find(name, self.only(client))
+            item = (videos if item.get("video") else library).undelete(item)
             if "kind" in item:  # many files, which are put back in the background
                 return self.show_job(client)
             print(f"Put back: {item['source']}/{item['inside']}/{item['name']}")
@@ -2020,14 +2222,85 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
             items = self.deleted(client)
             if not name:
                 return self.json([{"id": x["id"], "photo": x["photo"], "name": readable(x["name"]), "files": x.get("count", 1),
-                                   "folder": f"{x['source']}/{x['inside']}".strip("/").encode("utf-8", "replace").decode()} for x in items])
+                                   "folder": f"{'Videos/' if x.get('video') else ''}{x['source']}/{x['inside']}".strip("/").encode("utf-8", "replace").decode()} for x in items])
             item = next((x for x in items if x["id"] == name), None)
             path = item and trash.file(item)
             if not path:
                 return self.send(b"Not found", "text/plain", 404)
             with slots:
-                data, mime = render(Path(path), min(GRID_SIZES[0], settings["maxImageSize"]), cache)
+                data, mime = (previews.get(Path(path), False), "image/jpeg") if item.get("video") else render(
+                    Path(path), min(GRID_SIZES[0], settings["maxImageSize"]), cache)
+            if not data:
+                return self.send(b"This video can't be read", "text/plain", 415)
             self.send(data, mime)
+
+        def link(self, key):
+            """An address of a video that needs no token, because a browser can't send that when it plays one."""
+            until = str(int(time.time()) + LINK_LASTS)
+            return f"/api/Video/{key}/File?until={until}&key={self.sign(key, until)}"
+
+        @staticmethod
+        def sign(key, until):
+            return hmac.new(link_key, f"{key}|{until}".encode(), "sha256").hexdigest()
+
+        def send_video(self, key, query):
+            until, sent = (query.get(k, [""])[0] for k in ("until", "key"))
+            if not hmac.compare_digest(sent.encode(), self.sign(key, until).encode()) or int(until) < time.time():
+                return self.send(b"This link has ended", "text/plain", 403)
+            path = videos.file(key)
+            try:
+                file = open(path, "rb") if path else None
+            except OSError as error:
+                print(f"Can't read {path}: {error.strerror}")
+                file = None
+            if not file:
+                return self.send(b"Not found", "text/plain", 404)
+            with file:
+                info = os.fstat(file.fileno())
+                tag = f'"{info.st_mtime_ns}-{info.st_size}"'
+                self.protocol_version = "HTTP/1.1"  # parts of a file aren't in the older one
+                try:
+                    part = byte_range(self.headers.get("Range"), info.st_size)
+                except ValueError:
+                    self.send_response(416)
+                    self.send_header("Content-Range", f"bytes */{info.st_size}")
+                    self.send_header("Content-Length", "0")
+                    self.send_header("Connection", "close")
+                    return self.end_headers()
+                if self.headers.get("If-Range", tag) != tag:
+                    part = None
+                start, count = part or (0, info.st_size)
+                self.send_response(206 if part else 200)
+                # Browsers play most .mov files, but not under their own type
+                self.send_header("Content-Type", "video/webm" if path.suffix.lower() == ".webm" else "video/mp4")
+                self.send_header("Content-Length", str(count))
+                self.send_header("Accept-Ranges", "bytes")
+                self.send_header("Cache-Control", "private")
+                self.send_header("ETag", tag)
+                self.send_header("Connection", "close")
+                if part:
+                    self.send_header("Content-Range", f"bytes {start}-{start + count - 1}/{info.st_size}")
+                self.end_headers()
+                try:
+                    if count:
+                        self.connection.sendfile(file, start, count)
+                except OSError:
+                    pass  # the browser has enough, or the disk is gone. It is too late for another answer.
+
+        def show_video(self, key, what, query, client):
+            path = videos.file(key, self.default_only(client))
+            if not path or what not in ("Preview", "Info"):
+                return self.send(b"Not found", "text/plain", 404)
+            try:
+                data = previews.get(path, what == "Info" or query.get("size", [""])[0] == str(Previews.LARGE))
+            except FileNotFoundError:
+                return self.send(b"Not found", "text/plain", 404)
+            about = Previews.about(data) if data else {}
+            if what == "Info":
+                return self.json({**about, "url": self.link(key)})
+            if not data:
+                return self.send(b"This video can't be read", "text/plain", 415)
+            self.send(data, "image/jpeg", about=json.dumps(about))
 
         def do_POST(self):
             url = urlsplit(self.path)
@@ -2063,12 +2336,14 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                         resized = changes.get("maxImageSize", settings["maxImageSize"]) != settings["maxImageSize"]
                         settings.update(changes)
                         arrange_types(settings)
-                        library.types = tuple(settings["favoriteTypes"])
+                        library.types = videos.types = tuple(settings["favoriteTypes"])
                         if "cacheLimit" in changes:
                             cache.set_limit(changes["cacheLimit"])
-                        library.rescan = settings["rescanSeconds"]
+                        library.rescan = videos.rescan = settings["rescanSeconds"]
                         if "sourcesOff" in changes or "defaultSource" in changes:
                             library.choose(settings["sourcesOff"], settings["defaultSource"])
+                        if "videoSourcesOff" in changes or "defaultVideoSource" in changes:
+                            videos.choose(settings["videoSourcesOff"], settings["defaultVideoSource"])
                         slots.set_limit(settings["photosProcessed"])
                         if resized:
                             cache.clear()  # copies of the old size would never be used again
@@ -2101,10 +2376,13 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                 elif path == "/api/admin/clear-deleted":
                     if not settings["destructive"]:
                         raise ValueError("Destructive mode is off. Turn it on at the admin page.")
+                    if not library.job.get("running"):
+                        videos.tidy_after_restart()  # their emptied folders don't have to wait either
                     library.clear_deleted()
                     return self.json({"count": len(trash.listing())})
                 elif path == "/api/admin/rescan":
                     library.scan()
+                    videos.scan()
                 elif path == "/api/admin/clear-cache":
                     cache.clear()
                 else:
@@ -2119,9 +2397,13 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
         def do_GET(self):
             url = urlsplit(self.path)
             parts = unquote(url.path).strip("/").split("/")
-            client = parse_qs(url.query).get("clientIdentifier", [""])[0]
+            query = parse_qs(url.query)
+            client = query.get("clientIdentifier", [""])[0]
+            shown = videos if query.get("kind") == ["videos"] else library
             try:
                 if parts == ["api", "Config"]:
+                    if not videos.ids:  # with some, not each minute, so that their disk can sleep
+                        videos.refresh()
                     if client and self.authorized():
                         devices.touch(client)
                     return self.json(self.config_for(client))  # display settings only, so left public
@@ -2141,6 +2423,9 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                     if self.is_admin():
                         self.show_deleted(parts[3] if len(parts) == 4 else "", client)
                     return
+                is_video = len(parts) == 4 and parts[:2] == ["api", "Video"]
+                if is_video and parts[3] == "File":
+                    return self.send_video(parts[2], query)
                 if parts[0] == "api" and not self.authorized():
                     return self.send(b"Unauthorized", "text/plain", 401)
                 if parts == ["api", "Device"]:
@@ -2148,13 +2433,17 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                 if parts == ["api", "Cache"]:
                     return self.json({"resizing": cache.resizing})
                 if parts == ["api", "Problem"]:
-                    return self.json({"problem": library.problem(self.default_only(client), self.wanted(client)), "looking": library.looking()})
+                    return self.json({"problem": shown.problem(self.default_only(client), self.wanted(client)), "looking": shown.looking()})
+                if is_video:
+                    return self.show_video(parts[2], parts[3], query, client)
                 if parts == ["api", "Gallery"]:
-                    folder, shielded = parse_qs(url.query).get("folder", [""])[0], self.default_only(client)
+                    folder, shielded = query.get("folder", [""])[0], self.default_only(client)
+                    if shown is videos:
+                        videos.refresh()
                     try:
                         if folder == FAVORITES:
-                            return self.json(library.browse_favorites(shielded, self.config_for(client)["favoritesFlat"], self.wanted_on_page(client)))
-                        return self.json(library.browse(folder, shielded))
+                            return self.json(shown.browse_favorites(shielded, self.config_for(client)["favoritesFlat"], self.wanted_on_page(client)))
+                        return self.json(shown.browse(folder, shielded))
                     except ValueError as error:
                         return self.send(str(error).encode(), "text/plain", 404)
                 if parts == ["api", "Asset"]:
@@ -2168,7 +2457,7 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                             among = parse_qs(url.query).get("among", [""])[0]
                             flat = self.config_for(client)["favoritesFlat"] if among == "favorites" else None
                             wanted = {"favorites": self.wanted_on_page, "filter": self.wanted}.get(among, lambda _: ())(client)
-                            beside = library.beside(parts[2], self.default_only(client), flat, wanted)
+                            beside = shown.beside(parts[2], self.default_only(client), flat, wanted)
                         except ValueError as error:
                             return self.send(str(error).encode(), "text/plain", 404)
                         return self.json({**beside, "destructive": settings["destructive"]})
@@ -2212,6 +2501,7 @@ def main():
     ap.add_argument("photos", type=Path, nargs="*",
                     help="folders to read, including subfolders; each is a source on the admin page")
     ap.add_argument("--sources", type=Path, help="folder in which every folder is a source")
+    ap.add_argument("--videos", type=Path, help="folder in which every folder is a source of videos")
     ap.add_argument("--deleted", type=Path, help="folder for photos that are deleted in destructive mode")
     ap.add_argument("--host", default="127.0.0.1", help="use 0.0.0.0 to allow other devices")
     ap.add_argument("--port", type=int, default=8080)
@@ -2272,19 +2562,23 @@ def main():
         temp.write_text(json.dumps(user, indent=2))
         temp.replace(args.config)
     user.update({k: v for k, v in AUTOMATIC.items() if k in user and user[k] is None})
-    if not is_name_list(user.get("sourcesOff", [])):
-        print("Ignoring sourcesOff in the config, which must be a list of names")
-        del user["sourcesOff"]
-    if not isinstance(user.get("defaultSource", ""), str):
-        print("Ignoring defaultSource in the config, which must be a name")
-        del user["defaultSource"]
+    for key in ("sourcesOff", "videoSourcesOff"):
+        if not is_name_list(user.get(key, [])):
+            print(f"Ignoring {key} in the config, which must be a list of names")
+            del user[key]
+    for key in ("defaultSource", "defaultVideoSource"):
+        if not isinstance(user.get(key, ""), str):
+            print(f"Ignoring {key} in the config, which must be a name")
+            del user[key]
     settings = {**DEFAULTS, **user, **FIXED}
     arrange_types(settings)
     cache = Cache(args.cache, settings["cacheLimit"])
     trash = Trash(args.deleted, args.config.with_name("deleted.json"))
     library = Library(folders, args.sources, settings["rescanSeconds"], settings["sourcesOff"], settings["defaultSource"], trash,
                       Favorites(args.config.with_name("favorites.json")))
-    library.types = tuple(settings["favoriteTypes"])
+    videos = Videos(args.videos, settings["rescanSeconds"], settings["videoSourcesOff"], settings["defaultVideoSource"], library,
+                    Favorites(args.config.with_name("favorite-videos.json")))
+    library.types = videos.types = tuple(settings["favoriteTypes"])
     token = os.environ.get("AUTH_TOKEN", "").strip()
     if token:
         print("Token required: add ?authsecret=YOUR_TOKEN to the address")
@@ -2294,11 +2588,16 @@ def main():
     print("Admin page: /admin" if admin_password else "Admin page is off: set ADMIN_PASSWORD to enable it")
     handler = make_handler(library, settings, cache, token,
                            admin_password, args.config, devices,
-                           Sessions(args.config.with_name("sessions.json"), admin_password), trash)
+                           Sessions(args.config.with_name("sessions.json"), admin_password), trash, videos)
     ThreadingHTTPServer.request_queue_size = 128
     server = ThreadingHTTPServer((args.host, args.port), handler)
     print(f"Open http://{args.host}:{args.port}")
     library.scan_soon()  # after the pages can be opened, because many photos take a while
+    videos.scan_soon()
+    def clean_up():
+        with library.deleting:
+            trash.clean_up()
+    threading.Thread(target=clean_up, daemon=True).start()
     server.serve_forever()
 
 

@@ -1,6 +1,7 @@
 // place files you want to import through the `$lib` alias in this folder.
 import { defaults, type AssetTypeEnum, type ClientSettingsDto } from './immichFrameApi.js';
 import { authSecretStore, clientIdentifierStore } from '$lib/stores/persist.store';
+import type { VideoFormat } from '$lib/constants/video';
 import { get } from 'svelte/store';
 
 export * from './immichFrameApi.js';
@@ -86,12 +87,15 @@ type GalleryItem<T = object> = T & {
 
 export const FAVORITES = 'favorites'; // stands for the id of a folder
 
+// The videos have folders and favorites of their own, which are used in the same way
+const kindOf = (videos: boolean): Record<string, string> => (videos ? { kind: 'videos' } : {});
+
 // One after the other, so that quick clicks arrive in their order
 let marking: Promise<unknown> = Promise.resolve();
 
 /** Makes folders and photos this type of favorite, or none if it is empty. This is the same on all screens. */
-export function markFavorites(folders: string[], photos: string[], mark: string): Promise<unknown> {
-	const send = () => deviceRequest(JSON.stringify({ folders, photos, mark }), '/api/Favorites');
+export function markFavorites(folders: string[], photos: string[], mark: string, videos = false): Promise<unknown> {
+	const send = () => deviceRequest(JSON.stringify({ folders, photos, mark, ...kindOf(videos) }), '/api/Favorites');
 	return (marking = marking.then(send, send));
 }
 
@@ -100,7 +104,12 @@ export const stillPlaying = async (photos: string[]): Promise<Set<string>> =>
 	new Set((await deviceRequest(JSON.stringify({ photos }), '/api/Playing')).photos);
 
 /** Without an id, it is the top of the gallery */
-export const getGalleryFolder = (id: string): Promise<GalleryFolder> => deviceRequest(undefined, '/api/Gallery', { folder: id });
+export const getGalleryFolder = (id: string, videos = false): Promise<GalleryFolder> =>
+	deviceRequest(undefined, '/api/Gallery', { folder: id, ...kindOf(videos) });
+
+/** Its formats, and an address that needs no token, which ends after a few hours */
+export const getVideo = (id: string): Promise<VideoFormat & { url: string }> =>
+	deviceRequest(undefined, `/api/Video/${encodeURIComponent(id)}/Info`);
 
 // Saves settings for this screen only. Returns the settings it should now use.
 export const saveDeviceSettings = (changes: ClientSettingsDto): Promise<ClientSettingsDto> =>
@@ -134,8 +143,8 @@ export const getCacheStatus = (): Promise<{ resizing: number }> =>
 
 // What has to be changed in the setup before there can be photos, or an empty text
 // `looking` is true while the server counts the photos after its start.
-export const getProblem = (): Promise<{ problem: string; looking: boolean }> =>
-	deviceRequest(undefined, '/api/Problem');
+export const getProblem = (videos = false): Promise<{ problem: string; looking: boolean }> =>
+	deviceRequest(undefined, '/api/Problem', kindOf(videos));
 
 export const getAssetStreamUrl = (
 	id: string,
@@ -161,13 +170,14 @@ export interface PhotoAround {
 	folderId: string; // for the gallery, or empty at the top of a source
 	parent: string; // the name of the folder above it, or empty at the top of a source
 	mark: string; // the type of favorite that it is, or empty
+	name: string; // of the file
 	destructive: boolean; // photos can be deleted, by those who are signed in
 }
 
 /** Beside it in its folder, there only those that the filter shows, or in the list of favorites */
-export const getPhotoAround = async (id: string, among: 'folder' | 'filter' | 'favorites' = 'folder'): Promise<PhotoAround> => {
-	const client = encodeURIComponent(get(clientIdentifierStore));
-	const res = await fetch(`/api/Asset/${encodeURIComponent(id)}/Beside?clientIdentifier=${client}&among=${among}`, {
+export const getPhotoAround = async (id: string, among: 'folder' | 'filter' | 'favorites' = 'folder', videos = false): Promise<PhotoAround> => {
+	const query = new URLSearchParams({ clientIdentifier: get(clientIdentifierStore), among, ...kindOf(videos) });
+	const res = await fetch(`/api/Asset/${encodeURIComponent(id)}/Beside?${query}`, {
 		headers: { Authorization: 'Bearer ' + get(authSecretStore) }
 	});
 	if (!res.ok) throw new Error(await res.text());
@@ -217,8 +227,8 @@ export interface DeletePlan {
 	names: string[]; // of the first ones of those
 }
 
-export const planDelete = async (folders: string[], photos: string[]): Promise<DeletePlan> =>
-	(await checkedAdminRequest('delete-many/plan', { folders, photos })).json();
+export const planDelete = async (folders: string[], photos: string[], videos = false): Promise<DeletePlan> =>
+	(await checkedAdminRequest('delete-many/plan', { folders, photos, ...kindOf(videos) })).json();
 
 // Work on many files, which goes on in the server
 export interface Job {
@@ -231,10 +241,14 @@ export interface Job {
 	running: boolean;
 	item: string; // its id in the list of deleted photos
 	photos: string[]; // their ids, at the end
+	videos: boolean; // it is about videos
+	size: number; // of all files, in bytes
+	copied: number; // so far
 	count: number; // how many entries can be put back
 }
 
-export const deleteMany = async (plan: string): Promise<Job> => (await checkedAdminRequest('delete-many', { plan })).json();
+export const deleteMany = async (plan: string, videos = false): Promise<Job> =>
+	(await checkedAdminRequest('delete-many', { plan, ...kindOf(videos) })).json();
 export const getJob = async (kind = 'files'): Promise<Job> =>
 	(await checkedAdminRequest(`job${forClient()}&kind=${kind}`)).json();
 

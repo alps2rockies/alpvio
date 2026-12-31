@@ -16,7 +16,7 @@
 	import { configStore } from '$lib/stores/config.store';
 	import { authSecretStore, clientIdentifierStore, playDelayStore, playTransitionStore } from '$lib/stores/persist.store';
 	import { shieldPending } from '$lib/stores/shield.store';
-	import { galleryOpen, markChanged, inFavorites, namesHeld, playingPhotos, removedPhotos, viewedPhoto, wheelTaken, type ViewedPhoto } from '$lib/stores/viewer.store';
+	import { galleryOpen, markChanged, inFavorites, namesHeld, playingPhotos, removedPhotos, videoControls, viewedPhoto, viewedVideo, wheelTaken, type ViewedPhoto } from '$lib/stores/viewer.store';
 
 	const LONG_PRESS_MS = 500;
 	const LONG_PRESS_MOVE = 10; // in pixels. More is not a press but a swipe.
@@ -1054,12 +1054,15 @@
 		return isNear(pointer.x - x, pointer.y - y);
 	};
 	const heartShown = $derived(mark !== undefined && (!!flash || shows('heart')));
-	// The symbol for the filter menu is not part of this, but shows the same way. On touch screens, it comes and
-	// goes with the menu button, and also after the Tab key, which is the only way to it without a mouse.
+	// The symbol for the filter menu is not part of this, but shows the same way. On touch screens, it comes
+	// and goes with the other buttons, also over a video. After the Tab key, which is the only way to it without a
+	// mouse, it shows with the menu button.
 	let tabbed = $state(false);
-	const filterShown = $derived(
-		!$viewedPhoto || (isTouchDevice && !pointer) || tabbed ? undefined : !!pointer && shows('filter')
-	);
+	const filterShown = $derived.by(() => {
+		if ($viewedVideo) return isTouchDevice ? $videoControls : undefined;
+		if (!$viewedPhoto || tabbed) return undefined;
+		return isTouchDevice && !pointer ? controls : !!pointer && shows('filter');
+	});
 	const trashShown = $derived(canDelete && (!!flying.length || shows('trash')));
 	// With a mouse, there is always room for the heart, so that the text doesn't jump
 	const heartRoom = $derived(heartShown || !!pointer || !isTouchDevice);

@@ -170,7 +170,8 @@ img.icon-weather {
 }
 
 /* A long press opens the photo, instead of the browser's own menu or a text selection */
-[data-photo] {
+[data-photo],
+[data-video] {
 	-webkit-touch-callout: none;
 	-webkit-user-select: none;
 	user-select: none;

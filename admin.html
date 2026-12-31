@@ -77,13 +77,13 @@
   }
   .with-text { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .75rem; margin: .6rem 0; }
   .with-text span { flex: 1 1 9rem; }
-  #sources { margin: .6rem 0 1rem; }
-  #sources div { display: flex; gap: 1rem; }
-  #sources label { justify-content: flex-start; gap: .75rem; }
-  #sources label:first-child { flex: 1 1 auto; min-width: 0; }
-  #sources label:last-child { flex: none; }
-  #sources span { min-width: 0; overflow-wrap: anywhere; }
-  #sources output { flex: none; opacity: .75; }
+  .sources { margin: .6rem 0 1rem; }
+  .sources div { display: flex; gap: 1rem; }
+  .sources label { justify-content: flex-start; gap: .75rem; }
+  .sources label:first-child { flex: 1 1 auto; min-width: 0; }
+  .sources label:last-child { flex: none; }
+  .sources span { min-width: 0; overflow-wrap: anywhere; }
+  .sources output { flex: none; opacity: .75; }
   #problem { font-weight: 600; }
   #cache-bar { width: 100%; height: 1rem; }
   #deleted { width: 34rem; max-width: calc(100vw - 2rem); max-height: 85vh; box-sizing: border-box; border: 1px solid #8886; border-radius: 12px; padding: 1rem; }
@@ -125,11 +125,16 @@
       <div role="group" aria-labelledby="sources-title">
         <span id="sources-title">Photo sources</span>
         <p id="problem" role="alert" hidden></p>
-        <div id="sources"></div>
+        <div id="sources" class="sources"></div>
         <p class="hint" id="default-hint">A screen shows only the Default source while the shield in its menu at the top left is on.</p>
       </div>
+      <div role="group" aria-labelledby="video-sources-title" id="videos" hidden>
+        <span id="video-sources-title">Video sources</span>
+        <div id="video-sources" class="sources"></div>
+        <p class="hint" id="video-hint">Videos are in the gallery only. While the shield is on, a screen shows only the Default video source, or no videos if none is chosen.</p>
+      </div>
       <label>Destructive mode <input type="checkbox" id="destructive"></label>
-      <p class="hint">Moves photos to your folder for deleted photos: with the Delete key or the trash button in the large view, or whole folders and selected photos in the gallery. Works only in browsers signed in here.</p>
+      <p class="hint">Moves photos and videos to your folder for deleted photos: with the Delete key or the trash button when one is open, or in the gallery. Folders of photos can be deleted as a whole, but not folders of videos. Works only in browsers signed in here.</p>
       <p class="hint" id="delete-problem" role="status" hidden></p>
       <p id="deleted-row"><button type="button" id="show-deleted"></button> <button type="button" id="clear-deleted">Clear list</button></p>
       <label class="field"><span>Check for new photos every</span>
@@ -598,8 +603,13 @@ function showLayout() {
 const SERVER_ONLY = ["cacheLimit", "maxImageSize", "rescanSeconds", "photosProcessed", "destructive", "favoriteOrder", "favoriteTypes"]; // shared by all screens
 
 let data = null; // the server's last answer
-let sourceEdits = {}; // name: on or off, not saved yet
-let defaultEdit; // name of the default source, or "" for none, if not saved yet
+// The photo sources and the video sources. Not saved yet are `edits`, which are name: on or off, and `chosen`,
+// the name of the default source or "" for none.
+const KINDS = [
+  { list: "sources", word: "photo", off: "sourcesOff", main: "defaultSource", edits: {}, chosen: undefined },
+  { list: "videoSources", word: "video", off: "videoSourcesOff", main: "defaultVideoSource", edits: {}, chosen: undefined },
+];
+const forgetSources = () => KINDS.forEach((kind) => Object.assign(kind, { edits: {}, chosen: undefined }));
 let target = ""; // id of the screen being edited, or "" for the shared settings
 let thisScreen = "";
 try {
@@ -637,8 +647,7 @@ async function call(path, body) {
   }
   if (!response.ok) throw new Error(await response.text());
   data = await response.json();
-  sourceEdits = {};
-  defaultEdit = undefined;
+  forgetSources();
   render();
   show(true);
 }
@@ -711,50 +720,57 @@ setInterval(async () => {
 
 // Counts the photos up after a start of the server
 setInterval(async () => {
-  if (!session || !data?.looking || document.hidden || $("panel").hidden) return;
+  if (!session || !(data?.looking || data?.videosLooking) || document.hidden || $("panel").hidden) return;
   try {
     const response = await fetch("/api/admin/settings", { headers: { Authorization: "Bearer " + session } });
     if (!response.ok || !data) return;
-    const { photos, scanned, sources, problem, looking } = await response.json();
-    Object.assign(data, { photos, scanned, sources, problem, looking });
+    const { photos, scanned, sources, problem, looking, videoSources, videosLooking } = await response.json();
+    Object.assign(data, { photos, scanned, sources, problem, looking, videoSources, videosLooking });
     showSources();
   } catch { /* try again next time */ }
 }, 2000);
 
-const sourceIsOn = ({ name, on }) => sourceEdits[name] ?? on;
+const isOn = (kind) => ({ name, on }) => kind.edits[name] ?? on;
 
 function showSources() {
   $("info").textContent = `${data.photos.toLocaleString()} photos, ` + (data.looking ? "still looking for more"
     : `last scanned ${new Date(data.scanned * 1000).toLocaleString()}`);
   $("problem").textContent = data.problem;
   $("problem").hidden = !data.problem;
-  const chosen = defaultEdit ?? data.settings.defaultSource;
+  $("videos").hidden = !data.videoSources.length;
+  for (const kind of KINDS) showList(kind);
+}
+
+function showList(kind) {
+  const { list, word } = kind, sources = data[list], isPhotos = word === "photo";
+  const looking = isPhotos ? data.looking : data.videosLooking;
+  const chosen = kind.chosen ?? data.settings[kind.main];
   const hasShield = data.sources.length !== 1; // it has nothing to hide otherwise
-  $("default-hint").hidden = !hasShield;
+  $(isPhotos ? "default-hint" : "video-hint").hidden = !hasShield;
   // One that isn't there now is listed too, so that it can be cleared
-  const missing = hasShield && chosen && !data.sources.some(({ name }) => name === chosen) ? [{ name: chosen, missing: true }] : [];
-  $("sources").replaceChildren(...[...data.sources, ...missing].map((source) => {
+  const missing = hasShield && chosen && !sources.some(({ name }) => name === chosen) ? [{ name: chosen, missing: true }] : [];
+  $(isPhotos ? "sources" : "video-sources").replaceChildren(...[...sources, ...missing].map((source) => {
     const row = document.createElement("div"), label = document.createElement("label");
     const box = Object.assign(document.createElement("input"), { type: "checkbox", disabled: !!source.missing,
-      checked: !source.missing && sourceIsOn(source) });
+      checked: !source.missing && isOn(kind)(source) });
     box.onchange = () => {
-      sourceEdits[source.name] = box.checked;
+      kind.edits[source.name] = box.checked;
       $("message").textContent = "";
-      if (data.sources.some(sourceIsOn)) return;
-      sourceEdits[source.name] = box.checked = true;
+      if (!isPhotos || sources.some(isOn(kind))) return;
+      kind.edits[source.name] = box.checked = true;
       $("message").textContent = "At least one photo source must stay on.";
     };
     label.append(box, Object.assign(document.createElement("span"), { textContent: source.name }),
       Object.assign(document.createElement("output"),
-        { value: source.missing ? (data.looking ? "" : "not found")
-          : `${source.photos.toLocaleString()} ${source.photos === 1 ? "photo" : "photos"}` }));
+        { value: source.missing ? (looking ? "" : "not found")
+          : `${source.photos.toLocaleString()} ${word}${source.photos === 1 ? "" : "s"}` }));
     const choice = document.createElement("label");
     const mark = Object.assign(document.createElement("input"), { type: "checkbox", checked: source.name === chosen });
-    mark.setAttribute("aria-label", `Default: ${source.name}`);
+    mark.setAttribute("aria-label", `Default${isPhotos ? "" : " for videos"}: ${source.name}`);
     mark.onchange = () => {
-      defaultEdit = mark.checked ? source.name : "";
+      kind.chosen = mark.checked ? source.name : "";
       $("message").textContent = "";
-      showSources();
+      showList(kind);
     };
     choice.append(mark, "Default");
     row.append(label, ...(hasShield ? [choice] : []));
@@ -762,12 +778,18 @@ function showSources() {
   }));
 }
 
-// The sources to turn off, or undefined if nothing was changed. Those that are missing now stay as they are.
+// The changed settings of both lists. Sources that are missing now stay turned off or on as they are.
 function changedSources() {
-  if (data.sources.every((source) => sourceIsOn(source) === source.on)) return undefined;
-  const listed = data.sources.map(({ name }) => name);
-  return [...data.settings.sourcesOff.filter((name) => !listed.includes(name)),
-    ...data.sources.filter((source) => !sourceIsOn(source)).map(({ name }) => name)];
+  const changes = {};
+  for (const kind of KINDS) {
+    const sources = data[kind.list], on = isOn(kind), listed = sources.map(({ name }) => name);
+    if (sources.some((source) => on(source) !== source.on)) {
+      changes[kind.off] = [...data.settings[kind.off].filter((name) => !listed.includes(name)),
+        ...sources.filter((source) => !on(source)).map(({ name }) => name)];
+    }
+    if (kind.chosen !== undefined && kind.chosen !== data.settings[kind.main]) changes[kind.main] = kind.chosen;
+  }
+  return changes;
 }
 
 function showCache() {
@@ -813,10 +835,9 @@ async function runKeepingEdits(path, body, done) {
   const edits = Object.values(inputs).filter((input) => read(input) !== input.shown)
     .map((input) => [input, input.type === "checkbox" ? input.checked : input === inputs.transition ? read(input) : input.value]);
   const name = $("name").value;
-  const sources = sourceEdits, chosen = defaultEdit;
+  const before = KINDS.map(({ edits, chosen }) => ({ edits, chosen }));
   await run(path, body, done);
-  sourceEdits = sources;
-  defaultEdit = chosen;
+  KINDS.forEach((kind, i) => Object.assign(kind, before[i]));
   showSources();
   for (const [input, value] of edits) {
     input.exact = undefined;
@@ -855,25 +876,20 @@ $("settings").onsubmit = async (event) => {
     // Only what was changed, so that a screen follows the shared settings otherwise
     if (read(input) !== input.shown) changes[key] = toSend(input);
   }
-  const sourcesOff = changedSources();
-  const defaultSource = defaultEdit === data.settings.defaultSource ? undefined : defaultEdit;
+  const sources = changedSources();
   const done = "Saved. Frames will update within a minute.";
-  if (!target && sourcesOff) changes.sourcesOff = sourcesOff;
-  if (!target && defaultSource !== undefined) changes.defaultSource = defaultSource;
-  if (!target) return run("settings", changes, done);
+  if (!target) return run("settings", { ...changes, ...sources }, done);
   // These aren't part of a screen's settings, so they are saved on their own
   const shared = SERVER_ONLY.filter((key) => read(inputs[key]) !== inputs[key].shown)
     .map((key) => [key, toSend(inputs[key])]);
-  if (sourcesOff) shared.push(["sourcesOff", sourcesOff]);
-  if (defaultSource !== undefined) shared.push(["defaultSource", defaultSource]);
+  shared.push(...Object.entries(sources));
   const saved = await run("device", { id: target, name: $("name").value, settings: changes }, done);
   if (!shared.length || !saved) return;
   await run("settings", Object.fromEntries(shared), done);
 };
 $("target").onchange = () => {
   target = $("target").value;
-  sourceEdits = {};
-  defaultEdit = undefined;
+  forgetSources();
   $("message").textContent = "";
   render();
 };
@@ -939,7 +955,7 @@ function deletedRow({ id, name, folder, files }) {
       let answer = await (await askDeleted("undelete", { id, client: "" })).json();
       const job = answer.kind && answer.id; // many files, which takes a while
       while (job && answer.running && answer.id === job) {
-        $("deleted-message").textContent = `Putting back ${answer.done} of ${answer.total} files.`;
+        $("deleted-message").textContent = `Putting back ${answer.done} of ${answer.total} files${answer.videos ? `, ${Math.min(99, Math.floor((100 * answer.copied) / (answer.size || 1)))}%` : ""}.`;
         await new Promise((resolve) => setTimeout(resolve, 500));
         answer = await (await askDeleted("job")).json();
       }

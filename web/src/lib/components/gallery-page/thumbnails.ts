@@ -1,4 +1,5 @@
 import * as api from '$lib/index';
+import type { VideoFormat } from '$lib/constants/video';
 import { authSecretStore, clientIdentifierStore } from '$lib/stores/persist.store';
 import { get } from 'svelte/store';
 
@@ -10,7 +11,7 @@ interface Wanted {
 	id: string;
 	size: number;
 	isVisible: () => boolean;
-	done: (url: string | undefined) => void;
+	done: (url: string | undefined, format?: VideoFormat) => void;
 }
 
 /**
@@ -23,6 +24,9 @@ export class Thumbnails {
 	private used = new Map<string, number>();
 	private running = 0;
 	private ended = false;
+	private formats = new Map<string, VideoFormat>(); // of videos
+
+	constructor(private videos = false) {}
 
 	/** Returns the function that says that it isn't needed anymore */
 	want(id: string, size: number, isVisible: () => boolean, done: Wanted['done']) {
@@ -33,7 +37,7 @@ export class Thumbnails {
 		if (url) {
 			this.urls.delete(key);
 			this.urls.set(key, url);
-			done(url);
+			done(url, this.formats.get(id));
 		} else {
 			this.queue.push(wanted);
 			queueMicrotask(() => this.next()); // once all new tiles are in the queue
@@ -64,20 +68,26 @@ export class Thumbnails {
 		let url = this.urls.get(key);
 		if (!url) {
 			try {
-				const res = await fetch(`${api.getAssetStreamUrl(id, get(clientIdentifierStore))}&size=${size}`, {
+				const client = get(clientIdentifierStore);
+				const address = this.videos
+					? `/api/Video/${encodeURIComponent(id)}/Preview?clientIdentifier=${encodeURIComponent(client)}`
+					: api.getAssetStreamUrl(id, client);
+				const res = await fetch(`${address}&size=${size}`, {
 					headers: { Authorization: 'Bearer ' + get(authSecretStore) }
 				});
 				if (!res.ok) throw new Error(`status ${res.status}`);
 				const blob = await res.blob();
 				if (this.ended) return;
+				const format = res.headers.get('X-Video');
+				if (format) this.formats.set(id, JSON.parse(format));
 				url = URL.createObjectURL(blob);
 				this.urls.set(key, url);
 				this.trim();
 			} catch (err) {
-				console.warn(`Photo ${id}:`, err);
+				console.warn(`${this.videos ? 'Video' : 'Photo'} ${id}:`, err);
 			}
 		}
-		if (!this.ended) wanted.done(url);
+		if (!this.ended) wanted.done(url, this.formats.get(id));
 	}
 
 	private trim() {

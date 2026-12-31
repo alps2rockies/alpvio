@@ -19,6 +19,16 @@ export const galleryOpen = writable(false);
 
 export const slideshowWaits = derived([viewedPhoto, galleryOpen], ([photo, gallery]) => !!photo || gallery);
 
+// Whether it shows the videos, which have folders of their own
+export const videosOpen = writable(false);
+
+// The video that is open over the gallery, and whether it plays at the moment
+export const viewedVideo = writable<{ id: string; name: string } | undefined>(undefined);
+export const videoPlaying = writable(false);
+
+// Whether the controls over that video show. On touch screens, the symbol for the filter menu shows with them.
+export const videoControls = writable(false);
+
 // Whether the controls over the gallery show
 export const galleryBars = writable(true);
 
@@ -39,6 +49,15 @@ export const menuButtonShown = writable(false);
 
 // Set when many files begin to be deleted. The line at the top then shows how far it is.
 export const deletingMany = writable<Job | undefined>(undefined);
+
+// While that goes on, or many files are put back
+export const fileJobRunning = writable(false);
+
+// Why something couldn't be deleted, for the line at the bottom
+export const deleteProblem = writable('');
+
+// Ids of videos that are being deleted or wait for that, and of those that are gone. See deleteVideos.
+export const videosLeaving = writable<ReadonlySet<string>>(new Set());
 
 // Ids of photos deleted here, which the slideshow must not show again
 export const removedPhotos = writable<ReadonlySet<string>>(new Set());

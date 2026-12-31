@@ -11,6 +11,7 @@
 		mdiHeartOutline,
 		mdiImageBrokenVariant,
 		mdiInformationVariant,
+		mdiMovieOffOutline,
 		mdiPlay,
 		mdiTrashCanOutline
 	} from '@mdi/js';
@@ -18,6 +19,9 @@
 	import MarkMenu from './mark-menu.svelte';
 	import { favoriteType, favoriteTypes, markLabel, nextMark, pageFilter } from '$lib/constants/favorites';
 	import Icon from '../elements/icon.svelte';
+	import VideoPlayer from '../elements/video-player.svelte';
+	import { deleteVideo } from '$lib/hooks/deleteVideos';
+	import { canPlay, lengthText } from '$lib/constants/video';
 	import DeleteQuestion from './delete-question.svelte';
 	import IndexLine from './index-line.svelte';
 	import IndexQuestion from './index-question.svelte';
@@ -26,7 +30,7 @@
 	import { MAC_NOTCH, RED_MS, TRASH_MS } from '$lib/constants/pinch';
 	import { configStore } from '$lib/stores/config.store';
 	import { saveSizes, setSize, sizeOf } from '$lib/stores/folderSizes';
-	import { deletingMany, favoritesAgain, galleryAtTop, galleryBars, galleryOpen, markChanged, holdingShield, inFavorites, photoDeleted, playingPhotos, removedPhotos, undoLineShown, viewedPhoto, wheelTaken } from '$lib/stores/viewer.store';
+	import { deletingMany, favoritesAgain, galleryAtTop, galleryBars, galleryOpen, markChanged, holdingShield, inFavorites, photoDeleted, playingPhotos, removedPhotos, undoLineShown, videoPlaying, videosLeaving, videosOpen, viewedPhoto, viewedVideo, wheelTaken } from '$lib/stores/viewer.store';
 	import { Thumbnails } from './thumbnails';
 
 	const IDLE_MS = 10 * 60000; // without any input, the slideshow goes on
@@ -64,7 +68,13 @@
 	let retryTimer: number | undefined;
 	const places = new Map<string, number>(); // how far each folder was scrolled
 
-	const thumbnails = new Thumbnails();
+	// It starts over when this changes
+	const videos = $videosOpen;
+	const word = videos ? 'video' : 'photo';
+	const viewing = $derived(!!($viewedPhoto || $viewedVideo));
+	const thumbnails = new Thumbnails(videos);
+	// Their folders have sizes of their own
+	const sizeKey = (folder: string) => (videos ? `videos:${folder}` : folder);
 
 	let list: HTMLElement;
 	let crumbs: HTMLElement;
@@ -81,8 +91,9 @@
 	const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
 	const isNarrow = $derived(width <= 640);
 	const secondRow = $derived(isNarrow && (chosenCount > 0 || $inFavorites));
+	const hasButton = $derived(videos || $configStore.hasVideos === true); // for the videos, see the quick settings
 	// The text about the cache is in the middle, unless the buttons at the right reach that far, in rem
-	const taken = $derived(isNarrow ? 9 : 13.2 + ($inFavorites ? 11.4 : 0) + (chosenCount ? 20.8 : 0));
+	const taken = $derived((hasButton ? 3 : 0) + (isNarrow ? 9 : 13.2 + ($inFavorites ? 11.4 : 0) + (chosenCount ? 20.8 : 0)));
 	const crowded = $derived(isNarrow || width / 2 + 8.8 * rem > width - taken * rem);
 	const above = $derived(((secondRow ? 2.8 : 0) + 3.6) * rem);
 	const below = 5 * rem;
@@ -100,20 +111,20 @@
 		const current = ++request;
 		const isOld = () => stopped || current !== request;
 		try {
-			const answer = await api.getGalleryFolder(wanted);
+			const answer = await api.getGalleryFolder(wanted, videos);
 			if (isOld()) return;
 			message = '';
 			leaving = false;
 			if (!answer.folders.length && !answer.photos.length) {
-				const { problem, looking } = await api.getProblem();
+				const { problem, looking } = await api.getProblem(videos);
 				if (isOld()) return;
 				const none = $configStore.defaultOnly
 					? 'There are no favorites to show here.'
-					: 'There are no favorites here yet. Press the symbol at the top left of a photo or folder to add it.';
+					: 'There are no favorites here yet. Press the symbol at the top left of a ' + word + ' or folder to add it.';
 				message =
 					problem ||
 					(wanted !== api.FAVORITES
-						? 'There are no photos here.'
+						? `There are no ${word}s here.`
 						: filter.length
 							? `Nothing is marked as ${filter.map((x) => favoriteType(x)?.name).join(' or ')}. The filter at the top left is on.`
 							: none);
@@ -131,14 +142,14 @@
 			start = from;
 			$inFavorites = wanted === api.FAVORITES;
 			if (!keepPlace && (answer.total ?? 0) > answer.photos.length)
-				say(`Showing the first ${answer.photos.length.toLocaleString()} of ${answer.total!.toLocaleString()} photos.`);
+				say(`Showing the first ${answer.photos.length.toLocaleString()} of ${answer.total!.toLocaleString()} ${word}s.`);
 			settledAt = performance.now();
 			if (id !== wanted) clearChosen();
 			else if (chosen.size) {
 				const there = new Set([...answer.folders, ...answer.photos].map((x) => x.id));
 				chosen = new Set([...chosen].filter((x) => there.has(x)));
 			}
-			if (id !== wanted || !loaded) size = sizeOf(answer.path.map((x) => x.id)) ?? $configStore.gallerySize ?? 8;
+			if (id !== wanted || !loaded) size = sizeOf(answer.path.map((x) => sizeKey(x.id))) ?? $configStore.gallerySize ?? 8;
 			id = wanted;
 			loaded = true;
 			await tick();
@@ -246,7 +257,7 @@
 		window.clearTimeout(redTimer);
 		redTimer = window.setTimeout(() => (justMarked = new Set()), RED_MS);
 		try {
-			await api.markFavorites(folders, photos, mark);
+			await api.markFavorites(folders, photos, mark, videos);
 			return true;
 		} catch (err) {
 			// Unless they were clicked again meanwhile
@@ -383,11 +394,11 @@
 		const title =
 			folders.length === 1 && !photos.length
 				? `Delete the folder “${folders[0].name}”?`
-				: `Delete ${[...count(folders.length, 'folder'), ...count(photos.length, 'photo')].join(' and ')}?`;
+				: `Delete ${[...count(folders.length, 'folder'), ...count(photos.length, word)].join(' and ')}?`;
 		const ids = [...folders.map((x) => x.id), ...photos];
 		const question = (asking = { title, ids });
 		try {
-			const plan = await api.planDelete(folders.map((x) => x.id), photos);
+			const plan = await api.planDelete(folders.map((x) => x.id), photos, videos);
 			if (asking === question) asking = { title, ids, plan };
 		} catch (err) {
 			if (asking === question) asking = { title, ids, problem: (err as Error).message };
@@ -400,7 +411,7 @@
 	async function deletePlanned(plan: string) {
 		const question = asking;
 		try {
-			$deletingMany = await api.deleteMany(plan);
+			$deletingMany = await api.deleteMany(plan, videos);
 			// The folder on screen is one of them if the trash can of a photo was held down
 			const here = question?.ids.includes(id) ? [...folder.folders, ...folder.photos].map((x) => x.id) : [];
 			trashed = new Set([...trashed, ...(question?.ids ?? []), ...here]);
@@ -479,6 +490,11 @@
 		} finally {
 			deletingPhoto = '';
 		}
+	}
+
+	function deleteOneVideo(event: MouseEvent, id: string) {
+		if (event.detail > 1 || performance.now() - settledAt < SETTLE_MS) return; // see above
+		deleteVideo(id);
 	}
 
 	// Making the copies of what is selected before anyone looks at it
@@ -640,7 +656,7 @@
 		const wanted = Math.max(0, Math.min(steps.length - 1, from + change));
 		if (wanted === step) return;
 		keepMiddle(() => (size = steps[wanted]));
-		setSize(id, size);
+		setSize(sizeKey(id), size);
 		saveSoon();
 	}
 
@@ -665,7 +681,7 @@
 		saveTimer = undefined;
 		saveSizes();
 		// The size at the top is also for folders that have none, in case this browser forgets them
-		const top = sizeOf(['']) ?? $configStore.gallerySize;
+		const top = (videos ? undefined : sizeOf([''])) ?? $configStore.gallerySize;
 		if (top === $configStore.gallerySize && names === ($configStore.galleryNames !== false)) return;
 		try {
 			configStore.ps(await api.saveDeviceSettings({ gallerySize: top, galleryNames: names }));
@@ -677,7 +693,7 @@
 	// The wheel scrolls, and with Control it zooms. Pinching on a touchpad arrives as that too, in small steps.
 	let turned = 0;
 	function onWheel(event: WheelEvent) {
-		if (!event.ctrlKey || $viewedPhoto || $wheelTaken || inMenu(event)) return;
+		if (!event.ctrlKey || viewing || $wheelTaken || inMenu(event)) return;
 		event.preventDefault(); // or the browser would zoom the page
 		const isMouse =
 			event.deltaMode !== WheelEvent.DOM_DELTA_PIXEL || Math.abs(event.deltaY) >= 30 || event.deltaY % MAC_NOTCH === 0;
@@ -703,7 +719,7 @@
 			used = false;
 			canGoUp = step === steps.length - 1;
 		}
-		if ($viewedPhoto || $holdingShield) used = true;
+		if (viewing || $holdingShield) used = true;
 		if (event.touches.length > 1) stopHold();
 		onSwipe(event);
 		onTwoFingerTap(event);
@@ -798,7 +814,7 @@
 
 	function onKey(event: KeyboardEvent) {
 		showBars();
-		if ($viewedPhoto || asking || indexing || event.defaultPrevented || inMenu(event)) return;
+		if (viewing || asking || indexing || event.defaultPrevented || inMenu(event)) return;
 		if (event.key.startsWith('Arrow')) return event.stopPropagation(); // they scroll, and aren't for the slideshow
 		if (event.ctrlKey || event.altKey || event.metaKey) return;
 		if (event.key === ' ') {
@@ -820,13 +836,13 @@
 	}
 
 	$effect(() =>
-		galleryAtTop.set(loaded && !chosen.size && !asking && !indexing && ($inFavorites || folder.path.length < 2))
+		galleryAtTop.set(loaded && !chosen.size && !asking && !indexing && !$viewedVideo && ($inFavorites || folder.path.length < 2))
 	);
 
 	let idleTimer: number | undefined;
 	function onInput() {
 		window.clearTimeout(idleTimer);
-		idleTimer = window.setTimeout(() => ($playingPhotos ? onInput() : ($galleryOpen = false)), IDLE_MS);
+		idleTimer = window.setTimeout(() => ($playingPhotos || $videoPlaying ? onInput() : ($galleryOpen = false)), IDLE_MS);
 	}
 
 	// Buttons don't take the focus, so that the space bar stays for scrolling
@@ -845,7 +861,10 @@
 			if (current === `${photo} ${copy}`) return;
 			current = `${photo} ${copy}`;
 			const before = cancel;
-			cancel = thumbnails.want(photo, copy, isVisible, (url) => {
+			cancel = thumbnails.want(photo, copy, isVisible, (url, format) => {
+				const length = place.querySelector<HTMLElement>('.length');
+				if (length && format?.length) length.textContent = lengthText(format.length);
+				if (length && format && !canPlay(format)) place.dataset.unplayable = format.name ?? '';
 				if (url) image.src = url;
 				else if (!image.src) place.dataset.broken = '';
 			});
@@ -881,12 +900,14 @@
 		api.getRights().then((rights) => {
 			if (stopped) return;
 			({ signedIn, canDelete } = rights);
+			if (videos) signedIn = false; // they can't be indexed
 			if (signedIn) indexLine.resume();
 		});
 		const stopSteps = onStep(onHistory);
 		return () => {
 			stopped = true;
 			$inFavorites = $galleryAtTop = false;
+			$viewedVideo = undefined;
 			stopSteps();
 			for (const name of inputs) window.removeEventListener(name, onInput, true);
 			window.removeEventListener('keydown', onKey, true);
@@ -945,6 +966,7 @@
 	id="gallery"
 	class="fixed inset-0 z-150 bg-frame-secondary text-frame-primary"
 	class:undo-line={$undoLineShown}
+	class:videos-button={hasButton}
 	class:index-line={indexLineShown}
 	aria-label="Gallery"
 >
@@ -966,7 +988,7 @@
 	>
 		<div class="relative" style="height: {layout.height}px">
 			{#if heading}
-				{#each ['Favorite Folders', 'Favorite Photos'] as title, i (title)}
+				{#each ['Favorite Folders', videos ? 'Favorite Videos' : 'Favorite Photos'] as title, i (title)}
 					{#if layout.sections[i].count}
 						<h2 style="top: {layout.sections[i].top - heading}px; height: {heading}px">{title}</h2>
 					{/if}
@@ -1010,7 +1032,7 @@
 				>
 					<Mark {mark} size="1.1rem" given={justMarked.has(id)} splash={justMarked.size === 1} />
 				</button>
-				{#if deletable}
+				{#if deletable && !videos}
 					<button
 						type="button"
 						class="corner trash"
@@ -1028,17 +1050,26 @@
 			{#each photoTiles as { index, x, y } (folder.photos[index].id)}
 				{@const { id, name, mark, where } = folder.photos[index]}
 				{@const { tile } = layout.sections[1]}
-				<div class="cell" data-cell={id} data-hold class:leaving={!flat && isLeaving(mark)} class:trashed={trashed.has(id)} style="left: {x}px; top: {y}px; width: {tile}px; height: {tile}px;">
+				<div class="cell" data-cell={id} data-hold class:leaving={!flat && isLeaving(mark)} class:trashed={trashed.has(id) || (videos && $videosLeaving.has(id))} style="left: {x}px; top: {y}px; width: {tile}px; height: {tile}px;">
 				<div
 					class="tile"
 					role="button"
 					tabindex="0"
-					data-photo={id}
+					data-photo={videos ? undefined : id}
+					data-video={videos ? id : undefined}
 					title={where ?? name}
+					onclick={videos ? () => ($viewedVideo = { id, name }) : undefined}
+					onkeydown={videos ? (event) => event.key === 'Enter' && ($viewedVideo = { id, name }) : undefined}
 					use:thumbnail={{ photo: id, size: tile }}
 				>
-					<span class="broken"><Icon path={mdiImageBrokenVariant} size="1.6rem" ariaHidden /></span>
+					<span class="broken"><Icon path={videos ? mdiMovieOffOutline : mdiImageBrokenVariant} size="1.6rem" ariaHidden /></span>
 					<img alt={name} draggable="false" />
+					{#if videos}
+						<span class="about">
+							<span class="unplayable" title="This video can't play on this device"><Icon path={mdiMovieOffOutline} size="0.9rem" ariaHidden /></span>
+							<span class="length"></span>
+						</span>
+					{/if}
 					{#if names && tile >= MIN_NAMED}<span class="name photo"><span class="min-w-0 truncate">{name}</span></span>{/if}
 				</div>
 				{@render checkbox(id, name)}
@@ -1060,12 +1091,12 @@
 						type="button"
 						class="corner trash of-photo"
 						class:holding={holdingTrash === id}
-						onpointerdown={(event) => onTrashDown(event, id, where)}
+						onpointerdown={videos ? undefined : (event) => onTrashDown(event, id, where)}
 						data-bar
 						aria-label="Delete {name}"
-						title="Delete this photo. Hold for 2 seconds to delete its folder."
+						title={videos ? 'Delete this video' : 'Delete this photo. Hold for 2 seconds to delete its folder.'}
 						onmousedown={keepFocus}
-						onclick={(event) => deletePhoto(event, id)}
+						onclick={(event) => (videos ? deleteOneVideo(event, id) : deletePhoto(event, id))}
 					>
 						<Icon path={mdiTrashCanOutline} size="1.1rem" ariaHidden />
 					</button>
@@ -1125,7 +1156,7 @@
 				{#if signedIn}
 					<button type="button" id="index-chosen" class="action" onmousedown={keepFocus} onclick={askIndex}>Index</button>
 				{/if}
-				{#if deletable}
+				{#if deletable && !(videos && chosenItems.folders.length)}
 					<button type="button" id="delete-chosen" class="action" onmousedown={keepFocus} onclick={askChosen}>Delete</button>
 				{/if}
 				<button type="button" id="clear-chosen" class="action" onmousedown={keepFocus} onclick={clearChosen}>Clear</button>
@@ -1133,7 +1164,7 @@
 		{/if}
 		{#if $inFavorites && !(isNarrow && chosen.size)}
 			<div class="flat" data-bar>
-				{#if folder.folders.length || folder.photos.length}
+				{#if !videos && (folder.folders.length || folder.photos.length)}
 					<button
 						type="button"
 						id="play-favorites"
@@ -1150,19 +1181,19 @@
 					type="button"
 					id="favorites-flat"
 					class="action"
-					title="Every marked photo, and those in marked folders"
+					title="Every marked {word}, and those in marked folders"
 					aria-pressed={flat}
 					onmousedown={keepFocus}
 					onclick={toggleFlat}
 				>
-					All photos
+					All {word}s
 				</button>
 			</div>
 		{/if}
 		<button
 			type="button"
 			id="gallery-favorites"
-			class="tool"
+			class="tool labeled"
 			data-bar
 			aria-label="Favorites"
 			title="Favorites"
@@ -1176,7 +1207,7 @@
 	</header>
 	{#if notice || caching}
 		<p id="gallery-notice" role="status" class:for-path={crowded} style={crowded ? `right: ${taken}rem` : ''}>
-			<span>{notice || 'Creating image cache - performance may be affected'}</span>
+			<span>{notice || (isNarrow ? 'Creating image cache' : 'Creating image cache - performance may be affected')}</span>
 		</p>
 	{/if}
 	<div class="zoom" class:away={!zoomShown} data-bar>
@@ -1212,15 +1243,22 @@
 		<IndexQuestion {...indexing} oncancel={() => (indexing = undefined)} onstart={startIndex} />
 	{/if}
 	{#if asking}
-		<DeleteQuestion {...asking} oncancel={() => (asking = undefined)} ondelete={deletePlanned} />
+		<DeleteQuestion {...asking} {word} oncancel={() => (asking = undefined)} ondelete={deletePlanned} />
 	{/if}
 </section>
+{#if $viewedVideo}
+	<VideoPlayer />
+{/if}
 
 <style>
 	#gallery {
 		--row: 3.6rem;
+		--buttons: 6.6rem; /* the room for those at the top right */
 		--undo-line: 0rem;
 		--index-line: calc(1.5rem + var(--undo-line));
+	}
+	#gallery.videos-button {
+		--buttons: 9.6rem;
 	}
 	#gallery.undo-line {
 		--undo-line: 3.6rem;
@@ -1233,7 +1271,7 @@
 		flex-wrap: wrap;
 		align-items: center;
 		justify-content: flex-end;
-		padding: 0 6.6rem 1.2rem 3.6rem;
+		padding: 0 var(--buttons) 1.2rem 3.6rem;
 		pointer-events: none;
 		background: linear-gradient(
 			color-mix(in srgb, var(--secondary-color) 88%, transparent) 45%,
@@ -1312,10 +1350,10 @@
 	nav,
 	.chosen,
 	.flat,
-	#gallery-favorites {
+	.tool.labeled {
 		font-size: 0.85rem;
 	}
-	#gallery-favorites {
+	.tool.labeled {
 		display: flex;
 		align-items: center;
 		justify-content: center;
@@ -1325,7 +1363,7 @@
 		margin: 0.75rem 0;
 		pointer-events: auto;
 	}
-	#gallery-favorites:has(span) {
+	.tool.labeled:has(span) {
 		margin-left: 0.6rem;
 		padding: 0 0.6rem 0 0.4rem;
 	}
@@ -1660,6 +1698,50 @@
 	.tile:global([data-broken]) .broken {
 		display: grid;
 	}
+	/* At the bottom right, above the name, and beside the box while that shows */
+	.about {
+		position: absolute;
+		bottom: 0.3rem;
+		right: 0.3rem;
+		display: flex;
+		align-items: center;
+		gap: 0.25rem;
+		padding: 0.05rem 0.3rem;
+		border-radius: 0.3rem;
+		background: rgb(0 0 0 / 60%);
+		color: #fff;
+		font-size: 0.7rem;
+		line-height: 1.4;
+		pointer-events: none;
+	}
+	.about:not(:has(.length:not(:empty))) {
+		display: none;
+	}
+	.about:has(~ .name) {
+		bottom: 1.35rem;
+	}
+	.selecting .about,
+	.cell:has([aria-checked='true']) .about {
+		right: min(2.2rem, 38%);
+	}
+	@media (hover: hover) {
+		.cell:hover .about {
+			right: min(2.2rem, 33%);
+		}
+	}
+	.unplayable {
+		display: none;
+	}
+	.tile:global([data-unplayable]) .unplayable {
+		display: block;
+	}
+	/* There is no room for both on a phone */
+	.tile:global([data-unplayable]) .length {
+		display: none;
+	}
+	.tile:global([data-unplayable]) img {
+		filter: grayscale(0.8) brightness(0.6);
+	}
 	.name {
 		position: absolute;
 		inset: auto 0 0;
@@ -1684,11 +1766,11 @@
 	@media (max-width: 640px) {
 		.chosen,
 		.flat {
-			flex: 0 0 calc(100% + 9rem);
+			flex: 0 0 calc(100% + var(--buttons) + 2.4rem);
 			order: 1;
 			justify-content: flex-end;
 			height: 2.8rem;
-			margin: 0 -6rem 0 -3rem;
+			margin: 0 calc(0.6rem - var(--buttons)) 0 -3rem;
 			padding: 0;
 			pointer-events: none;
 		}
