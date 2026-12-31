@@ -1,10 +1,38 @@
 // Hue, saturation and lightness of each accent color. "contrast" is black or white instead.
 const ACCENTS: Record<string, [number, number, number]> = {
 	blue: [215, 0.8, 0.5],
+	teal: [178, 0.6, 0.48],
+	green: [143, 0.51, 0.5],
+	yellow: [48, 0.95, 0.55],
+	orange: [28, 0.91, 0.57],
+	red: [4, 0.85, 0.6],
+	pink: [330, 0.87, 0.69],
 	purple: [275, 0.65, 0.5],
 	lightgrey: [0, 0, 0.83],
 	darkgrey: [0, 0, 0.33]
 };
+
+/** For the quick settings, in the same order as on the admin page */
+export const accentNames: Record<string, string> = {
+	blue: 'Blue',
+	teal: 'Teal',
+	green: 'Green',
+	yellow: 'Yellow',
+	orange: 'Orange',
+	red: 'Red',
+	pink: 'Pink',
+	purple: 'Purple',
+	lightgrey: 'Light grey',
+	darkgrey: 'Dark grey',
+	contrast: 'White or black'
+};
+
+/** What its button looks like. The one for "contrast" depends on the background. */
+export function accentLook(name: string) {
+	if (!(name in ACCENTS)) return '';
+	const [hue, saturation, light] = ACCENTS[name];
+	return `hsl(${hue} ${saturation * 100}% ${light * 100}%)`;
+}
 
 function rgb(hue: number, saturation: number, lightness: number) {
 	const spread = saturation * Math.min(lightness, 1 - lightness);

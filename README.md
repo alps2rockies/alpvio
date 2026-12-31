@@ -24,7 +24,7 @@ It is originally based on the [ImmichFrame](https://github.com/immichFrame/Immic
 - **Transitions:** fade, crossfade, slide, flip, scale in, or a random mix of them.
 - **Quick settings:** a menu on the slideshow itself, for changes to that screen only.
 - **Settings for each screen:** name your screens and give each its own look, or let them share one.
-- **Day, Night and Automatic mode,** seven backgrounds and five accent colors.
+- **Day, Night and Automatic mode,** seven backgrounds and eleven accent colors.
 - **Phones and tablets:** full screen on the first tap, and the screen can be kept on.
 - **Image cache:** photos are resized once and then load quickly. You can limit how much space it uses.
 - **Access control:** a token for the screens and a separate password for the admin page.
@@ -262,7 +262,7 @@ Move the mouse or tap the slideshow, then open the menu at the top right.
 
 ![The quick settings menu over a grid of photos](docs/quick-settings.jpg)
 
-It changes the layout, timing or grid, transition, background, border size, zoom, pan, cropping and
+It changes the layout, timing or grid, transition, background, accent color, border size, zoom, pan, cropping and
 Day / Night mode, for that screen only. The buttons beside the screen's name are Full screen (in
 browsers that allow it), Day / Night mode, and Settings, which opens the admin page.
 
@@ -545,7 +545,7 @@ The admin page is the easiest way to change settings. They are stored in `/confi
 | `theme` | `night` | `night` (dark), `day` (light) or `auto`, which follows the light or dark setting of each device |
 | `background` | `blur` | What shows around photos: `blur`, `black`, `offblack`, `darkgrey`, `grey`, `lightgrey` or `white`. `blur` is a blurred copy of the photo; in the grid it is plain black, or off-white in `day`, and in the gallery black |
 | `borderSize` | `2` | Space between photos shown together, 0 to 40 pixels, in the color of the background. With `blur` it is black, or off-white in `day` |
-| `accent` | `contrast` | The color of captions, the menu button and the controls: `blue`, `purple`, `lightgrey`, `darkgrey` or `contrast`, which is black in `day` and white in `night`. Colors get lighter or darker as far as needed to stay readable |
+| `accent` | `contrast` | The color of captions, the menu button and the controls: `blue`, `teal`, `green`, `yellow`, `orange`, `red`, `pink`, `purple`, `lightgrey`, `darkgrey` or `contrast`, which is black in `day` and white in `night`. Colors get lighter or darker as far as needed to stay readable |
 
 ### Phones and tablets settings
 
@@ -586,7 +586,7 @@ They are converted once to the closest match or ignored, and no longer used afte
 - `photosAtOnce`, `interval`, `transitionDuration`, `gridChangeCount` and `gridInterval` became
   `photoTime`, `fadeTime` and `gridSpeed`.
 - `gridColumns` and `gridRows` became `gridSize` and `gridShape`.
-- `accentColor` became `accent`, and the accents `red` and `green` became `blue`.
+- `accentColor` became `accent`, with the closest of its colors.
 - `showProgressBar`, `showPhotoDate` and `photoDateFormat` are ignored, because the progress bar and the
   photo date were removed. `language` only set the language of that date.
 - The `MAX_SIZE` and `RESCAN` container variables became `maxImageSize` and `rescanSeconds`. You can

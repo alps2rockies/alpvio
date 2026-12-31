@@ -27,6 +27,7 @@
 	import { shieldPending } from '$lib/stores/shield.store';
 	import { gridPhotoCount } from '$lib/stores/grid.store';
 	import { galleryBars, galleryOpen, leftFullscreen, menuButtonShown, viewedPhoto } from '$lib/stores/viewer.store';
+	import { accentLook, accentNames } from '$lib/hooks/accent';
 	import { backgrounds, inGallery } from '$lib/hooks/useTheme';
 	import { watchMouse } from '$lib/hooks/mouseOver';
 
@@ -696,6 +697,26 @@
 				</div>
 			</div>
 
+			<div role="group" aria-label="Accent color">
+				<span class="flex justify-between">
+					Accent color<output>{accentNames[values.accent ?? 'contrast']}</output>
+				</span>
+				<div class="mt-1 grid grid-cols-[repeat(6,auto)] justify-between gap-y-2">
+					{#each Object.entries(accentNames) as [value, text] (value)}
+						<button
+							type="button"
+							class="swatch"
+							class:contrast={value === 'contrast'}
+							style:background={accentLook(value)}
+							title={text}
+							aria-label={text}
+							aria-pressed={(values.accent ?? 'contrast') === value}
+							onclick={() => change({ accent: value })}
+						></button>
+					{/each}
+				</div>
+			</div>
+
 			<!-- The rest is only about the slideshow -->
 			{#if !$galleryOpen}
 			<label class="row">
@@ -902,8 +923,12 @@
 	.lightgrey {
 		background: #d3d3d3;
 	}
-	.white {
+	.white,
+	.contrast {
 		background: #ffffff;
+	}
+	:global([data-tone='light']) .contrast {
+		background: #000000;
 	}
 	.action {
 		padding: 0.5rem;
