@@ -5,6 +5,7 @@
 	import { clientIdentifierStore, authSecretStore } from '$lib/stores/persist.store';
 	import { onDestroy, onMount, tick, untrack } from 'svelte';
 	import KeyboardShortcuts from '../elements/keyboard-shortcuts.svelte';
+	import WheelSteps from '../elements/wheel-steps.svelte';
 	import AssetComponent from '../elements/asset-component.svelte';
 	import type AssetComponentInstance from '../elements/asset-component.svelte';
 	import { configStore } from '$lib/stores/config.store';
@@ -644,6 +645,9 @@
 		</div>
 
 		<KeyboardShortcuts {next} {back} pause={togglePause} />
+		{#if layout() !== 'grid'}
+			<WheelSteps {next} {back} busy={isHandlingAssetTransition} />
+		{/if}
 		{#if assetsState.loaded && !$slideshowWaits}
 			<ClickControls {next} {back} pause={togglePause} paused={userPaused} />
 		{/if}

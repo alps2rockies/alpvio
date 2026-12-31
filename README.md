@@ -155,7 +155,7 @@ without a question, and the next one of the folder follows.
 In the [gallery](#gallery), you can delete without opening a photo:
 
 - **One photo:** press the trash can at the top right of it. With a mouse, it shows when you point at the photo, and on a
-  touch screen while the "i" beside the slider is on. There is no question, but you can undo it for 10 seconds.
+  touch screen while the "i" beside the slider is on. There is no question, but you can undo it for 3 seconds.
 - **The folder of a photo:** with a mouse, hold that trash can down for 2 seconds. A question comes first. Letting go
   between half a second and 2 seconds deletes nothing.
 
@@ -173,9 +173,11 @@ In the [gallery](#gallery), you can delete without opening a photo:
 
 Either way:
 
-- **Undo:** for 3 seconds, or 10 in the gallery, a line lets you put it back.
+- **Undo:** a line at the bottom lets you put it back, for 2 seconds on a large photo and 3 in the gallery. It stays
+  while the mouse is on it.
 - **Undelete:** a trash symbol with a number shows at the top left whenever the menu button shows at the top
-  right, unless there is nothing to put back. It opens a list of the last 50 deleted photos, each with an
+  right, unless there is nothing to put back. On a large photo, it shows when the mouse comes close to that corner,
+  or after the Tab key. It opens a list of the last 50 deleted photos, each with an
   Undelete button. Those that were deleted together are one entry. The list fades out like the quick settings do. The **Deleted photos** button
   on the admin page opens the same list while Destructive mode is on. **Clear list** beside it empties the list
   at once. The photos stay in your folder for deleted photos, but you can then only move them back by hand.
@@ -292,8 +294,9 @@ On a phone or tablet, **pinch** the slideshow to change the layout without the m
 quad view, then the grid from large to small frames. Fingers together shows more photos, and apart fewer. A
 wider pinch moves more steps. The label in the middle shows what you get when you let go.
 
-On a computer, the **scroll wheel** does the same: up for fewer and larger photos, down for more and smaller
-ones. The layout changes half a second after you stop. Over the open menu, the wheel scrolls the menu.
+On a computer, hold Ctrl and turn the **scroll wheel** for the same: up for fewer and larger photos, down for more
+and smaller ones. The layout changes half a second after you stop. Without Ctrl, the wheel goes to the next or
+previous photos, like the arrow keys, but does nothing in the grid. Over the open menu, it scrolls the menu.
 
 The menu closes by itself: after 3 seconds without activity it fades out over 2.25 seconds. With a mouse,
 it stays for as long as the mouse is on it, and going back onto it brings it back. On a touch screen, a tap
@@ -321,7 +324,8 @@ size, pinching the fingers together closes the photo, and so do four clicks of t
 out with Ctrl. After zooming out to normal size, wait a moment first. Zooming loads your
 original file, so it can take a moment to get sharp.
 
-The "i" button at the top right shows the photo's folder and the one above it for 3 seconds.
+The "i" button at the top right, or the key I, shows the photo's folder and the one above it. They stay on for the next
+photos too, until you press it again.
 
 ### Gallery
 

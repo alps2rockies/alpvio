@@ -1,8 +1,9 @@
 <script lang="ts">
 	import * as api from '$lib/index';
 	import { onMount, untrack } from 'svelte';
-	import { mdiChevronLeft, mdiChevronRight, mdiHeart, mdiHeartOutline, mdiInformationVariant, mdiTrashCanOutline } from '@mdi/js';
+	import { mdiChevronLeft, mdiChevronRight, mdiHeart, mdiInformationVariant, mdiTrashCanOutline } from '@mdi/js';
 	import DeletedPhotos from './deleted-photos.svelte';
+	import Heart from './heart.svelte';
 	import Icon from './icon.svelte';
 	import { cubicOut } from 'svelte/easing';
 	import { fade } from 'svelte/transition';
@@ -26,7 +27,6 @@
 	const SETTLE_MS = 300; // a photo that has just appeared can't be deleted yet
 	const MESSAGE_MS = 6000;
 	const CONTROLS_MS = 2000; // like the symbols of the slideshow
-	const NAME_MS = 3000;
 	const IDLE_MS = 30000; // without any input, the slideshow goes on
 	const DOUBLE_CLICK_MS = 500;
 	const NEAR = 200; // how close the mouse comes to a button until it shows, in pixels, and less in a small window
@@ -154,7 +154,7 @@
 		shown = undefined;
 		preview = undefined;
 		failed = false;
-		busy = canDelete = controls = others = nameShown = onControl = false;
+		busy = canDelete = controls = others = tabbed = onControl = false;
 		folder = parent = '';
 		openedAt = performance.now();
 		onInput();
@@ -780,33 +780,29 @@
 		if ($viewedPhoto) idleTimer = window.setTimeout(() => (busy ? onInput() : close()), IDLE_MS);
 	}
 
-	// The names of the folder that the photo is in and of the one above it
+	// The names of the folder that the photo is in and of the one above it. Once turned on, they show for
+	// every photo until they are turned off.
 	let folder = $state('');
 	let parent = $state('');
 	let nameShown = $state(false);
-	let nameTimer: number | undefined;
 
-	function toggleName() {
-		window.clearTimeout(nameTimer);
-		nameShown = !nameShown;
-		if (nameShown) nameTimer = window.setTimeout(() => (nameShown = false), NAME_MS);
-	}
+	const toggleName = () => (nameShown = !nameShown);
 
 	// Each arrow and button shows while the mouse moves close to it, or is on it. On touch screens, all of
 	// them show at first and after a tap on the photo.
 	let others = $state(false); // there are more photos in this folder
 	let controls = $state(false);
-	// The heart is at the top, below the line with Undo, and the names and the position are below both, in rem
-	const lineHeight = $derived(deletedPhotos?.isLineShown() ? 4.25 : 0);
+	// The heart is at the top, and the names and the position are below it
 	const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
 	const TRASH_BOTTOM = 3.2 * rem; // the middle of the trash can, from the bottom
 	let pointer: Point | undefined = $state.raw(); // the mouse
 	const middles = $derived({
 		previous: { x: 3 * rem, y: height / 2 },
 		next: { x: width - 3 * rem, y: height / 2 },
-		heart: { x: width / 2, y: (lineHeight + 2.5) * rem },
+		heart: { x: width / 2, y: 2.5 * rem },
 		folder: { x: width - 1.8 * rem, y: 1.8 * rem },
-		trash: { x: width / 2, y: height - TRASH_BOTTOM }
+		trash: { x: width / 2, y: height - TRASH_BOTTOM },
+		deleted: { x: 1.8 * rem, y: 1.8 * rem }
 	});
 	const shows = (button: keyof typeof middles) => {
 		if (!controls || !pointer) return controls;
@@ -814,9 +810,16 @@
 		return Math.hypot(pointer.x - x, pointer.y - y) < Math.min(NEAR, 0.3 * Math.min(width, height));
 	};
 	const heartShown = $derived(favorite !== undefined && (!!flash || shows('heart')));
+	// The symbol for deleted photos is not part of this, but shows the same way. On touch screens, it comes and
+	// goes with the menu button, and also after the Tab key, which is the only way to it without a mouse.
+	let tabbed = $state(false);
+	const deletedShown = $derived(
+		!$viewedPhoto || (isTouchDevice && !pointer) || tabbed ? undefined : !!pointer && shows('deleted')
+	);
 	const trashShown = $derived(canDelete && (!!flying || shows('trash')));
-	// With a mouse, there is always room for the heart, so that the text doesn't jump when it comes and goes
-	const textTop = $derived(lineHeight + (heartShown || pointer || !isTouchDevice ? 5 : 0.75));
+	// With a mouse or the names, there is always room for the heart, so that the text doesn't jump
+	const heartRoom = $derived(heartShown || nameShown || !!pointer || !isTouchDevice);
+	const textTop = $derived(heartRoom ? 5 : 0.75); // in rem
 	// Phones have their camera at the top, and most of them say how much room it needs
 	const belowCamera = isTouchDevice ? 'max(12px, env(safe-area-inset-top, 0px))' : '0px';
 	let controlsTimer: number | undefined;
@@ -843,9 +846,15 @@
 		window.clearTimeout(controlsTimer);
 		const { clientX: x, clientY: y } = event;
 		pointer = { x, y };
+		tabbed = false;
 		controlsTimer = window.setTimeout(() => {
-			controls = !!document.elementFromPoint(x, y)?.closest('#photo-viewer [data-control]');
+			controls = !!document.elementFromPoint(x, y)?.closest('#photo-viewer [data-control], #deleted-photos');
 		}, CONTROLS_MS);
+	}
+
+	// The symbol for deleted photos and its list are beside this, not in it
+	function onDeletedMove(event: Event) {
+		if ($viewedPhoto && (event.target as Element | null)?.closest?.('[data-deleted-photos]')) onPointerMove(event as PointerEvent);
 	}
 
 	// They don't take the focus, so that the space bar stays for the next photo
@@ -966,6 +975,7 @@
 
 	function onKey(event: KeyboardEvent) {
 		if (!$viewedPhoto) return openFocused(event);
+		tabbed = event.key === 'Tab' || (tabbed && !!(event.target as Element | null)?.closest?.('[data-deleted-photos]'));
 		if (event.key === ' ') {
 			const at = event.target as Element | null;
 			if (at?.closest?.('[data-quick-settings]')) return;
@@ -979,6 +989,9 @@
 		} else if (event.key.toLowerCase() === 'f' && !event.ctrlKey && !event.altKey && !event.metaKey) {
 			if ((event.target as Element | null)?.closest?.('input, select')) return;
 			if (!event.repeat) toggleHeart();
+		} else if (event.key.toLowerCase() === 'i' && !event.ctrlKey && !event.altKey && !event.metaKey) {
+			if ((event.target as Element | null)?.closest?.('input, select')) return;
+			if (!event.repeat) toggleName();
 		} else if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
 		// The slideshow behind it waits
 		event.preventDefault();
@@ -990,6 +1003,7 @@
 			['contextmenu', onContextMenu],
 			['pointerdown', onDown],
 			['pointermove', onMove],
+			['pointermove', onDeletedMove],
 			['pointerup', stopPress],
 			['pointercancel', stopPress],
 			['keydown', onKey]
@@ -1010,7 +1024,6 @@
 			stopPress();
 			window.clearTimeout(messageTimer);
 			for (const timer of [controlsTimer, flashTimer, flyingTimer]) window.clearTimeout(timer);
-			window.clearTimeout(nameTimer);
 			close();
 		};
 	});
@@ -1018,7 +1031,7 @@
 
 <svelte:window bind:innerWidth={width} bind:innerHeight={height} />
 
-<DeletedPhotos bind:this={deletedPhotos} onundo={showAgain} />
+<DeletedPhotos bind:this={deletedPhotos} symbol={deletedShown} onundo={showAgain} />
 
 {#snippet arrow(way: 'previous' | 'next', label: string, path: string, position: string)}
 	<!-- Larger than the symbol, so that it is easy to hit. The same as those of the slideshow. -->
@@ -1043,7 +1056,7 @@
 	</button>
 {/snippet}
 
-{#snippet round(id: string, label: string, path: string, action: () => void, pressed?: boolean, red = false)}
+{#snippet round(id: string, label: string, path: string, action: () => void, pressed?: boolean, given = false)}
 	<button
 		type="button"
 		{id}
@@ -1055,10 +1068,11 @@
 			: ''}"
 		aria-label={label}
 		aria-pressed={pressed}
+		style:opacity={given ? 1 : undefined}
 		onmousedown={keepFocus}
 		onclick={(event) => use(event, action)}
 	>
-		<span class="transition-colors duration-200" class:red><Icon {path} size="1.8rem" ariaHidden /></span>
+		{#if pressed === undefined}<Icon {path} size="1.8rem" ariaHidden />{:else}<Heart on={pressed} size="1.8rem" {given} />{/if}
 	</button>
 {/snippet}
 
@@ -1109,7 +1123,7 @@
 					data-control="folder"
 					data-shown
 					class="relative grid size-[2.1rem] cursor-pointer place-items-center rounded-lg bg-frame-secondary/50 text-frame-primary before:absolute before:-inset-[0.45rem] hover:bg-frame-secondary/80 pointer-coarse:before:-inset-[0.6rem]"
-					aria-label="Show the folder names"
+					aria-label="Folder names"
 					aria-pressed={nameShown}
 					onmousedown={keepFocus}
 					onclick={(event) => use(event, toggleName)}
@@ -1122,16 +1136,15 @@
 			<p
 				id="photo-position"
 				role="status"
-				class="pointer-events-none absolute left-1/2 w-max -translate-x-1/2 rounded-lg bg-frame-panel/80 px-3 py-1 text-frame-panel-text" style="top: calc({textTop}rem + {heartShown || pointer ? belowCamera : '0px'})"
+				class="pointer-events-none absolute left-1/2 w-max -translate-x-1/2 rounded-lg bg-frame-panel/80 px-3 py-1 text-frame-panel-text" style="top: calc({textTop}rem + {heartRoom ? belowCamera : '0px'})"
 			>
 				{position}
 			</p>
 		{:else if nameShown && folder}
-			<!-- Below the line with Undo, while that shows -->
 			<p
 				id="folder-name"
 				role="status"
-				class="pointer-events-none absolute left-1/2 flex w-max h-[2.1rem] max-w-[calc(100vw-7.5rem)] -translate-x-1/2 items-center gap-[0.5em] rounded-lg bg-frame-panel/80 px-3 text-[0.5rem] whitespace-nowrap text-frame-panel-text" style="top: calc({textTop}rem + {heartShown || pointer ? belowCamera : '0px'})"
+				class="pointer-events-none absolute left-1/2 flex w-max h-[2.1rem] max-w-[calc(100vw-7.5rem)] -translate-x-1/2 items-center gap-[0.5em] rounded-lg bg-frame-panel/80 px-3 text-[0.5rem] whitespace-nowrap text-frame-panel-text" style="top: calc({textTop}rem + {heartRoom ? belowCamera : '0px'})"
 				out:fade={{ duration: 500 }}
 			>
 				{#if parent}
@@ -1147,11 +1160,11 @@
 			<div
 				data-control="top"
 				class="absolute left-1/2 -translate-x-1/2 p-3"
-				style="top: calc({lineHeight}rem + {belowCamera})"
+				style="top: {belowCamera}"
 				onclick={(event) => use(event)}
 				out:fade={leave}
 			>
-				{@render round('favorite-photo', favorite ? 'Remove from favorites' : 'Add to favorites', favorite ? mdiHeart : mdiHeartOutline, toggleHeart, favorite, flash === 'on')}
+				{@render round('favorite-photo', favorite ? 'Remove from favorites' : 'Add to favorites', mdiHeart, toggleHeart, favorite, flash === 'on')}
 			</div>
 		{/if}
 		{#if trashShown}
@@ -1163,14 +1176,15 @@
 				onclick={(event) => use(event)}
 				out:fade={leave}
 			>
-				{@render round('delete-photo', 'Delete this photo', mdiTrashCanOutline, remove, undefined, !!flying)}
+				{@render round('delete-photo', 'Delete this photo', mdiTrashCanOutline, remove)}
 			</div>
 		{/if}
 		{#if message}
 			<p
 				id="photo-message"
 				role="status"
-				class="pointer-events-none absolute bottom-24 left-1/2 w-max max-w-[90vw] -translate-x-1/2 rounded-lg bg-frame-panel px-4 py-2 text-center text-frame-panel-text"
+				class="pointer-events-none absolute left-1/2 w-max max-w-[90vw] -translate-x-1/2 rounded-lg bg-frame-panel px-4 py-2 text-center text-frame-panel-text"
+				style="bottom: {deletedPhotos?.isLineShown() ? 11 : 6}rem"
 			>
 				{message}
 			</p>
@@ -1182,9 +1196,6 @@
 	#photo-viewer {
 		touch-action: none;
 		-webkit-touch-callout: none;
-	}
-	.red {
-		color: #ef4444;
 	}
 	.flying {
 		position: absolute;

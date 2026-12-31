@@ -12,6 +12,7 @@
 		mdiInformationVariant,
 		mdiTrashCanOutline
 	} from '@mdi/js';
+	import Heart from '../elements/heart.svelte';
 	import Icon from '../elements/icon.svelte';
 	import DeleteQuestion from './delete-question.svelte';
 	import IndexLine from './index-line.svelte';
@@ -848,14 +849,14 @@
 					type="button"
 					class="corner heart"
 					class:on={favorite && !$inFavorites}
-					class:red={redHearts.has(id)}
+					class:given={redHearts.has(id)}
 					data-bar
 					aria-label="{favorite ? 'Remove' : 'Add'} {name} {favorite ? 'from' : 'to'} favorites"
 					title={favorite ? 'Remove from favorites' : 'Add to favorites'}
 					onmousedown={keepFocus}
 					onclick={() => mark([id], [], !favorite)}
 				>
-					<Icon path={favorite ? mdiHeart : mdiHeartOutline} size="1.1rem" ariaHidden />
+					<Heart on={favorite} size="1.1rem" given={redHearts.has(id)} splash={redHearts.size === 1} />
 				</button>
 				{#if deletable}
 					<button
@@ -893,14 +894,14 @@
 					type="button"
 					class="corner heart"
 					class:on={favorite && !$inFavorites}
-					class:red={redHearts.has(id)}
+					class:given={redHearts.has(id)}
 					data-bar
 					aria-label="{favorite ? 'Remove' : 'Add'} {name} {favorite ? 'from' : 'to'} favorites"
 					title={favorite ? 'Remove from favorites' : 'Add to favorites'}
 					onmousedown={keepFocus}
 					onclick={() => mark([], [id], !favorite)}
 				>
-					<Icon path={favorite ? mdiHeart : mdiHeartOutline} size="1.1rem" ariaHidden />
+					<Heart on={favorite} size="1.1rem" given={redHearts.has(id)} splash={redHearts.size === 1} />
 				</button>
 				{#if deletable}
 					<button
@@ -1333,13 +1334,13 @@
 			display: grid;
 		}
 	}
-	.heart {
-		transition: color 0.2s;
-	}
-	#gallery-list .heart.red {
+	#gallery-list .heart.given {
 		display: grid;
-		color: #ef4444;
 		opacity: 1;
+	}
+	/* The splash goes over the tiles beside it */
+	.cell:has(.given) {
+		z-index: 1;
 	}
 	/* Into the trash can at its top right */
 	.trashed {
@@ -1358,7 +1359,6 @@
 	}
 	#gallery-list .trashed .trash {
 		display: grid;
-		color: #ef4444;
 		opacity: 0;
 		animation: trashed 0.6s;
 	}

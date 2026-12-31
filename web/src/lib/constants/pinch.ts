@@ -84,6 +84,6 @@ export function stepTarget(settings: ClientSettingsDto, move: number, width: num
 	return isNow(step) ? { text } : { text: step.text, changes: step.changes };
 }
 
-/** How long something takes to shrink into the trash can, and how long a heart or trash can is red, in ms */
+/** How long something takes to shrink into the trash can, and how long a heart is red after it was given, in ms */
 export const TRASH_MS = 330;
 export const RED_MS = 1000;

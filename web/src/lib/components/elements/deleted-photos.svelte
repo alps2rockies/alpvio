@@ -10,18 +10,20 @@
 	interface Props {
 		/** Shows a photo that was put back with Undo */
 		onundo: (photo: string) => void;
+		/** Whether the symbol shows on a large photo. Without it, it shows with the menu button. */
+		symbol?: boolean;
 	}
-	let { onundo }: Props = $props();
+	let { onundo, symbol }: Props = $props();
 
-	const UNDO_MS = 3000;
-	const UNDO_MANY_MS = 10000;
+	const UNDO_MS = 2000; // on a large photo
+	const UNDO_GALLERY_MS = 3000;
 	const PROGRESS_MS = 500;
 	const ERROR_MS = 6000;
 	const COUNT_MS = 5000; // the number is asked for at most this often
 	const FADE_AFTER_MS = 3000; // like the quick menu
 	const FADE_MS = 2250; // the same as in the style below
 
-	// The line at the top
+	// The line with Undo
 	let last: { item: string; photo: string; inGallery?: boolean } | undefined; // the photo that was just deleted
 	let line: 'undo' | 'error' | 'job' | undefined = $state();
 	let undoText = $state('');
@@ -36,7 +38,7 @@
 
 	// The symbol at the top left, and its list
 	let count = $state(0);
-	const symbolVisible = $derived($menuButtonShown && count > 0 && $shieldPending === undefined);
+	const symbolVisible = $derived((symbol ?? $menuButtonShown) && count > 0 && $shieldPending === undefined);
 	let countedAt = -Infinity;
 	let open = $state(false);
 	let items: api.DeletedPhoto[] = $state.raw([]);
@@ -62,7 +64,7 @@
 			$photoDeleted = undefined;
 			deleted(now.item, now.photo, now.count);
 			last = { item: now.item, photo: now.photo, inGallery: true };
-			undoMs = UNDO_MANY_MS;
+			undoMs = UNDO_GALLERY_MS;
 			showLine('undo', undoMs);
 		});
 	});
@@ -121,7 +123,7 @@
 			}
 			last = { item: ended.item, photo: '' };
 			undoText = `${files(ended.done)} deleted.${failures(ended)}`;
-			undoMs = UNDO_MANY_MS;
+			undoMs = UNDO_GALLERY_MS;
 			showLine('undo', undoMs);
 		} catch (err) {
 			error = (err as Error).message;
@@ -149,7 +151,7 @@
 
 	// Another screen or the admin page may have changed it
 	$effect(() => {
-		if ($menuButtonShown && $shieldPending === undefined) updateCount();
+		if ((symbol || $menuButtonShown) && $shieldPending === undefined) updateCount();
 	});
 
 	async function updateCount() {
@@ -351,7 +353,7 @@
 			id="undo-line"
 			role="status"
 			class:in-gallery={$galleryOpen && !$viewedPhoto}
-			class="fixed left-1/2 z-1150 flex w-max max-w-[70vw] -translate-x-1/2 items-center gap-4 rounded-lg px-4 py-1"
+			class="fixed left-1/2 z-1150 flex w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-4 rounded-lg px-4 py-1"
 			onpointerenter={onLineHover}
 			onpointerleave={onLineHover}
 		>
@@ -446,19 +448,16 @@
 	#deleted-list {
 		touch-action: pan-y;
 	}
-	/* The photo shows through it, by day and by night */
+	/* Above the trash can of a large photo, with a gap so that nobody presses the wrong one */
 	#undo-line {
-		top: 1rem;
-		background: rgb(0 0 0 / 45%);
+		bottom: 6.5rem;
+		background: rgb(0 0 0 / 80%);
 		color: #fff;
 		text-shadow: 0 0 3px rgb(0 0 0 / 80%);
 	}
 	/* Below the controls, which stay usable while many files are deleted */
 	#undo-line.in-gallery {
-		top: auto;
 		bottom: 1.5rem;
-		max-width: calc(100vw - 2rem);
-		background: rgb(0 0 0 / 80%);
 	}
 	.undo {
 		padding: 0.5rem;

@@ -15,7 +15,7 @@
 	const LABEL_MS = 700; // the label stays this long after the fingers are up
 	const ERROR_MS = 4000;
 	const WHEEL_END_MS = 500; // the layout changes this long after the last turn of the wheel
-	const TOUCHPAD_STEP = 150; // in pixels
+	const TOUCHPAD_STEP = 30; // in the pixels of a pinch, which are small
 
 	let label = $state('');
 	let labelTimer: number | undefined;
@@ -71,13 +71,15 @@
 		hideLabel(ERROR_MS);
 	}
 
-	// The wheel does the same, one step for each notch. Up is for fewer and larger photos, as on a map.
+	// The wheel does the same with Control, one step for each notch. Up is for fewer and larger photos, as on a
+	// map. Pinching on a touchpad arrives as that too, in small steps.
 	let wheelSteps = 0;
 	let scrolled = 0; // in pixels, on a touchpad
 	let wheelTimer: number | undefined;
 
 	function onWheel(event: WheelEvent) {
-		if (event.ctrlKey || event.shiftKey || inMenu(event) || $slideshowWaits || $wheelTaken || !event.deltaY) return;
+		if (!event.ctrlKey || inMenu(event) || $slideshowWaits || $wheelTaken || !event.deltaY) return;
+		event.preventDefault(); // the browser would zoom the page
 		const now = wheelNotches(event);
 		window.clearTimeout(wheelTimer);
 		wheelTimer = window.setTimeout(onWheelEnd, WHEEL_END_MS);
@@ -149,7 +151,7 @@
 		for (const [name, handler] of pointers) window.addEventListener(name, handler, true);
 		for (const name of ['touchstart', 'touchmove'] as const)
 			window.addEventListener(name, onTouch, { capture: true, passive: false });
-		window.addEventListener('wheel', onWheel, { capture: true, passive: true });
+		window.addEventListener('wheel', onWheel, { capture: true, passive: false });
 		for (const name of gestures) document.addEventListener(name, onGesture, { passive: false });
 		return () => {
 			for (const [name, handler] of pointers) window.removeEventListener(name, handler, true);
