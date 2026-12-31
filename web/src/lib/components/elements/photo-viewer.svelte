@@ -508,11 +508,11 @@
 		const { left, top, width: w, height: h } = box;
 		const can = document.getElementById('delete-photo')?.getBoundingClientRect();
 		const trashY = can ? can.top + can.height / 2 : height - trashBottom;
-		const from = `translate(${place.x}px, ${place.y}px) scale(${zoom})`;
-		const to = `translate(${width / 2 - left - w / 2}px, ${trashY - top - h / 2}px) scale(${30 / Math.max(w, h)})`;
+		const from = `--from: ${place.x}px ${place.y}px; --from-scale: ${zoom}`;
+		const to = `--to: ${width / 2 - left - w / 2}px ${trashY - top - h / 2}px; --to-scale: ${30 / Math.max(w, h)}`;
 		flying = {
 			src: still ? '' : (preview?.url ?? shown?.url ?? photo.src),
-			style: `left: ${left}px; top: ${top}px; width: ${w}px; height: ${h}px; --from: ${from}; --to: ${to}; animation-duration: ${TRASH_MS}ms`
+			style: `left: ${left}px; top: ${top}px; width: ${w}px; height: ${h}px; ${from}; ${to}; animation-duration: ${TRASH_MS}ms`
 		};
 		window.clearTimeout(flyingTimer);
 		flyingTimer = window.setTimeout(() => (flying = undefined), 2 * TRASH_MS);
@@ -1225,18 +1225,36 @@
 		max-width: none;
 		object-fit: cover;
 		pointer-events: none;
-		animation: fly ease-in forwards;
+		animation:
+			fly ease-in forwards,
+			twist forwards;
 	}
 	@keyframes fly {
 		from {
-			transform: var(--from);
+			translate: var(--from);
+			scale: var(--from-scale);
 		}
 		60% {
 			opacity: 1;
 		}
 		to {
-			transform: var(--to);
+			translate: var(--to);
+			scale: var(--to-scale);
 			opacity: 0;
+		}
+	}
+	/* It leans to the left before it turns to the right */
+	@keyframes twist {
+		from {
+			rotate: 0deg;
+			animation-timing-function: ease-out;
+		}
+		35% {
+			rotate: -10deg;
+			animation-timing-function: ease-in;
+		}
+		to {
+			rotate: 110deg;
 		}
 	}
 	.zoomed {
