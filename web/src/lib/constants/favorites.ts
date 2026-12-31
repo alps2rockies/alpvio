@@ -32,6 +32,12 @@ const ALL: FavoriteType[] = [
 
 export const favoriteTypes = (inUse: string[] | undefined) => ALL.filter(({ id }) => (inUse ?? ['favorite']).includes(id));
 
+/**
+ * The part of the filter that counts on the favorites page. Everything there is a favorite, so that type isn't
+ * one of its switches. Without any other one on, it shows all types.
+ */
+export const pageFilter = (filter: string[] | undefined) => (filter ?? []).filter((id) => id !== 'favorite');
+
 export const favoriteType = (id: string | undefined) => ALL.find((x) => x.id === id);
 
 /** What a click makes of a photo: the first type, then the others, and after the last one none */

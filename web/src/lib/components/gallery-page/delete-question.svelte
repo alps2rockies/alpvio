@@ -31,11 +31,6 @@
 			{some(plan.photos, 'photo')}{plan.folders ? `, also from ${some(plan.folders, 'folder')} inside,` : ''}
 			{plan.photos === 1 ? 'moves' : 'move'} to your folder for deleted photos.
 		</p>
-		{#if plan.hidden}
-			<p id="hidden-photos" class="font-semibold">
-				The filter hides {plan.hidden === plan.photos ? 'all' : plan.hidden.toLocaleString()} of these photos. They are deleted too.
-			</p>
-		{/if}
 		{#if plan.others}
 			<p class="font-semibold">
 				There {plan.others === 1 ? 'is' : 'are'} also {some(plan.others, 'other file')} in there, which the app doesn't show:

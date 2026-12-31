@@ -164,10 +164,10 @@ export interface PhotoAround {
 	destructive: boolean; // photos can be deleted, by those who are signed in
 }
 
-/** Beside it in its folder, or in the list of favorites */
-export const getPhotoAround = async (id: string, favorites = false): Promise<PhotoAround> => {
+/** Beside it in its folder, there only those that the filter shows, or in the list of favorites */
+export const getPhotoAround = async (id: string, among: 'folder' | 'filter' | 'favorites' = 'folder'): Promise<PhotoAround> => {
 	const client = encodeURIComponent(get(clientIdentifierStore));
-	const res = await fetch(`/api/Asset/${encodeURIComponent(id)}/Beside?clientIdentifier=${client}${favorites ? '&favorites=1' : ''}`, {
+	const res = await fetch(`/api/Asset/${encodeURIComponent(id)}/Beside?clientIdentifier=${client}&among=${among}`, {
 		headers: { Authorization: 'Bearer ' + get(authSecretStore) }
 	});
 	if (!res.ok) throw new Error(await res.text());
@@ -212,7 +212,6 @@ export const deletePhoto = async (id: string, version: string): Promise<{ id: st
 export interface DeletePlan {
 	id: string;
 	photos: number;
-	hidden: number; // of those, by the filter
 	folders: number; // inside of the chosen ones
 	others: number; // files that the app doesn't show
 	names: string[]; // of the first ones of those

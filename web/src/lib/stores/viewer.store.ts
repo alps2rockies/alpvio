@@ -31,11 +31,8 @@ export const undoLineShown = writable(false);
 // A photo that was just deleted with the trash can on its tile
 export const photoDeleted = writable<{ item: string; photo: string; count: number } | undefined>(undefined);
 
-// Whether the quick settings button shows. The symbols for the filter and deleted photos show with it.
+// Whether the quick settings button shows. The symbol for the filter menu shows with it.
 export const menuButtonShown = writable(false);
-
-// Whether the trash can for deleted photos is there, at the right of the one for the filter
-export const deletedShown = writable(false);
 
 // Set when many files begin to be deleted. The line at the top then shows how far it is.
 export const deletingMany = writable<Job | undefined>(undefined);

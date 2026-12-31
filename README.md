@@ -175,8 +175,8 @@ Either way:
 
 - **Undo:** a line at the bottom lets you put it back, for 2 seconds on a large photo and 3 in the gallery. It stays
   while the mouse is on it.
-- **Undelete:** a trash symbol with a number shows at the top left, beside the magnifying glass, unless there is nothing
-  to put back. Both open the [filter menu](#filter-menu), which has the last 50 deleted photos at its bottom, each with an
+- **Undelete:** open the [filter menu](#filter-menu) with the magnifying glass at the top left, and press **Deleted photos** at its
+  bottom. It is there if there is something to put back, and lists the last 50 deleted photos, each with an
   Undelete button. Those that were deleted together are one entry. The **Deleted photos** button
   on the admin page opens the same list while Destructive mode is on. **Clear list** beside it empties the list
   at once. The photos stay in your folder for deleted photos, but you can then only move them back by hand.
@@ -267,15 +267,15 @@ browsers that allow it), Day / Night mode, and Settings, which opens the admin p
 
 ### Filter menu
 
-The magnifying glass at the top left opens a menu for what this screen shows, in the slideshow and in the gallery. With a
+The magnifying glass at the top left opens a menu for what this screen shows. With a
 mouse, it shows in the slideshow and on a large photo when you come close to that corner, or after the Tab key. In the gallery and on
-a touch screen, it shows together with the menu button. A dot on it means that a filter is on. The menu fades out like the
+a touch screen, it shows together with the menu button. A dot on it means that a filter is on where you are. The menu fades out like the
 quick settings do. It has, from top to bottom:
 
-- **The shield,** which shows only the default source, as described below.
-- **A switch for each type of [favorites](#favorites)** in use. With all of them off, everything shows. Otherwise only
-  photos of the types that are on do, and all photos inside of folders marked with one. See [Filter by type](#filter-by-type).
-- **[Deleted photos](#delete-photos),** to put them back, if there are any.
+- **The shield,** which shows only the default source, as described below. Its row is red while it is on.
+- **A switch for each type of [favorites](#favorites)** in use, in the slideshow and on the favorites page of the gallery.
+  See [Filter by type](#filter-by-type).
+- **[Deleted photos](#delete-photos),** to put them back, if there are any. Press it to open or close the list.
 
 #### The shield
 
@@ -435,16 +435,16 @@ Deleting it in Alpvio and putting it back keeps it. Your photo folders aren't ch
 #### Filter by type
 
 Turn on one or more types in the [filter menu](#filter-menu) for one screen, or under "Show only" on the admin page for
-all screens or one. **Play** on the favorites page of the gallery goes to the slideshow, and turns on all types if none is on yet.
+all screens or one. With all of them off, everything shows. The slideshow and the favorites page of the gallery share the filter:
 
-- **The slideshow** plays the matching photos in random order, and none repeats before all
+- **The slideshow** plays the photos of these types and all photos inside of folders marked with them, in random order, and none repeats before all
   have been shown. A grid with more frames than that repeats some. New ones join in, and photos that no longer match drop
-  out, without a reload: at once on the screen where you change them, and within a minute on others. If nothing matches, all
-  photos play, or with the shield on, all of the default source.
-- **The gallery** shows the matching photos, and only folders that have some. The arrows on a large photo stay within
-  them too. If nothing matches, it says so.
+  out, without a reload: at once on the screen where you change them, and within a minute on others. The arrows on a large photo
+  stay within them too. If nothing matches, all photos play, or with the shield on, all of the default source.
+- **The favorites page** shows the photos and folders marked with these types. It has no switch for the type Favorite
+  and ignores it. **Play** there goes to the slideshow with the types that are on, or with all types.
 
-Deleting a folder deletes all of its photos, also those that the filter hides. The question before that says how many.
+The folders of the gallery always show everything.
 
 ### Back, pause and forward
 

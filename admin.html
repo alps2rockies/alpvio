@@ -477,7 +477,7 @@ for (const [title, fields] of Object.entries(GROUPS)) {
   sections[title] = set;
   if (title === "Favorites") {
     set.append(Object.assign(document.createElement("p"), { className: "hint", textContent:
-      "A click on the symbol of a photo goes through the types in use. Photos keep the types that you turn off, but don't show them. With nothing chosen in Show only, everything shows. Each screen can change that in its menu at the top left." }));
+      "A click on the symbol of a photo goes through the types in use. Photos keep the types that you turn off, but don't show them. Show only is for the slideshow and the favorites page of the gallery. With nothing chosen, everything shows. Each screen can change that in its menu at the top left." }));
   }
   if (title === "Phones and tablets") {
     box.classList.add("pair");

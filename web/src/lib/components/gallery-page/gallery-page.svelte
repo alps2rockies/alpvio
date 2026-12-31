@@ -16,7 +16,7 @@
 	} from '@mdi/js';
 	import Mark from '../elements/mark.svelte';
 	import MarkMenu from './mark-menu.svelte';
-	import { favoriteType, favoriteTypes, markLabel, nextMark } from '$lib/constants/favorites';
+	import { favoriteType, favoriteTypes, markLabel, nextMark, pageFilter } from '$lib/constants/favorites';
 	import Icon from '../elements/icon.svelte';
 	import DeleteQuestion from './delete-question.svelte';
 	import IndexLine from './index-line.svelte';
@@ -26,7 +26,7 @@
 	import { MAC_NOTCH, RED_MS, TRASH_MS } from '$lib/constants/pinch';
 	import { configStore } from '$lib/stores/config.store';
 	import { saveSizes, setSize, sizeOf } from '$lib/stores/folderSizes';
-	import { deletedShown, deletingMany, favoritesAgain, galleryAtTop, galleryBars, galleryOpen, markChanged, holdingShield, inFavorites, photoDeleted, removedPhotos, undoLineShown, viewedPhoto, wheelTaken } from '$lib/stores/viewer.store';
+	import { deletingMany, favoritesAgain, galleryAtTop, galleryBars, galleryOpen, markChanged, holdingShield, inFavorites, photoDeleted, removedPhotos, undoLineShown, viewedPhoto, wheelTaken } from '$lib/stores/viewer.store';
 	import { Thumbnails } from './thumbnails';
 
 	const IDLE_MS = 10 * 60000; // without any input, the slideshow goes on
@@ -112,11 +112,11 @@
 					: 'There are no favorites here yet. Press the symbol at the top left of a photo or folder to add it.';
 				message =
 					problem ||
-					(filter.length
-						? `Nothing here is marked as ${filter.map((x) => favoriteType(x)?.name).join(' or ')}. The filter at the top left is on.`
-						: wanted === api.FAVORITES
-							? none
-							: 'There are no photos here.');
+					(wanted !== api.FAVORITES
+						? 'There are no photos here.'
+						: filter.length
+							? `Nothing is marked as ${filter.map((x) => favoriteType(x)?.name).join(' or ')}. The filter at the top left is on.`
+							: none);
 				if (looking) retryTimer = window.setTimeout(() => show(wanted, true, from), RETRY_MS);
 			}
 			const top = keepPlace ? list.scrollTop : (places.get(wanted) ?? 0);
@@ -176,13 +176,15 @@
 	}
 
 	// Another filter in the menu at the top left
-	const filter = $derived($configStore.favoriteFilter ?? []);
-	const filterNow = $derived(`${filter} ${$configStore.favoriteTypes}`);
-	let filterBefore = '';
+	const filter = $derived(pageFilter($configStore.favoriteFilter));
+	const filterNow = $derived(filter.join());
+	const typesNow = $derived(`${$configStore.favoriteTypes}`);
+	let before: string[] = [];
 	$effect(() => {
-		const changed = filterBefore && filterBefore !== filterNow;
-		filterBefore = filterNow;
-		if (!changed) return;
+		const now = [filterNow, typesNow];
+		const [byFilter, byTypes] = now.map((x, i) => !!before.length && before[i] !== x);
+		before = now;
+		if (!byTypes && !(byFilter && untrack(() => $inFavorites))) return;
 		untrack(() => {
 			clearChosen();
 			places.clear();
@@ -214,10 +216,11 @@
 		}
 	}
 
-	/** Goes to the slideshow, which plays only favorites from then on: those of the filter, or of all types */
+	/** Goes to the slideshow, which plays only favorites from then on: those of the filter on this page, or of all types */
 	async function play() {
 		try {
-			if (!filter.length) configStore.ps(await api.saveDeviceSettings({ favoriteFilter: $configStore.favoriteTypes }));
+			const favoriteFilter = filter.length ? filter : $configStore.favoriteTypes;
+			if (`${favoriteFilter}` !== `${$configStore.favoriteFilter}`) configStore.ps(await api.saveDeviceSettings({ favoriteFilter }));
 			$galleryOpen = false;
 		} catch (err) {
 			say((err as Error).message);
@@ -1080,8 +1083,8 @@
 			</svg>
 		</div>
 	{/if}
-	<!-- The symbols for the filter and deleted photos, the way back to the slideshow and the menu button are over its corners -->
-	<header style:--left={$deletedShown ? '6.6rem' : '3.6rem'} class:away={!topShown} class:for-path={crowded && (notice || caching)} class:in-middle={!crowded && (notice || caching)}>
+	<!-- The symbol for the filter menu, the way back to the slideshow and the menu button are over its corners -->
+	<header class:away={!topShown} class:for-path={crowded && (notice || caching)} class:in-middle={!crowded && (notice || caching)}>
 		<div class="way" data-bar>
 			{#if folder.path.length > 1}
 				<button type="button" id="gallery-up" class="tool" aria-label="One folder up" title="One folder up" onmousedown={keepFocus} onclick={goUp}>
@@ -1172,7 +1175,7 @@
 		</button>
 	</header>
 	{#if notice || caching}
-		<p id="gallery-notice" role="status" class:for-path={crowded} style={crowded ? `right: ${taken}rem; left: ${$deletedShown ? 8.7 : 5.7}rem` : ''}>
+		<p id="gallery-notice" role="status" class:for-path={crowded} style={crowded ? `right: ${taken}rem` : ''}>
 			<span>{notice || 'Creating image cache - performance may be affected'}</span>
 		</p>
 	{/if}
@@ -1230,7 +1233,7 @@
 		flex-wrap: wrap;
 		align-items: center;
 		justify-content: flex-end;
-		padding: 0 6.6rem 1.2rem var(--left);
+		padding: 0 6.6rem 1.2rem 3.6rem;
 		pointer-events: none;
 		background: linear-gradient(
 			color-mix(in srgb, var(--secondary-color) 88%, transparent) 45%,
@@ -1357,6 +1360,7 @@
 		text-shadow: 0 0 3px var(--panel-color);
 	}
 	#gallery-notice.for-path {
+		left: 5.7rem;
 		justify-content: flex-start;
 	}
 	.for-path nav {
@@ -1680,11 +1684,11 @@
 	@media (max-width: 640px) {
 		.chosen,
 		.flat {
-			flex: 0 0 calc(100% + 5.4rem + var(--left));
+			flex: 0 0 calc(100% + 9rem);
 			order: 1;
 			justify-content: flex-end;
 			height: 2.8rem;
-			margin: 0 -6rem 0 calc(0.6rem - var(--left));
+			margin: 0 -6rem 0 -3rem;
 			padding: 0;
 			pointer-events: none;
 		}

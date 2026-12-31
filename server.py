@@ -54,7 +54,6 @@ class Library:
         self.types = FAVORITE_TYPES[:1]  # of favorites that are in use, chosen on the admin page
         self.favorite_ids = {}  # (whether folders are taken apart, whether shielded, types): (when, sorted ids, how many there are)
         self.playable_ids = {}  # (whether shielded, types): (when, ids of all photos in the favorites of those types)
-        self.filtered = {}  # the same: (when, {source: (its Tree, ids by folder)}), with only those photos
         self.changes = 0  # counts up whenever there are other photos or sources
         self.moved = {}  # (source, id): file, or None if it was deleted, for changes made during a scan, which may have missed them
         self.neighbors = OrderedDict()  # folder: (time of the scan, sorted ids), for the last few
@@ -198,7 +197,7 @@ class Library:
         """The photos before and after this one in its folder, by file name. After the last comes the first.
 
         With `favorites`, which is whether their folders are taken apart, it is in the list of favorites.
-        With `wanted`, only the photos of these types of favorites count, unless there are none.
+        With `wanted`, there are only photos of these types of favorites, unless none are.
         """
         source, path = self.find(key, default_only)
         folder = os.path.normpath(os.path.dirname(path))
@@ -280,14 +279,12 @@ class Library:
                 self.neighbors.pop(os.path.dirname(path), None)
         return item
 
-    def browse(self, key, default_only, wanted=()):
+    def browse(self, key, default_only):
         """What the gallery shows in a folder: the way to it, its folders, and its photos by file name.
 
         Without a key, it is the first level of all sources together. A path doesn't name the source, except the
-        path of a source itself, which can be a favorite. Nothing on disk is read. With `wanted`, there are only the
-        photos of these types of favorites, and the folders that have some.
+        path of a source itself, which can be a favorite. Nothing on disk is read.
         """
-        only = self.filter(default_only, wanted) if wanted else None
         with self.lock:
             trees = {name: self.tree(name) for name in sorted(self.visible(default_only), key=natural) if self.folders_in.get(name)}
             path, from_source = [{"id": "", "name": TOP}], None
@@ -307,12 +304,9 @@ class Library:
             folders, photos = [], []
             for source, inside in places:
                 found = self.sources[source]
-                tree, ids_in = (trees[source], self.folders_in[source]) if only is None else only.get(source, (None, None))
-                if tree is None:
-                    continue
-                folders += [{**self.folder_tile(source, tree, x, ids_in), "source": readable(source)}
-                            for x in tree.children.get(inside, ())]
-                photos += [(k, os.path.basename(found[k])) for k in ids_in.get(inside, ()) if k in found]
+                folders += [{**self.folder_tile(source, trees[source], x), "source": readable(source)}
+                            for x in trees[source].children.get(inside, ())]
+                photos += [(k, os.path.basename(found[k])) for k in self.folders_in[source].get(inside, ())]
         folders.sort(key=lambda x: (natural(x["name"]), natural(x["source"])))
         photos.sort(key=lambda x: natural(x[1]))
         names = Counter(x["name"].lower() for x in folders)
@@ -321,19 +315,6 @@ class Library:
                 del folder["source"]
         return {"path": path, "from": from_source, "folders": folders,
                 "photos": [{"id": k, "name": readable(name), "mark": self.mark_of(k)} for k, name in photos]}
-
-    def filter(self, default_only, wanted):
-        """The folders of each source as if they had only the photos of these types of favorites"""
-        with self.lock:
-            stamp, key = (self.favorites.version, self.changes), (default_only, wanted)
-            known = self.filtered.get(key)
-            if not known or known[0] != stamp:
-                sources = {}
-                for (source, inside), ids in self.group_favorites(default_only, True, wanted).items():
-                    sources.setdefault(source, {})[inside] = list(ids)
-                known = (stamp, {source: (Tree(source, ids), ids) for source, ids in sources.items()})
-                self.keep(self.filtered, key, known)
-            return known[1]
 
     @staticmethod
     def keep(cached, key, value):
@@ -451,14 +432,13 @@ class Library:
             self.trees[name] = Tree(name, self.folders_in[name])
         return self.trees[name]
 
-    def folder_tile(self, source, tree, inside, ids_in=None):
-        ids_in = ids_in or self.folders_in[source]
+    def folder_tile(self, source, tree, inside):
         cover = inside
-        while cover not in ids_in:  # then it is from the first folder in it that has photos
+        while cover not in self.folders_in[source]:  # then it is from the first folder in it that has photos
             cover = min(tree.children[cover])
         return {"id": tree.ids[inside], "name": readable(inside.rpartition("/")[2] or source), "count": tree.counts[inside],
                 "mark": self.mark_of(tree.ids[inside]),
-                "cover": min(ids_in[cover], key=lambda k: self.sources[source].get(k, "\uffff"))}
+                "cover": min(self.folders_in[source][cover], key=self.sources[source].__getitem__)}
 
     def note_move(self, source, key, path):
         self.note_moves(source, [(key, path)])
@@ -472,11 +452,10 @@ class Library:
             self.trees.pop(source, None)
             self.select()
 
-    def plan_delete(self, folders, photos, default_only, wanted=()):
+    def plan_delete(self, folders, photos, default_only):
         """What would be deleted with these folders and photos, by their ids. Nothing is changed yet.
 
-        The folders are read from disk, so that files that the app doesn't show are known before. With `wanted`, it
-        also counts the photos that a filter for these types of favorites hides.
+        The folders are read from disk, so that files that the app doesn't show are known before.
         """
         if self.trash.problem():
             raise ValueError(self.trash.problem())
@@ -527,12 +506,7 @@ class Library:
         while len(self.plans) > 5:
             self.plans.popitem(last=False)
         others = [readable(path.replace(os.sep, "/")) for path, shown in sorted(files.items()) if not shown]
-        photos = len(files) - len(others)
-        hidden = 0
-        if wanted:
-            playing = self.playable_favorites(default_only, wanted)
-            hidden = sum(shown and self.photo_id(f"{source}/{path.replace(os.sep, '/')}") not in playing for path, shown in files.items())
-        return {"id": name, "photos": photos, "hidden": hidden, "folders": inner, "others": len(others), "names": others[:OTHERS_NAMED]}
+        return {"id": name, "photos": len(files) - len(others), "folders": inner, "others": len(others), "names": others[:OTHERS_NAMED]}
 
     @staticmethod
     def cant_plan(error):
@@ -1902,6 +1876,10 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
             chosen = devices.settings(client).get("favoriteFilter", settings["favoriteFilter"])
             return tuple(x for x in library.types if x in chosen)
 
+        def wanted_on_page(self, client):
+            """The same for the favorites page of the gallery, which has no switch for the first type"""
+            return tuple(x for x in self.wanted(client) if x != FAVORITE_TYPES[0])
+
         def default_only(self, client):
             return library.has_shield() and devices.settings(client).get("defaultOnly", False)
 
@@ -1975,7 +1953,7 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                 chosen = [body.get(k) for k in ("folders", "photos")]
                 if not all(isinstance(x, list) and all(isinstance(y, str) for y in x) for x in chosen) or not any(chosen):
                     raise ValueError("Expected folders and photos")
-                return self.json(library.plan_delete(*chosen, shielded, self.wanted(body["client"])))
+                return self.json(library.plan_delete(*chosen, shielded))
             library.delete_many(body.get("plan"), shielded, self.after_delete)
             self.show_job(body["client"])
 
@@ -2158,8 +2136,8 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                     folder, shielded = parse_qs(url.query).get("folder", [""])[0], self.default_only(client)
                     try:
                         if folder == FAVORITES:
-                            return self.json(library.browse_favorites(shielded, self.config_for(client)["favoritesFlat"], self.wanted(client)))
-                        return self.json(library.browse(folder, shielded, self.wanted(client)))
+                            return self.json(library.browse_favorites(shielded, self.config_for(client)["favoritesFlat"], self.wanted_on_page(client)))
+                        return self.json(library.browse(folder, shielded))
                     except ValueError as error:
                         return self.send(str(error).encode(), "text/plain", 404)
                 if parts == ["api", "Asset"]:
@@ -2170,8 +2148,10 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                 if len(parts) == 4 and parts[:2] == ["api", "Asset"]:
                     if parts[3] == "Beside":
                         try:
-                            flat = self.config_for(client)["favoritesFlat"] if "favorites" in parse_qs(url.query) else None
-                            beside = library.beside(parts[2], self.default_only(client), flat, self.wanted(client))
+                            among = parse_qs(url.query).get("among", [""])[0]
+                            flat = self.config_for(client)["favoritesFlat"] if among == "favorites" else None
+                            wanted = {"favorites": self.wanted_on_page, "filter": self.wanted}.get(among, lambda _: ())(client)
+                            beside = library.beside(parts[2], self.default_only(client), flat, wanted)
                         except ValueError as error:
                             return self.send(str(error).encode(), "text/plain", 404)
                         return self.json({**beside, "destructive": settings["destructive"]})

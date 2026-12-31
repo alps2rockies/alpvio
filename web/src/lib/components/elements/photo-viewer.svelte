@@ -10,8 +10,7 @@
 	import { fade } from 'svelte/transition';
 	import { galleryState, onStep } from '$lib/hooks/galleryHistory';
 	import { isNear } from '$lib/constants/near';
-	import { isMouseWheel, MAC_NOTCH, RED_MS, wheelClicks, WHEEL_CLOSES, WHEEL_PAUSE_MS, WHEEL_ROW_MS } from '$lib/constants/pinch';
-	import { WHIRLPOOL_MS, whirlpool } from '$lib/whirlpool';
+	import { isMouseWheel, MAC_NOTCH, RED_MS, TRASH_MS, wheelClicks, WHEEL_CLOSES, WHEEL_PAUSE_MS, WHEEL_ROW_MS } from '$lib/constants/pinch';
 	import { configStore } from '$lib/stores/config.store';
 	import { authSecretStore, clientIdentifierStore } from '$lib/stores/persist.store';
 	import { shieldPending } from '$lib/stores/shield.store';
@@ -118,7 +117,7 @@
 	let preview: Preview | undefined = $state.raw(); // a small copy, over the photo that is open
 	let position = $state(''); // such as 37 of 412
 
-	const lookAround = (id: string) => api.getPhotoAround(id, $galleryOpen && $inFavorites);
+	const lookAround = (id: string) => api.getPhotoAround(id, !$galleryOpen ? 'filter' : $inFavorites ? 'favorites' : 'folder');
 
 	let mark: string | undefined = $state(); // the type of favorite that it is or empty for none, once it is known
 
@@ -184,7 +183,6 @@
 		preview = undefined;
 		failed = false;
 		flying = [];
-		pool?.clear();
 		busy = canDelete = controls = others = tabbed = onControl = false;
 		folder = parent = '';
 		openedAt = performance.now();
@@ -527,32 +525,29 @@
 	}
 
 	// A copy of the photo shrinks into the trash can, so that nothing has to wait for it
-	let flying: object[] = $state.raw([]); // several, when photos are deleted quickly
-	let pool: ReturnType<typeof whirlpool> | undefined;
-	let image: HTMLImageElement | undefined = $state();
+	interface Flying {
+		src: string;
+		style: string;
+	}
+	let flying: Flying[] = $state.raw([]); // several, when photos are deleted quickly
 	let gone: ViewedPhoto | undefined = $state.raw(); // hidden, because it is deleted or makes way for another one
 	const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-	function useWhirlpool(canvas: HTMLCanvasElement) {
-		const mine = (pool = whirlpool(canvas));
-		return { destroy: mine.destroy };
-	}
-
 	function flyAway(photo: ViewedPhoto) {
-		const can = document.getElementById('delete-photo')?.getBoundingClientRect();
-		const [w, h] = [box.width * zoom, box.height * zoom];
-		const area = { left: width / 2 + place.x - w / 2, top: height / 2 + place.y - h / 2, width: w, height: h };
-		const at = { x: width / 2, y: can ? can.top + can.height / 2 : height - trashBottom };
-		const stop = still || !image ? undefined : pool?.add(image, area, at);
 		gone = photo;
-		const flight = {};
-		const land = () => {
-			stop?.();
-			flying = flying.filter((other) => other !== flight);
+		const { left, top, width: w, height: h } = box;
+		const can = document.getElementById('delete-photo')?.getBoundingClientRect();
+		const trashY = can ? can.top + can.height / 2 : height - trashBottom;
+		const from = `translate(${place.x}px, ${place.y}px) scale(${zoom})`;
+		const to = `translate(${width / 2 - left - w / 2}px, ${trashY - top - h / 2}px) scale(${30 / Math.max(w, h)})`;
+		const flight = {
+			src: still ? '' : (preview?.url ?? shown?.url ?? photo.src),
+			style: `left: ${left}px; top: ${top}px; width: ${w}px; height: ${h}px; --from: ${from}; --to: ${to}; animation-duration: ${TRASH_MS}ms`
 		};
+		const land = () => (flying = flying.filter((other) => other !== flight));
 		flying = [...flying, flight];
-		const landed = new Promise<void>((resolve) => window.setTimeout(resolve, still ? 0 : WHIRLPOOL_MS));
-		window.setTimeout(land, WHIRLPOOL_MS + 250); // the trash can stays a little longer
+		const landed = new Promise<void>((resolve) => window.setTimeout(resolve, still ? 0 : TRASH_MS));
+		window.setTimeout(land, 2 * TRASH_MS); // the trash can stays a little longer
 		return { land, landed };
 	}
 
@@ -918,7 +913,7 @@
 		heart: { x: width / 2, y: 2.5 * rem },
 		folder: { x: width - 1.8 * rem, y: height - 1.8 * rem },
 		trash: { x: width / 2, y: height - trashBottom },
-		deleted: { x: 3.3 * rem, y: 1.8 * rem } // and the filter
+		filter: { x: 1.8 * rem, y: 1.8 * rem }
 	});
 	const shows = (button: keyof typeof middles) => {
 		if (!controls || !pointer) return controls;
@@ -926,11 +921,11 @@
 		return isNear(pointer.x - x, pointer.y - y);
 	};
 	const heartShown = $derived(mark !== undefined && (!!flash || shows('heart')));
-	// The symbols for the filter and deleted photos are not part of this, but show the same way. On touch screens, they come and
-	// go with the menu button, and also after the Tab key, which is the only way to them without a mouse.
+	// The symbol for the filter menu is not part of this, but shows the same way. On touch screens, it comes and
+	// goes with the menu button, and also after the Tab key, which is the only way to it without a mouse.
 	let tabbed = $state(false);
-	const deletedShown = $derived(
-		!$viewedPhoto || (isTouchDevice && !pointer) || tabbed ? undefined : !!pointer && shows('deleted')
+	const filterShown = $derived(
+		!$viewedPhoto || (isTouchDevice && !pointer) || tabbed ? undefined : !!pointer && shows('filter')
 	);
 	const trashShown = $derived(canDelete && (!!flying.length || shows('trash')));
 	// With a mouse, there is always room for the heart, so that the text doesn't jump
@@ -964,7 +959,7 @@
 		pointer = { x, y };
 		tabbed = false;
 		controlsTimer = window.setTimeout(() => {
-			controls = !!document.elementFromPoint(x, y)?.closest('#photo-viewer [data-control], #deleted-photos, #filter-button');
+			controls = !!document.elementFromPoint(x, y)?.closest('#photo-viewer [data-control], #filter-button');
 		}, CONTROLS_MS);
 	}
 
@@ -1147,7 +1142,7 @@
 
 <svelte:window bind:innerWidth={width} bind:innerHeight={height} />
 
-<DeletedPhotos bind:this={deletedPhotos} symbol={deletedShown} {lift} onundo={showAgain} />
+<DeletedPhotos bind:this={deletedPhotos} symbol={filterShown} {lift} onundo={showAgain} />
 
 {#snippet arrow(way: 'previous' | 'next', label: string, path: string, position: string)}
 	<!-- Larger than the symbol, so that it is easy to hit. The same as those of the slideshow. -->
@@ -1214,7 +1209,6 @@
 	>
 		<div class="backdrop absolute inset-0" in:fade={{ duration: GROW_MS }}></div>
 		<img
-			bind:this={image}
 			class="absolute max-w-none object-cover transition-opacity select-none {gone === $viewedPhoto ? 'opacity-0 duration-0' : 'duration-250'}"
 			class:gliding
 			style:--glide="{GLIDE_MS}ms"
@@ -1224,7 +1218,9 @@
 			draggable="false"
 			in:grow={$viewedPhoto.from}
 		/>
-		<canvas class="pointer-events-none absolute inset-0 size-full" style="display: none" aria-hidden="true" use:useWhirlpool></canvas>
+		{#each flying as flight (flight)}
+			{#if flight.src}<img class="flying" src={flight.src} style={flight.style} alt="" />{/if}
+		{/each}
 		{#if others && shows('previous')}
 			{@render arrow('previous', 'Previous photo in this folder', mdiChevronLeft, 'left-0')}
 		{/if}
@@ -1323,6 +1319,25 @@
 	}
 	.gliding {
 		transition: transform var(--glide) ease-out;
+	}
+	.flying {
+		position: absolute;
+		max-width: none;
+		object-fit: cover;
+		pointer-events: none;
+		animation: fly ease-in forwards;
+	}
+	@keyframes fly {
+		from {
+			transform: var(--from);
+		}
+		60% {
+			opacity: 1;
+		}
+		to {
+			transform: var(--to);
+			opacity: 0;
+		}
 	}
 	.zoomed {
 		cursor: grab;
