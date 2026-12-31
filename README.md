@@ -269,7 +269,7 @@ browsers that allow it), Day / Night mode, and Settings, which opens the admin p
 
 The magnifying glass at the top left opens a menu for what this screen shows. With a
 mouse, it shows in the slideshow and on a large photo when you come close to that corner, or after the Tab key. In the gallery and on
-a touch screen, it shows together with the menu button. A dot on it means that a filter is on where you are. The menu fades out like the
+a touch screen, it shows together with the menu button. On a keyboard, press and let go of Alt to open or close the menu. A dot on it means that a filter is on where you are. The menu fades out like the
 quick settings do. It has, from top to bottom:
 
 - **The shield,** which shows only the default source, as described below. Its row is red while it is on.
@@ -408,8 +408,8 @@ While the opening picture shows, a button at the top of the screen opens the oth
 ### Favorites
 
 Mark photos and folders to find them again. There are 13 types: **Favorite** (heart), **Architecture** (building with
-columns), **Animals** (paw), **Events** (calendar), **Food & Drink** (fork and knife), **Jewelry** (diamond), **Landscape** (mountains),
-**Macro** (flower), **Party** (party popper), **Portraits** (person), **Travel** (suitcase), **Transportation** (car) and **Shoes** (shoe).
+columns), **Animals** (paw), **Events** (calendar), **Food & Drink** (fork and knife), **Jewelry** (ring), **Landscape** (mountains),
+**Macro** (flower), **Party** (party popper), **Portraits** (person), **Travel** (suitcase), **Transportation** (car) and **Shoes** (high heel).
 Choose one to seven of them under Favorites on the admin page, for all screens. At first, these are Favorite, Jewelry, Landscape and
 Transportation. The arrows there change the order, which counts for the presses on the symbol and in the menus. What was marked as Auto in
 an earlier version is now Transportation.
@@ -419,7 +419,8 @@ Each photo or folder has one type at a time. Any screen with the access token ca
 - **In the gallery,** press the symbol at the top left of a photo or folder. Each press goes to the next type in use, and
   after the last one to none. With a mouse, the symbol shows when you point at it,
   and on a touch screen while the "i" beside the slider is on. Marked ones always show it filled.
-- **On an open photo,** press the symbol at the top, or F on a keyboard.
+- **On an open photo,** press the symbol at the top. On a keyboard, F marks it as Favorite, J as Jewelry, P as Party and S as Shoes, if that
+  type is in use. The same key again removes the mark.
 - **Several at once:** select them in the gallery, press the symbol at the top right and choose a type or None.
 
 **Favorites** at the top right of the gallery shows only what is marked, folders first. On a phone, it is only a heart. The arrows on an open photo

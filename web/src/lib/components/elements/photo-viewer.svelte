@@ -4,7 +4,7 @@
 	import { mdiChevronLeft, mdiChevronRight, mdiInformationVariant, mdiTrashCanOutline } from '@mdi/js';
 	import DeletedPhotos from './deleted-photos.svelte';
 	import Mark from './mark.svelte';
-	import { markLabel, nextMark } from '$lib/constants/favorites';
+	import { markLabel, nextMark, typeOfKey, type FavoriteType } from '$lib/constants/favorites';
 	import Icon from './icon.svelte';
 	import { cubicOut } from 'svelte/easing';
 	import { fade } from 'svelte/transition';
@@ -121,12 +121,20 @@
 
 	let mark: string | undefined = $state(); // the type of favorite that it is or empty for none, once it is known
 
-	async function changeMark() {
+	const changeMark = () => setMark((before) => nextMark(before, $configStore.favoriteTypes));
+
+	/** For a key: it gives the photo this type, or takes it away again */
+	function toggleMark({ id, name }: FavoriteType) {
+		if (!$configStore.favoriteTypes?.includes(id)) return say(`${name} isn't in use. Turn it on at the admin page.`);
+		setMark((before) => (before === id ? '' : id));
+	}
+
+	async function setMark(choose: (before: string) => string) {
 		const photo = $viewedPhoto;
 		if (photo && mark === undefined) await around?.catch(() => {}); // the photo has just appeared
 		if (!photo || $viewedPhoto !== photo || mark === undefined || invisible) return;
 		const before = mark;
-		const now = (mark = nextMark(before, $configStore.favoriteTypes));
+		const now = (mark = choose(before));
 		flashMark(!!now);
 		try {
 			await api.markFavorites([], [photo.id], now);
@@ -139,7 +147,7 @@
 		}
 	}
 
-	// It shows for a moment when the key F has changed it, and is in its color after it was given
+	// It shows for a moment when a key has changed it, and is in its color after it was given
 	let flash: 'on' | 'off' | undefined = $state();
 	let flashTimer: number | undefined;
 
@@ -1097,9 +1105,9 @@
 		else if (event.key === 'ArrowLeft') go('previous');
 		else if (event.key === 'Delete') {
 			if (!event.repeat) deleteKey();
-		} else if (event.key.toLowerCase() === 'f' && !event.ctrlKey && !event.altKey && !event.metaKey) {
+		} else if (typeOfKey(event.key) && !event.ctrlKey && !event.altKey && !event.metaKey) {
 			if ((event.target as Element | null)?.closest?.('input, select')) return;
-			if (!event.repeat) changeMark();
+			if (!event.repeat) toggleMark(typeOfKey(event.key)!);
 		} else if (event.key.toLowerCase() === 'i' && !event.ctrlKey && !event.altKey && !event.metaKey) {
 			if ((event.target as Element | null)?.closest?.('input, select')) return;
 			if (!event.repeat) toggleName();

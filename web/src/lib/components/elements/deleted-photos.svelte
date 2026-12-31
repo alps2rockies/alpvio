@@ -400,7 +400,37 @@
 		close();
 	}
 
+	// The Alt key opens and closes the menu when it is let go, unless anything else was done while it was down
+	let altAlone = false;
+	const notAlone = () => (altAlone = false);
+
+	function onAltDown(event: KeyboardEvent) {
+		if (event.key !== 'Alt') return notAlone();
+		if (!event.repeat) {
+			altAlone =
+				!event.ctrlKey && !event.shiftKey && !event.metaKey && !document.querySelector('dialog[open]');
+		}
+		if (altAlone) event.preventDefault(); // else some browsers go to their own menu
+	}
+
+	async function onAltUp(event: KeyboardEvent) {
+		if (event.key !== 'Alt' || !altAlone) return;
+		altAlone = false;
+		event.preventDefault();
+		const hasContent = () => hasShield || types.length > 0 || canPutBack;
+		if (!open && !canPutBack) {
+			// The number may not have been asked for yet
+			if (hasContent()) updateCount();
+			else await updateCount();
+		}
+		if (open || hasContent()) toggle();
+	}
+
 	onMount(() => {
+		const others = ['pointerdown', 'wheel', 'blur'];
+		for (const name of others) window.addEventListener(name, notAlone, { capture: true, passive: true });
+		window.addEventListener('keydown', onAltDown, true);
+		window.addEventListener('keyup', onAltUp, true);
 		window.addEventListener('pointerdown', onPress, true);
 		window.addEventListener('click', onClick, true);
 		window.addEventListener('keydown', onKey, true);
@@ -408,6 +438,9 @@
 		const stopWatching = watchMouse(inList, onMouseOver);
 		return () => {
 			stopWatching();
+			for (const name of others) window.removeEventListener(name, notAlone, true);
+			window.removeEventListener('keydown', onAltDown, true);
+			window.removeEventListener('keyup', onAltUp, true);
 			window.removeEventListener('pointerdown', onPress, true);
 			window.removeEventListener('click', onClick, true);
 			window.removeEventListener('keydown', onKey, true);
