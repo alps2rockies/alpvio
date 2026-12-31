@@ -1,6 +1,6 @@
 <script lang="ts">
 	import * as api from '$lib/index';
-	import { onMount, untrack } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import {
 		mdiClose,
 		mdiCog,
@@ -27,7 +27,7 @@
 	import { shieldPending } from '$lib/stores/shield.store';
 	import { gridPhotoCount } from '$lib/stores/grid.store';
 	import { galleryBars, galleryOpen, leftFullscreen, menuButtonShown, viewedPhoto } from '$lib/stores/viewer.store';
-	import { backgrounds } from '$lib/hooks/useTheme';
+	import { backgrounds, inGallery } from '$lib/hooks/useTheme';
 	import { watchMouse } from '$lib/hooks/mouseOver';
 
 	const SAVE_DELAY_MS = 300;
@@ -68,6 +68,7 @@
 	let unsaved: api.ClientSettingsDto = $state({});
 	let values = $derived({ ...$configStore, ...unsaved });
 	const mode = $derived(modes.find((x) => x.theme === values.theme) ?? modes[1]);
+	const background = $derived($galleryOpen ? inGallery(values.background) : values.background);
 	const isGrid = $derived(values.layout === 'grid');
 
 	// The slider position nearest to a time that was typed on the admin page
@@ -358,13 +359,15 @@
 	// A long press on a touch screen sends a contextmenu event too, but opens a photo
 	let rightPress = false;
 
-	function onContextMenu(event: MouseEvent) {
+	async function onContextMenu(event: MouseEvent) {
 		if (offPress) return event.preventDefault(); // on a Mac, Control and a click
-		const forShield = rightPress && !$viewedPhoto && shieldReady();
+		const forShield = rightPress && shieldReady();
 		rightPress = false;
 		if (!forShield || (event.target as Element).closest('[data-quick-settings], input')) return;
 		event.preventDefault();
 		shieldOn();
+		await tick(); // the large photo hides at once, instead of fading out
+		$viewedPhoto = undefined;
 	}
 
 	const BACK_BUTTON = 3; // on the side of a mouse
@@ -677,17 +680,17 @@
 
 			<div role="group" aria-label="Background">
 				<span class="flex justify-between">
-					Background<output>{backgrounds.find(([value]) => value === values.background)?.[1]}</output>
+					Background<output>{backgrounds.find(([value]) => value === background)?.[1]}</output>
 				</span>
 				<div class="mt-1 flex justify-between">
-					{#each backgrounds as [value, text] (value)}
+					{#each backgrounds.filter(([value]) => !$galleryOpen || value !== 'blur') as [value, text] (value)}
 						<button
 							type="button"
 							class="swatch {value === 'blur' ? 'blurred' : value}"
 							title={text}
 							aria-label={text}
-							aria-pressed={values.background === value}
-							onclick={() => change({ background: value })}
+							aria-pressed={background === value}
+							onclick={() => background !== value && change({ background: value })}
 						></button>
 					{/each}
 				</div>

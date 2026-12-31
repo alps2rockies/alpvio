@@ -191,6 +191,11 @@
 		for (const copy of urls) copy.then((x) => x && window.setTimeout(() => URL.revokeObjectURL(x.url), 1000), () => {});
 	}
 
+	// A right click for the shield closes it from outside
+	$effect(() => {
+		if (!$viewedPhoto) untrack(close);
+	});
+
 	const request = (id: string, size = '', original?: AbortSignal, signal = original) => {
 		const url = api.getAssetStreamUrl(id, $clientIdentifierStore);
 		return fetch(original ? url.replace(/\/Asset(?=\?|$)/, '/Original') : url + size, {

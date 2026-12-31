@@ -96,7 +96,10 @@
 			if (!answer.folders.length && !answer.photos.length) {
 				const { problem, looking } = await api.getProblem();
 				if (isOld()) return;
-				message = problem || (wanted === api.FAVORITES ? 'There are no favorites here yet. Press the heart on a photo or folder to add it.' : 'There are no photos here.');
+				const none = $configStore.defaultOnly
+					? 'There are no favorites to show here.'
+					: 'There are no favorites here yet. Press the heart on a photo or folder to add it.';
+				message = problem || (wanted === api.FAVORITES ? none : 'There are no photos here.');
 				if (looking) retryTimer = window.setTimeout(() => show(wanted, true, from), RETRY_MS);
 			}
 			const top = keepPlace ? list.scrollTop : (places.get(wanted) ?? 0);
@@ -725,9 +728,12 @@
 		const touches = ['touchstart', 'touchmove', 'touchend', 'touchcancel'] as const;
 		for (const name of touches) window.addEventListener(name, onTouch, { capture: true, passive: false });
 		onInput();
-		if (galleryState().gallery) goBackTo(1); // the shield has changed
+		const { gallery, folder: before, start: from } = galleryState();
+		// The shield has changed. The favorites stay open.
+		const favorites = !!gallery && (before === api.FAVORITES || !!from);
+		if (gallery) goBackTo(favorites ? 2 : 1);
 		else push({ folder: '' });
-		show('');
+		show(favorites ? api.FAVORITES : '');
 		watchCache();
 		api.getRights().then((rights) => {
 			if (stopped) return;

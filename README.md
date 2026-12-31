@@ -271,8 +271,8 @@ you mark a source as Default on the [admin page](#photos-and-image-cache). All o
 screen at once, and back can't return to them. If the default source has no photos, the screen says so
 instead of showing others. It works even if that source is turned off for the normal slideshow.
 
-A right click on the slideshow, the back button on the side of a mouse (except in the gallery), three quick
-presses of Escape, or three quick taps in one place on a touch screen turn the shield on too. Its button in the menu
+A right click on the slideshow, the gallery or a large photo (which closes it), the back button on the side of a mouse
+(except in the gallery), three quick presses of Escape, or three quick taps in one place on a touch screen turn the shield on too. Its button in the menu
 turns it off, and so does holding Ctrl, Shift and the left mouse button for 1 second. While no source is marked as Default, the right click and the back button do what they usually
 do in the browser.
 
@@ -396,6 +396,7 @@ the same favorites.
 then go through the favorites. **All photos** takes the folders apart: it shows every photo with a heart and all photos
 inside of folders with one, each only once, by folder and file name. It lists at most 50,000. Each screen remembers which
 of the two it showed. With [the shield](#quick-settings) on, there are only favorites from the default source.
+Turning it on or off keeps you in the favorites.
 
 A heart belongs to the name and folder of a photo. If you move or rename it outside of Alpvio, it loses its heart.
 Deleting it in Alpvio and putting it back keeps it. Your photo folders aren't changed: the list is in
@@ -542,7 +543,7 @@ The admin page is the easiest way to change settings. They are stored in `/confi
 | Setting | Default | Values |
 | --- | --- | --- |
 | `theme` | `night` | `night` (dark), `day` (light) or `auto`, which follows the light or dark setting of each device |
-| `background` | `blur` | What shows around photos: `blur`, `black`, `offblack`, `darkgrey`, `grey`, `lightgrey` or `white`. `blur` is a blurred copy of the photo; in the grid it is plain black, or off-white in `day` |
+| `background` | `blur` | What shows around photos: `blur`, `black`, `offblack`, `darkgrey`, `grey`, `lightgrey` or `white`. `blur` is a blurred copy of the photo; in the grid it is plain black, or off-white in `day`, and in the gallery black |
 | `borderSize` | `2` | Space between photos shown together, 0 to 40 pixels, in the color of the background. With `blur` it is black, or off-white in `day` |
 | `accent` | `contrast` | The color of captions, the menu button and the controls: `blue`, `purple`, `lightgrey`, `darkgrey` or `contrast`, which is black in `day` and white in `night`. Colors get lighter or darker as far as needed to stay readable |
 

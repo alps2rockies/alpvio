@@ -14,7 +14,7 @@
 	import { galleryOpen } from '$lib/stores/viewer.store';
 	import { shieldPending } from '$lib/stores/shield.store';
 	import { clientIdentifierStore } from '$lib/stores/persist.store';
-	import { applyTheme } from '$lib/hooks/useTheme';
+	import { applyTheme, inGallery } from '$lib/hooks/useTheme';
 
 	const CONFIG_CHECK_MS = 60000;
 
@@ -49,7 +49,10 @@
 
 	// Followed by the automatic mode, also when it changes during the day
 	const deviceIsDark = new MediaQuery('(prefers-color-scheme: dark)');
-	$effect(() => applyTheme($configStore, deviceIsDark.current));
+	$effect(() => {
+		const { background } = $configStore;
+		applyTheme({ ...$configStore, background: $galleryOpen ? inGallery(background) : background }, deviceIsDark.current);
+	});
 
 	// Picks up changes made on the admin page. Reloading would leave full screen, so that is only
 	// done when the server was updated and has other settings than this page knows.
