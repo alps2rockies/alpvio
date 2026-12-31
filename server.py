@@ -4,6 +4,7 @@ import argparse, errno, hashlib, hmac, io, json, math, mimetypes, os, random, re
 from collections import Counter, OrderedDict
 from contextlib import contextmanager
 from datetime import datetime
+from http.client import HTTPConnection, HTTPException
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs, unquote
@@ -13,6 +14,7 @@ from PIL import Image, ImageOps
 EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
 VIDEO_EXTENSIONS = {".mp4", ".m4v", ".mov", ".webm"}  # that browsers can play, depending on what is inside
 BATCH = 25
+PROGRESS_SECONDS = 10  # between the lines in the log during the first scan
 OLD_PHOTOS = Path("/photos")  # where the container read photos before there were sources
 HERE = Path(__file__).resolve().parent
 WEB = HERE / "web" / "build"
@@ -66,6 +68,9 @@ class Library:
         self.jobs = {}  # the last or current work on many files, see start_job
         self.lock = threading.Lock()  # for the photos and lists
         self.scanning = threading.Lock()  # held during a scan, which can take minutes
+        self.seen = {}  # name of a source: what the running scan has found in it so far, as in scan_source, for the log
+        self.started = threading.Event()  # set when the first scan has ended, also if it failed
+        self.failed = None  # the error that ended a scan early
 
     def scan(self):
         """Returns when done. Screens keep getting photos meanwhile."""
@@ -80,8 +85,12 @@ class Library:
     def scan_and_release(self):
         try:
             self.scan_all()
+        except Exception as error:
+            self.failed = error
+            raise
         finally:
             self.scanning.release()
+            self.started.set()
 
     def scan_all(self):
         first = not self.scanned
@@ -96,8 +105,9 @@ class Library:
                 self.moved.clear()
                 self.select()
             for name in names:
+                began = time.monotonic()
                 if first:
-                    print(f"Looking for {self.WORD}s in {name}")
+                    log(f"Looking for {self.WORD}s in {name}")
                 found, inside = self.scan_source(name, folders[name])
                 with self.lock:
                     for (source, key), path in self.moved.items():
@@ -107,14 +117,20 @@ class Library:
                     self.trees.pop(name, None)
                     self.select()
                 if first:
-                    print(f"{self.WORD.capitalize()} source {name}: {len(found)} {self.WORD}s{' (off)' if name in self.off else ''}")
+                    log(f"{self.WORD.capitalize()} source {name}: {self.amount([(found, inside)])} "
+                        f"({'turned off, ' if name in self.off else ''}{seconds_since(began)})")
         finally:
             self.scanned = time.time()
+            self.seen = {}
         if first:
             if self.problem() and (self.sources or self.WORD == "photo"):  # most have no videos
-                print(f"WARNING: {self.problem()}")
-            print(f"Found {len(self.ids)} {self.WORD}s")
+                log(f"WARNING: {self.problem()}")
             self.tidy_after_restart()
+
+    def amount(self, sources):
+        """Such as "1,200 photos in 30 folders", for pairs as in scan_source"""
+        return (f"{number(sum(len(found) for found, _ in sources), self.WORD)} in "
+                f"{number(sum(len(inside) for _, inside in sources), 'folder')}")
 
     def find_folders(self):
         folders = dict(self.folders)
@@ -145,6 +161,7 @@ class Library:
     def scan_source(self, source, root):
         # Kept simple and quick, because there can be more than a million photos
         found, folders, start = {}, {}, len(str(root))
+        self.seen[source] = found, folders
         for folder, dirs, names in os.walk(str(root), onerror=self.report):
             dirs[:] = [d for d in dirs if not d.startswith((".", "@"))]
             inside = folder[start:].replace(os.sep, "/").strip("/")
@@ -856,6 +873,63 @@ class Tree:
                 inside = above
         self.ids = {inside: Library.photo_id(f"folder:{source}/{inside}") for inside in self.counts}
         self.folders = {key: inside for inside, key in self.ids.items()}
+
+
+def log(text):
+    """In one piece, so that lines from different threads don't get mixed."""
+    print(text + "\n", end="", flush=True)
+
+
+def number(count, word):
+    return f"{count:,} {word}{'' if count == 1 else 's'}"
+
+
+def seconds_since(began):
+    return number(round(time.monotonic() - began), "second")
+
+
+def log_start(libraries, server, where):
+    """Shows in the log how the first scans are going, and at the end whether the web server answers."""
+    began = shown = time.monotonic()
+    while waiting := [x for x in libraries if not x.started.is_set()]:
+        waiting[0].started.wait(max(0, shown + PROGRESS_SECONDS - time.monotonic()))
+        if time.monotonic() - shown >= PROGRESS_SECONDS:
+            shown = time.monotonic()
+            looking = [x.amount(list(x.seen.values())) for x in libraries if not x.started.is_set() and x.seen]
+            if looking:
+                log(f"Still looking: {' and '.join(looking)} so far ({seconds_since(began)})")
+    log(f"Found {' and '.join(number(len(x.ids), x.WORD) for x in libraries if x.sources or x.WORD == 'photo')} "
+        f"in {seconds_since(began)}")
+    failed = [x for x in libraries if x.failed]
+    for x in failed:
+        log(f"WARNING: looking for {x.WORD}s stopped early: {x.failed!r}")
+    problem = check_server(*server.server_address[:2])
+    if problem:
+        log(f"WARNING: the web server does not answer on {where}: {problem}")
+    elif failed:
+        log(f"The web server is active on {where}, but some files may be missing")
+    else:
+        log(f"READY: the web server is active and answering on {where}")
+
+
+def check_server(host, port):
+    """Asks the server for its settings, as a screen does. Returns what is wrong, or an empty text."""
+    problem = ""
+    for attempt in range(3):
+        if attempt:
+            time.sleep(2)
+        connection = HTTPConnection("127.0.0.1" if host == "0.0.0.0" else host, port, timeout=10)
+        try:
+            connection.request("GET", "/api/Config")
+            status = connection.getresponse().status
+            if status == 200:
+                return ""
+            problem = f"status {status}"
+        except (OSError, HTTPException) as error:
+            problem = str(error) or repr(error)
+        finally:
+            connection.close()
+    return problem
 
 
 def readable(name):
@@ -2513,6 +2587,7 @@ def main():
     ap.add_argument("--cache", type=Path, default=HERE / ".cache")
     args = ap.parse_args()
     sys.stdout.reconfigure(errors="backslashreplace")  # file names can have bytes that aren't valid text
+    log("Alpvio is starting")
     if not (args.photos or args.sources):
         ap.error("no photo folder given")
     folders = {}
@@ -2591,9 +2666,12 @@ def main():
                            Sessions(args.config.with_name("sessions.json"), admin_password), trash, videos)
     ThreadingHTTPServer.request_queue_size = 128
     server = ThreadingHTTPServer((args.host, args.port), handler)
-    print(f"Open http://{args.host}:{args.port}")
+    # In a container only its own port is known. The one on the host can be different.
+    where = f"container port {args.port}" if args.host == "0.0.0.0" else f"http://{args.host}:{args.port}"
+    log(f"Web server is active on {where}. Still looking for files.")
     library.scan_soon()  # after the pages can be opened, because many photos take a while
     videos.scan_soon()
+    threading.Thread(target=log_start, args=([library, videos], server, where), daemon=True).start()
     def clean_up():
         with library.deleting:
             trash.clean_up()
