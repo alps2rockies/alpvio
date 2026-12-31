@@ -34,6 +34,7 @@
 		flex-direction: column;
 		gap: 0.25rem;
 		width: max-content;
+		max-width: calc(100vw - 2rem);
 		padding: 0.4rem;
 		border-radius: 0.75rem;
 		box-shadow: 0 8px 24px rgb(0 0 0 / 40%);
@@ -49,6 +50,20 @@
 		padding: 0 0.8rem;
 		border-radius: 0.5rem;
 		cursor: pointer;
+	}
+	/* So that all of them fit beside each other on a small phone */
+	@media (max-width: 26rem) {
+		button {
+			padding: 0 0.5rem;
+		}
+	}
+	@media (max-width: 22rem) {
+		.menu {
+			font-size: 0.9rem;
+		}
+		button {
+			padding: 0 0.3rem;
+		}
 	}
 	button:hover {
 		background: color-mix(in srgb, currentColor 14%, transparent);

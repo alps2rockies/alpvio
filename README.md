@@ -346,8 +346,9 @@ out with Ctrl. After zooming out to normal size, wait a moment first. Zooming lo
 original file, so it can take a moment to get sharp.
 
 The **play button** at the bottom left goes through the same photos by itself, and starts over after the last one. Press
-it again to pause. Hold it for half a second to choose the transition (fade, slide, flip or scale) and how long
+it again to pause. Hold it for half a second to choose the transition (fade, slide, flip, scale or random) and how long
 each photo stays (1, 2 or 3 seconds). It starts with a fade and 2 seconds, and each browser remembers its own choice.
+Random never takes the same transition twice in a row.
 While it plays, the photo doesn't close by itself. The arrows and swiping still work, zooming pauses it, and closing the photo
 stops it. If a photo takes long to load, the one before it stays until it is ready.
 
@@ -415,7 +416,7 @@ While the opening picture shows, a button at the top of the screen opens the oth
 
 Mark photos and folders to find them again. There are 13 types: **Favorite** (heart), **Architecture** (building with
 columns), **Animals** (paw), **Events** (calendar), **Food & Drink** (fork and knife), **Jewelry** (ring), **Landscape** (mountains),
-**Macro** (flower), **Party** (party popper), **Portraits** (person), **Travel** (suitcase), **Transportation** (car) and **Shoes** (high heel).
+**Macro** (flower), **Party** (party popper), **Portraits** (person), **Travel** (suitcase), **Transportation** (car) and **Fashion** (high heel).
 Choose one to seven of them under Favorites on the admin page, for all screens. At first, these are Favorite, Jewelry, Landscape and
 Transportation. The arrows there change the order, which counts for the presses on the symbol and in the menus. What was marked as Auto in
 an earlier version is now Transportation.
@@ -425,7 +426,7 @@ Each photo or folder has one type at a time. Any screen with the access token ca
 - **In the gallery,** press the symbol at the top left of a photo or folder. Each press goes to the next type in use, and
   after the last one to none. With a mouse, the symbol shows when you point at it,
   and on a touch screen while the "i" beside the slider is on. Marked ones always show it filled.
-- **On an open photo,** press the symbol at the top. On a keyboard, F marks it as Favorite, J as Jewelry, P as Party and S as Shoes, if that
+- **On an open photo,** press the symbol at the top. On a keyboard, F marks it as Favorite, J as Jewelry, P as Party and S as Fashion, if that
   type is in use. The same key again removes the mark.
 - **Several at once:** select them in the gallery, press the symbol at the top right and choose a type or None.
 
@@ -585,7 +586,7 @@ The admin page is the easiest way to change settings. They are stored in `/confi
 | `gallerySize` | `8` | 2 to 24, the number of photos along the longer side of the screen, at "All folders" and in folders without a size of their own. Small screens show fewer: phones at most 5 along their shorter side, others as many as are at least 98 pixels wide |
 | `galleryNames` | `true` | Shows the names of folders and photos in the gallery |
 | `favoritesFlat` | `false` | Shows all photos in the [favorites](#favorites), without their folders |
-| `favoriteTypes` | `["favorite", "jewelry", "landscape", "transportation"]` | The one to seven [types of favorites](#favorites) in use, also `architecture`, `animals`, `events`, `food`, `macro`, `party`, `portraits`, `travel` and `shoes` |
+| `favoriteTypes` | `["favorite", "jewelry", "landscape", "transportation"]` | The one to seven [types of favorites](#favorites) in use, also `architecture`, `animals`, `events`, `food`, `macro`, `party`, `portraits`, `travel` and `shoes` (Fashion) |
 | `favoriteOrder` | `[]` | The order of the types, or the one above if empty. Types that are missing come last |
 | `favoriteFilter` | `[]` | The types that a screen [shows only](#filter-by-type), or everything if empty |
 

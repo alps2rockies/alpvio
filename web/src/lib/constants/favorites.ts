@@ -53,7 +53,7 @@ const ALL: FavoriteType[] = [
 	{ id: 'portraits', name: 'Portraits', icon: mdiAccount, outline: mdiAccountOutline, colors: ['#e8745a', '#f7b9aa'] },
 	{ id: 'travel', name: 'Travel', icon: mdiBagSuitcase, outline: mdiBagSuitcaseOutline, colors: ['#12a594', '#83dbd0'] },
 	{ id: 'transportation', name: 'Transportation', icon: mdiCar, outline: mdiCarOutline, colors: ['#2f8dff', '#8cc0ff'] },
-	{ id: 'shoes', name: 'Shoes', icon: highHeel, key: 's', colors: ['#f58a1f', '#ffc585'] }
+	{ id: 'shoes', name: 'Fashion', icon: highHeel, key: 's', colors: ['#f58a1f', '#ffc585'] }
 ];
 
 /** Those in use, in the order that was chosen */

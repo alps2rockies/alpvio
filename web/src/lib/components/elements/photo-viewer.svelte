@@ -11,7 +11,7 @@
 	import { fade } from 'svelte/transition';
 	import { galleryState, onStep } from '$lib/hooks/galleryHistory';
 	import { isNear } from '$lib/constants/near';
-	import { PLAY_MS, playDelays, playFrames, playTransitions } from '$lib/constants/play';
+	import { pickPlay, PLAY_MS, playDelays, playFrames, playTransitions, type PlayKind } from '$lib/constants/play';
 	import { isMouseWheel, MAC_NOTCH, RED_MS, TRASH_MS, wheelClicks, WHEEL_CLOSES, WHEEL_PAUSE_MS, WHEEL_ROW_MS } from '$lib/constants/pinch';
 	import { configStore } from '$lib/stores/config.store';
 	import { authSecretStore, clientIdentifierStore, playDelayStore, playTransitionStore } from '$lib/stores/persist.store';
@@ -476,6 +476,7 @@
 	let picture: HTMLImageElement | undefined = $state();
 	let leaving: HTMLImageElement | undefined = $state();
 	let moves: Animation[] = [];
+	let lastKind: PlayKind | undefined;
 
 	function stopPassing() {
 		for (const move of moves) move.cancel();
@@ -493,7 +494,8 @@
 		passing = photo;
 		await tick();
 		if (passing !== photo || !picture || !leaving) return;
-		const frames = playFrames(still ? 'fade' : playTransition);
+		lastKind = pickPlay(playTransition, lastKind);
+		const frames = playFrames(still ? 'fade' : lastKind);
 		const options: KeyframeAnimationOptions = { duration: PLAY_MS, fill: 'both' };
 		moves = [leaving.animate(frames.old, options), picture.animate(frames.new, options)];
 		moves[1].onfinish = stopPassing;
