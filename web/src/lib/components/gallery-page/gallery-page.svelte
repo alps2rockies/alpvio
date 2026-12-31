@@ -2,6 +2,7 @@
 	import * as api from '$lib/index';
 	import { onMount, tick, untrack } from 'svelte';
 	import {
+		mdiArrowLeft,
 		mdiArrowUp,
 		mdiCheckboxBlankOutline,
 		mdiCheckboxMarked,
@@ -43,6 +44,9 @@
 	const PINCH_STEP = Math.log(1.18);
 	const PINCH_UP = Math.log(1.3); // how much closer the fingers come to go up a folder
 	const TOUCHPAD_STEP = 40; // in pixels
+	const SWIPE_EDGE = 40; // in pixels, where the system's own swipe back begins
+	const SWIPE_START = 12; // in pixels, until its direction is clear
+	const SWIPE_LENGTH = 90; // in pixels, that goes up a folder
 
 	let folder: api.GalleryFolder = $state.raw({ path: [], folders: [], photos: [] });
 	let id = ''; // of the folder on screen, or empty for the top
@@ -647,6 +651,7 @@
 			canGoUp = step === steps.length - 1;
 		}
 		if ($viewedPhoto) used = true;
+		onSwipe(event);
 		if (event.touches.length !== 2 || used || inMenu(event)) return (pinch = undefined);
 		if (event.cancelable) event.preventDefault();
 		if (!pinch) return (pinch = { distance: distance(event.touches), step });
@@ -660,6 +665,44 @@
 		stopHold();
 		goUp();
 	}
+
+	// A finger that swipes to a side goes up a folder too, when it is lifted far enough from where it began
+	let swipe: { x: number; y: number; direction: number } | undefined; // 1 is to the right, 0 isn't clear yet
+	let swiped = $state(0); // how much of the way, from 0 to 1
+	let toLeft = $state(false);
+
+	function onSwipe(event: TouchEvent) {
+		const [finger] = event.touches;
+		if (event.type === 'touchend' && swiped === 1 && canSwipe()) {
+			used = true;
+			goUp();
+		}
+		if (event.type === 'touchend' || event.type === 'touchcancel' || event.touches.length !== 1 || !canSwipe()) {
+			swipe = undefined;
+			return (swiped = 0);
+		}
+		if (event.type === 'touchstart') {
+			const target = event.target as Element;
+			const onList = list.contains(target) && !target.closest('.trash');
+			const inside = finger.clientX >= SWIPE_EDGE && finger.clientX <= window.innerWidth - SWIPE_EDGE;
+			swipe = onList && inside ? { x: finger.clientX, y: finger.clientY, direction: 0 } : undefined;
+			return;
+		}
+		if (!swipe) return;
+		const [x, y] = [finger.clientX - swipe.x, finger.clientY - swipe.y];
+		if (!swipe.direction) {
+			if (Math.hypot(x, y) < SWIPE_START) return;
+			// Otherwise it scrolls, and goes on doing that
+			if (Math.abs(x) < 2 * Math.abs(y) || !event.cancelable) return (swipe = undefined);
+			swipe.direction = Math.sign(x);
+			toLeft = x < 0;
+			stopHold();
+		}
+		if (event.cancelable) event.preventDefault();
+		swiped = Math.max(0, Math.min(1, (x * swipe.direction - SWIPE_START) / (SWIPE_LENGTH - SWIPE_START)));
+	}
+
+	const canSwipe = () => !used && !held && !$inFavorites && folder.path.length > 1;
 
 	// The space bar moves by a page, and quick presses add up
 	let pageAt: number | undefined;
@@ -949,6 +992,14 @@
 		</div>
 		{#if message}<p role="status" class="absolute inset-x-6 top-1/3 text-center text-lg">{message}</p>{/if}
 	</div>
+	{#if swiped}
+		<div id="swipe-back" class:right={toLeft} class:full={swiped === 1} style="--swiped: {swiped}" aria-hidden="true">
+			<Icon path={mdiArrowLeft} size="1.5rem" ariaHidden />
+			<svg viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="7">
+				<circle cx="50" cy="50" r="46" pathLength="1" stroke-dasharray="1 1" stroke-dashoffset={1 - swiped} />
+			</svg>
+		</div>
+	{/if}
 	<!-- The symbol for deleted photos, the way back to the slideshow and the menu button are over its corners -->
 	<header class:away={!topShown} class:for-path={crowded && (notice || caching)} class:in-middle={!crowded && (notice || caching)}>
 		<div class="way" data-bar>
@@ -1135,6 +1186,34 @@
 		gap: 0.5rem;
 		height: var(--row);
 		pointer-events: auto;
+	}
+	#swipe-back {
+		position: fixed;
+		top: 50%;
+		left: 1rem;
+		display: grid;
+		place-items: center;
+		width: 3rem;
+		height: 3rem;
+		border-radius: 50%;
+		pointer-events: none;
+		background: color-mix(in srgb, var(--secondary-color) 75%, transparent);
+		opacity: calc(0.3 + 0.7 * var(--swiped));
+		transform: translate(calc((var(--swiped) - 1) * 2rem), -50%);
+	}
+	#swipe-back.right {
+		right: 1rem;
+		left: auto;
+		transform: translate(calc((1 - var(--swiped)) * 2rem), -50%);
+	}
+	#swipe-back.full {
+		background: var(--primary-color);
+		color: var(--secondary-color);
+	}
+	#swipe-back svg:last-child {
+		position: absolute;
+		inset: 0;
+		transform: rotate(-90deg);
 	}
 	#play-favorites {
 		display: flex;

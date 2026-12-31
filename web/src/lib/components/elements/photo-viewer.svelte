@@ -12,7 +12,7 @@
 	import { configStore } from '$lib/stores/config.store';
 	import { authSecretStore, clientIdentifierStore } from '$lib/stores/persist.store';
 	import { shieldPending } from '$lib/stores/shield.store';
-	import { galleryOpen, heartChanged, inFavorites, removedPhotos, viewedPhoto, wheelTaken, type ViewedPhoto } from '$lib/stores/viewer.store';
+	import { galleryOpen, heartChanged, inFavorites, namesHeld, removedPhotos, viewedPhoto, wheelTaken, type ViewedPhoto } from '$lib/stores/viewer.store';
 
 	const LONG_PRESS_MS = 500;
 	const LONG_PRESS_MOVE = 10; // in pixels. More is not a press but a swipe.
@@ -793,6 +793,8 @@
 	let parent = $state('');
 	let nameShown = $state(false);
 
+	const namesShown = $derived(nameShown || $namesHeld);
+
 	const toggleName = () => (nameShown = !nameShown);
 
 	// Each arrow and button shows while the mouse moves close to it, or is on it. On touch screens, all of
@@ -807,7 +809,7 @@
 	const NAME_RIGHT = 3.35; // in rem
 	let nameWidth = $state(0);
 	const raised = $derived(
-		canDelete && nameShown && !!folder && width - NAME_RIGHT * rem - nameWidth < width / 2 + 2.5 * rem
+		canDelete && namesShown && !!folder && width - NAME_RIGHT * rem - nameWidth < width / 2 + 2.5 * rem
 	);
 	const lift = $derived(raised ? `calc(${BOTTOM} + 0.75rem)` : '0px');
 	const trashBottom = $derived((raised ? 4.7 : 3.2) * rem); // its middle, from the bottom
@@ -1157,7 +1159,7 @@
 				{position}
 			</p>
 		{/if}
-		{#if nameShown && folder}
+		{#if namesShown && folder}
 			<!-- At the left of the "i", also while that is hidden, and across the whole screen if needed -->
 			<p
 				id="folder-name"

@@ -49,6 +49,9 @@ export const galleryAtTop = writable(false);
 // The first of those presses has left the favorites, so the gallery opens them again with the shield on
 export const favoritesAgain = writable(false);
 
+// The right mouse button is held on the large photo, which shows the names of its folders meanwhile
+export const namesHeld = writable(false);
+
 // The accent and background color from the quick settings, until they are saved
 export const colorsTried = writable<{ accent?: string; background?: string }>({});
 

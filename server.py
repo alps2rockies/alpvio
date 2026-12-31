@@ -1451,7 +1451,7 @@ def make_copies(path, sizes, cache, slots):
 
 
 BOOLEANS = ("galleryNames", "favoritesFlat", "favoritesOnly", "destructive", "defaultOnly", "fullscreenOnTap", "keepAwake", "gridWideCells", "imageZoom", "imagePan", "imageFill", "showAlbumName")
-NUMBERS = {"gridSpeed": (1, 400), "photoTime": (1, 3600), "fadeTime": (0, 5), "photosAtOnce": (1, 40),
+NUMBERS = {"gridSpeed": (1, 600), "photoTime": (1, 3600), "fadeTime": (0, 5), "photosAtOnce": (1, 40),
            "interval": (1, 3600), "transitionDuration": (0, 5), "gridInterval": (0.1, 5), "gridChangeCount": (1, 30),
            "gridColumns": (1, 20), "gridRows": (1, 20), "gridSize": (1, 22), "gallerySize": (2, 24),
            "borderSize": (0, 40), "accentColor": (0, 35), "cacheLimit": (0, 1000),

@@ -19,7 +19,7 @@ It is originally based on the [ImmichFrame](https://github.com/immichFrame/Immic
 
 - **Five layouts:** one photo, two, three or four side by side, or a grid of up to about 288 frames.
 - **Adjustable grid:** choose the size, the shape of the frames from 9:16 to 16:9, and the speed, from
-  1 to 400 photos every 10 seconds. Photos can take two frames when that suits their shape.
+  1 to 600 photos every 10 seconds. Photos can take two frames when that suits their shape.
 - **Gallery:** browse all your folders and photos, from a few large tiles to hundreds of small ones.
 - **Transitions:** fade, crossfade, slide, flip, scale in, or a random mix of them.
 - **Quick settings:** a menu on the slideshow itself, for changes to that screen only.
@@ -329,7 +329,8 @@ out with Ctrl. After zooming out to normal size, wait a moment first. Zooming lo
 original file, so it can take a moment to get sharp.
 
 The "i" button at the bottom right, or the key I, shows the photo's folder and the one above it
-beside it. They stay on for the next photos too, until you press it again.
+beside it. They stay on for the next photos too, until you press it again. Hold the right mouse button to see them only
+until you let go.
 
 ### Gallery
 
@@ -344,7 +345,8 @@ while you look through your folders. The picture frame in the same place goes ba
 - **To go back up,** use the back button of your mouse, the browser or Android, press a name in the path at the
   top, or press the arrow beside it, Escape or Backspace. Escape first closes what is open and clears a selection. In
   full screen, the browser uses the first Escape to leave it. On a touch screen, pinching goes up too once the photos have their smallest size: lift your
-  fingers and pinch again. Back closes an open photo first, and at the top it does nothing.
+  fingers and pinch again. A swipe to the left or right goes up as well. An arrow fills meanwhile, and you go up if you let go once
+  it is full. Back closes an open photo first, and at the top it does nothing.
 - **A click or a tap** opens a photo in the [large view](#open-one-photo), with everything it can do there.
 - **To zoom,** pinch, hold Ctrl and turn the scroll wheel, or use the slider at the bottom right. Each screen remembers
   its size.
@@ -525,15 +527,15 @@ The admin page is the easiest way to change settings. They are stored in `/confi
 | Setting | Default | Values |
 | --- | --- | --- |
 | `gridSize` | `5` | 1 to 22, the number of square frames along the longer side of the screen. A larger number gives more and smaller photos, up to about 288 frames |
-| `gridSpeed` | `4` | How many photos change every 10 seconds, 1 to 400 |
+| `gridSpeed` | `4` | How many photos change every 10 seconds, 1 to 600 |
 | `gridShape` | `4:3` | The shape of the frames, from tall to wide: `9:16`, `2:3`, `3:4`, `4:5`, `1:1`, `5:4`, `4:3`, `3:2` or `16:9`. It doesn't affect which photos are shown |
 | `gridWideCells` | `true` | Lets a wide photo take two tall frames side by side, and a tall photo take two wide frames, one above the other. In square frames, or with `false`, every photo takes one |
 
 - The numbers of frames across and down follow the window, also when a device is rotated.
 - Photos repeat if there are too few to fill the grid. Captions are off in the grid.
 - Photos change one at a time, evenly spaced. The transition takes 3 seconds at a speed of 1, and gets
-  gradually shorter, to 0.5 seconds at 400.
-- No frame changes more than 3 times a second, because flashing can be harmful. A grid of 13 photos or
+  gradually shorter, to 0.4 seconds at 600.
+- No frame changes more than 3 times a second, because flashing can be harmful. A grid of 19 photos or
   fewer therefore has a lower speed limit. A slow server, network or screen also shows fewer.
 
 ### Gallery settings

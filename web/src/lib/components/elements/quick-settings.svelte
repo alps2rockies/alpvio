@@ -28,7 +28,7 @@
 	import { gridSpeeds, gridTiming, photoTime, slideFade } from '$lib/constants/timing';
 	import { shieldPending } from '$lib/stores/shield.store';
 	import { gridPhotoCount } from '$lib/stores/grid.store';
-	import { colorsTried, favoritesAgain, galleryAtTop, galleryBars, galleryOpen, inFavorites, leftFullscreen, menuButtonShown, viewedPhoto } from '$lib/stores/viewer.store';
+	import { colorsTried, favoritesAgain, galleryAtTop, galleryBars, galleryOpen, inFavorites, leftFullscreen, menuButtonShown, namesHeld, viewedPhoto } from '$lib/stores/viewer.store';
 	import { accentColors, accentNames } from '$lib/hooks/accent';
 	import { backgroundColors, backgrounds, inGallery } from '$lib/hooks/useTheme';
 	import { watchMouse } from '$lib/hooks/mouseOver';
@@ -38,6 +38,7 @@
 	const SHIELD_FLASH_MS = 1000;
 	const TAPS = 3; // in one place turn on the shield
 	const SHIELD_OFF_MS = 1000; // how long Ctrl, Shift and the left button turn it off
+	const NAMES_AFTER_MS = 330; // of holding the right button on a large photo
 	const RING_AFTER_MS = 150; // a click shows nothing
 	const RING_SIZE = 5.5; // in rem
 	const ABOVE_FINGER = 2; // rem, so that the finger doesn't cover the shield
@@ -397,17 +398,45 @@
 	// Already here, because the list of deleted photos keeps the key from listeners that are added after its own
 	window.addEventListener('keydown', onEscape, true);
 
+	// On a large photo, a right click goes back to the slideshow or the gallery, and holding the button shows
+	// the names of its folders. Browsers send contextmenu when it is pressed or only when it is released.
+	let onPhoto = false; // where the last press of the right button was
+	let namesTimer: number | undefined;
+
+	function onRightPress(event: PointerEvent) {
+		endRightPress();
+		onPhoto = !!$viewedPhoto && event.pointerType !== 'touch' && event.button === 2;
+		if (!onPhoto || (event.target as Element).closest('[data-quick-settings], input')) return (onPhoto = false);
+		namesTimer = window.setTimeout(() => {
+			namesTimer = undefined;
+			$namesHeld = !!$viewedPhoto;
+		}, NAMES_AFTER_MS);
+	}
+
+	function onRightRelease(event: PointerEvent) {
+		if (event.button !== 2) return;
+		if (namesTimer) $viewedPhoto = undefined; // it was a click
+		endRightPress();
+	}
+
+	function endRightPress() {
+		window.clearTimeout(namesTimer);
+		namesTimer = undefined;
+		$namesHeld = false;
+	}
+
 	// A long press on a touch screen sends a contextmenu event too, but opens a photo
 	let rightPress = false;
 
 	function onContextMenu(event: MouseEvent) {
 		if (offPress) return event.preventDefault(); // on a Mac, Control and a click
+		if (onPhoto) return event.preventDefault();
 		const isRight = rightPress;
 		rightPress = false;
 		if (!isRight || !($viewedPhoto || shieldReady())) return;
 		if ((event.target as Element).closest('[data-quick-settings], input')) return;
 		event.preventDefault();
-		if ($viewedPhoto) $viewedPhoto = undefined; // only goes back to the slideshow or the gallery
+		if ($viewedPhoto) $viewedPhoto = undefined; // Control and a click on a Mac
 		else shieldOn(insideScreen(event.clientX, event.clientY));
 	}
 
@@ -505,6 +534,7 @@
 	const tapAt = (event: PointerEvent): Tap => ({ x: event.clientX, y: event.clientY, time: event.timeStamp });
 
 	function onTapStart(event: PointerEvent) {
+		onRightPress(event);
 		ignoreClick = false;
 		press = undefined;
 		byTouch = event.pointerType === 'touch';
@@ -525,6 +555,7 @@
 	}
 
 	function onTapEnd(event: PointerEvent) {
+		onRightRelease(event);
 		if (!press) return;
 		const tap = tapAt(event);
 		const again = !!lastTap && near(lastTap, press);
@@ -539,7 +570,10 @@
 		shieldOn(insideScreen(tap.x, tap.y - remToPx(RING_SIZE / 2 + ABOVE_FINGER)));
 	}
 
-	const onTapCancel = () => (press = lastTap = undefined);
+	function onTapCancel() {
+		press = lastTap = undefined;
+		endRightPress();
+	}
 
 	function onClick(event: MouseEvent) {
 		if (ignoreClick) event.stopPropagation();
@@ -584,6 +618,7 @@
 		window.addEventListener('pointerup', stopOffPress, true);
 		window.addEventListener('keyup', onOffKey, true);
 		window.addEventListener('blur', stopOffPress);
+		window.addEventListener('blur', endRightPress);
 		window.addEventListener('click', onClick, true);
 		window.addEventListener('contextmenu', onContextMenu);
 		window.addEventListener('mousedown', onMouseDown, true);
@@ -615,6 +650,7 @@
 			window.removeEventListener('pointerup', stopOffPress, true);
 			window.removeEventListener('keyup', onOffKey, true);
 			window.removeEventListener('blur', stopOffPress);
+			window.removeEventListener('blur', endRightPress);
 			stopOffPress();
 			window.removeEventListener('click', onClick, true);
 			window.removeEventListener('contextmenu', onContextMenu);
