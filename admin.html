@@ -255,7 +255,7 @@ const ACCENTS = {
 };
 // Every number up to 20, then larger steps: the same as in web/src/lib/constants/timing.ts
 const SPEEDS = [];
-for (let x = 1; x <= 400; x += x < 20 ? 1 : x < 40 ? 2 : x < 100 ? 5 : x < 200 ? 10 : 20) SPEEDS.push(x);
+for (let x = 1; x <= 500; x += x < 20 ? 1 : x < 40 ? 2 : x < 100 ? 5 : x < 200 ? 10 : 20) SPEEDS.push(x);
 const GROUPS = {
   Layout: [
     ["layout", "Layout", [["single", "Single"], ["splitview", "Split view"],
@@ -282,6 +282,7 @@ const GROUPS = {
     ["imageZoom", "Zoom", "checkbox"],
     ["imagePan", "Pan", "checkbox"],
     ["imageFill", "Crop Images / Fill Frame", "checkbox"],
+    ["favoritesOnly", "Only favorites", "checkbox"],
   ],
   "When the app opens": [
     ["openIn", "Open the app in", [["slideshow", "Slideshow"], ["gallery", "Gallery"]]],

@@ -8,11 +8,13 @@
 	import { cubicOut } from 'svelte/easing';
 	import { fade } from 'svelte/transition';
 	import { galleryState, onStep } from '$lib/hooks/galleryHistory';
-	import { isMouseWheel, MAC_NOTCH, RED_MS, TRASH_MS, wheelClicks, WHEEL_CLOSES, WHEEL_PAUSE_MS, WHEEL_ROW_MS } from '$lib/constants/pinch';
+	import { isNear } from '$lib/constants/near';
+	import { isMouseWheel, MAC_NOTCH, RED_MS, wheelClicks, WHEEL_CLOSES, WHEEL_PAUSE_MS, WHEEL_ROW_MS } from '$lib/constants/pinch';
+	import { SPIRAL_MS, spiral } from '$lib/constants/spiral';
 	import { configStore } from '$lib/stores/config.store';
 	import { authSecretStore, clientIdentifierStore } from '$lib/stores/persist.store';
 	import { shieldPending } from '$lib/stores/shield.store';
-	import { galleryOpen, heartChanged, inFavorites, removedPhotos, viewedPhoto, wheelTaken, type ViewedPhoto } from '$lib/stores/viewer.store';
+	import { galleryOpen, heartChanged, inFavorites, namesHeld, removedPhotos, viewedPhoto, wheelTaken, type ViewedPhoto } from '$lib/stores/viewer.store';
 
 	const LONG_PRESS_MS = 500;
 	const LONG_PRESS_MOVE = 10; // in pixels. More is not a press but a swipe.
@@ -29,7 +31,12 @@
 	const CONTROLS_MS = 2000; // like the symbols of the slideshow
 	const IDLE_MS = 30000; // without any input, the slideshow goes on
 	const DOUBLE_CLICK_MS = 500;
-	const NEAR = 200; // how close the mouse comes to a button until it shows, in pixels, and less in a small window
+	const DOUBLE_TAP_MS = 300; // from the end of one tap to the next one's
+	const DOUBLE_TAP_DISTANCE = 40; // in pixels
+	const DOUBLE_TAP_ZOOM = 2.5;
+	const GLIDE_MS = 220;
+	const TWO_FINGERS_MS = 350; // the longest that a tap with two fingers can be
+	const TWO_FINGERS_MOVE = 15; // in pixels, because fingers are never quite still
 	const PAGE_STEP = 100; // how far a touchpad scrolls for one photo, in pixels
 	const PAGE_MS = 250; // and the shortest time between two of them
 	const MOST_PAGES = 5; // clicks of the wheel that wait for their photo
@@ -154,6 +161,7 @@
 		shown = undefined;
 		preview = undefined;
 		failed = false;
+		flying = [];
 		busy = canDelete = controls = others = tabbed = onControl = false;
 		folder = parent = '';
 		openedAt = performance.now();
@@ -180,6 +188,8 @@
 	}
 
 	function close() {
+		window.clearTimeout(closeTimer);
+		lastTap = undefined;
 		stopScrub();
 		$viewedPhoto = undefined;
 		original?.abort();
@@ -497,9 +507,9 @@
 	interface Flying {
 		src: string;
 		style: string;
+		path: Keyframe[];
 	}
-	let flying: Flying | undefined = $state.raw();
-	let flyingTimer: number | undefined;
+	let flying: Flying[] = $state.raw([]); // several, when photos are deleted quickly
 	let gone: ViewedPhoto | undefined = $state.raw(); // hidden, because it is deleted or makes way for another one
 	const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -508,14 +518,24 @@
 		const { left, top, width: w, height: h } = box;
 		const can = document.getElementById('delete-photo')?.getBoundingClientRect();
 		const trashY = can ? can.top + can.height / 2 : height - trashBottom;
-		const from = `translate(${place.x}px, ${place.y}px) scale(${zoom})`;
-		const to = `translate(${width / 2 - left - w / 2}px, ${trashY - top - h / 2}px) scale(${30 / Math.max(w, h)})`;
-		flying = {
+		const flight = {
 			src: still ? '' : (preview?.url ?? shown?.url ?? photo.src),
-			style: `left: ${left}px; top: ${top}px; width: ${w}px; height: ${h}px; --from: ${from}; --to: ${to}; animation-duration: ${TRASH_MS}ms`
+			style: `left: ${left}px; top: ${top}px; width: ${w}px; height: ${h}px`,
+			path: spiral(
+				{ ...place, zoom },
+				{ x: width / 2 - left - w / 2, y: trashY - top - h / 2, zoom: 30 / Math.max(w, h) },
+				2 * Math.max(w, h) * zoom
+			)
 		};
-		window.clearTimeout(flyingTimer);
-		flyingTimer = window.setTimeout(() => (flying = undefined), 2 * TRASH_MS);
+		const land = () => (flying = flying.filter((other) => other !== flight));
+		flying = [...flying, flight];
+		const landed = new Promise<void>((resolve) => window.setTimeout(resolve, still ? 0 : SPIRAL_MS));
+		window.setTimeout(land, SPIRAL_MS + 250); // the trash can stays a little longer
+		return { land, landed };
+	}
+
+	function fly(img: HTMLImageElement, path: Keyframe[]) {
+		img.animate(path, { duration: SPIRAL_MS, fill: 'forwards' });
 	}
 
 	async function remove() {
@@ -524,20 +544,21 @@
 		if (!shown) return say(failed ? "This photo can't be loaded, so it can't be deleted." : 'One moment, the photo is still loading.');
 		busy = true;
 		message = '';
-		flyAway(photo);
+		const { land, landed } = flyAway(photo);
 		try {
 			const next = (await around!.catch(() => undefined))?.next ?? '';
 			if ($viewedPhoto !== photo || invisible) return;
 			const { id, count } = await api.deletePhoto(photo.id, shown.version);
-			$removedPhotos = new Set([...$removedPhotos, photo.id]);
 			removed = photo;
 			deletedPhotos?.deleted(id, photo.id, count);
+			if (!next) await landed; // because an empty folder closes, and this view with it
+			$removedPhotos = new Set([...$removedPhotos, photo.id]);
 			if ($viewedPhoto !== photo) return;
 			// It is gone, so it must not stay on screen without another one
 			if (!(await goTo(next, 'next'))) close();
 			else if ($viewedPhoto === photo) close();
 		} catch (err) {
-			flying = undefined;
+			land();
 			if ($viewedPhoto) say((err as Error).message);
 		} finally {
 			busy = false;
@@ -603,6 +624,7 @@
 	}
 
 	function resetZoom() {
+		gliding = false;
 		zoom = 1;
 		pan = { x: 0, y: 0 };
 		fingers.clear();
@@ -700,7 +722,58 @@
 		zoomedIn = zoom > 1;
 	}
 
+	// Two quick taps on the photo zoom in to that spot, or back out. A single one that closes it waits for that.
+	let gliding = $state(false); // the zoom changes smoothly
+	let glideTimer: number | undefined;
+	let closeTimer: number | undefined;
+	let lastTap: (Point & { time: number }) | undefined;
+
+	function onTap(event: PointerEvent) {
+		const tap = { x: event.clientX, y: event.clientY, time: event.timeStamp };
+		const isSecond =
+			lastTap &&
+			tap.time - lastTap.time < DOUBLE_TAP_MS &&
+			Math.hypot(tap.x - lastTap.x, tap.y - lastTap.y) < DOUBLE_TAP_DISTANCE;
+		lastTap = isSecond ? undefined : tap;
+		if (!isSecond || busy) return;
+		gestured = true; // so its click does nothing else
+		glideTo(zoom > 1 ? 1 : DOUBLE_TAP_ZOOM, tap);
+	}
+
+	function glideTo(value: number, at: Point) {
+		gliding = !still;
+		window.clearTimeout(glideTimer);
+		glideTimer = window.setTimeout(() => (gliding = false), GLIDE_MS);
+		zoomTo(value, at, at);
+	}
+
+	// A quick tap with two fingers goes back to the normal size, and at that it closes the photo
+	let twoFingers: { since: number; from: Map<number, Point>; zoomed: boolean } | undefined;
+
+	function onTwoFingersDown(event: PointerEvent) {
+		if (event.isPrimary) twoFingers = { since: event.timeStamp, from: new Map(), zoomed: zoom > 1 };
+		if (event.pointerType !== 'touch' || (event.target as Element).closest('button, a')) twoFingers = undefined;
+		twoFingers?.from.set(event.pointerId, { x: event.clientX, y: event.clientY });
+	}
+
+	function onTwoFingersMove({ pointerId, clientX, clientY }: PointerEvent) {
+		const from = twoFingers?.from.get(pointerId);
+		if (from && Math.hypot(clientX - from.x, clientY - from.y) > TWO_FINGERS_MOVE) twoFingers = undefined;
+	}
+
+	function onTwoFingersUp(event: PointerEvent) {
+		if (event.type === 'pointercancel') twoFingers = undefined;
+		if (!twoFingers || fingers.size) return;
+		const { since, from, zoomed } = twoFingers;
+		twoFingers = undefined;
+		if (from.size !== 2 || event.timeStamp - since > TWO_FINGERS_MS) return;
+		if (zoomed) glideTo(1, { x: event.clientX, y: event.clientY });
+		else close();
+	}
+
 	function onPress(event: PointerEvent) {
+		window.clearTimeout(closeTimer);
+		gliding = false;
 		if (event.isPrimary) {
 			fingers.clear(); // no other one is down, even if its end was missed
 			closable = true;
@@ -713,6 +786,7 @@
 		if (event.button) return;
 		const at = { x: event.clientX, y: event.clientY };
 		fingers.set(event.pointerId, at);
+		onTwoFingersDown(event);
 		if (event.isPrimary) {
 			swipe = at;
 			pressedAt = event.timeStamp;
@@ -730,6 +804,7 @@
 		if (!event.buttons) return onRelease(event); // its end was outside of the window
 		const at = { x: event.clientX, y: event.clientY };
 		fingers.set(event.pointerId, at);
+		onTwoFingersMove(event);
 		if (swipe && Math.hypot(at.x - swipe.x, at.y - swipe.y) > LONG_PRESS_MOVE) gestured = true;
 		if (!gestured) return;
 		const { distance, middle } = gesture();
@@ -756,6 +831,7 @@
 			if (!scrub) showControls();
 		}
 		if (!fingers.delete(event.pointerId)) return;
+		onTwoFingersUp(event);
 		dragging = false;
 		startGesture();
 		const scrubbed = scrub?.moved;
@@ -765,7 +841,10 @@
 		const x = event.clientX - swipe.x;
 		const y = event.clientY - swipe.y;
 		swipe = undefined;
-		if (event.pointerType !== 'touch' || zoom > 1) return;
+		if (event.pointerType !== 'touch') return;
+		if (!gestured && (event.target as Element).tagName === 'IMG') return onTap(event);
+		lastTap = undefined;
+		if (zoom > 1) return;
 		if (Math.abs(x) > SWIPE_MIN && Math.abs(x) > 2 * Math.abs(y)) go(x < 0 ? 'next' : 'previous');
 	}
 
@@ -775,6 +854,7 @@
 		if (!closable || gestured) return;
 		const onPhoto = (event.target as Element).tagName === 'IMG';
 		if (press.type === 'touch' && !controlsAtPress && onPhoto) showControls();
+		else if (press.type === 'touch' && onPhoto) closeTimer = window.setTimeout(close, DOUBLE_TAP_MS);
 		else close();
 	}
 
@@ -793,6 +873,8 @@
 	let parent = $state('');
 	let nameShown = $state(false);
 
+	const namesShown = $derived(nameShown || $namesHeld);
+
 	const toggleName = () => (nameShown = !nameShown);
 
 	// Each arrow and button shows while the mouse moves close to it, or is on it. On touch screens, all of
@@ -807,7 +889,7 @@
 	const NAME_RIGHT = 3.35; // in rem
 	let nameWidth = $state(0);
 	const raised = $derived(
-		canDelete && nameShown && !!folder && width - NAME_RIGHT * rem - nameWidth < width / 2 + 2.5 * rem
+		canDelete && namesShown && !!folder && width - NAME_RIGHT * rem - nameWidth < width / 2 + 2.5 * rem
 	);
 	const lift = $derived(raised ? `calc(${BOTTOM} + 0.75rem)` : '0px');
 	const trashBottom = $derived((raised ? 4.7 : 3.2) * rem); // its middle, from the bottom
@@ -823,7 +905,7 @@
 	const shows = (button: keyof typeof middles) => {
 		if (!controls || !pointer) return controls;
 		const { x, y } = middles[button];
-		return Math.hypot(pointer.x - x, pointer.y - y) < Math.min(NEAR, 0.3 * Math.min(width, height));
+		return isNear(pointer.x - x, pointer.y - y);
 	};
 	const heartShown = $derived(favorite !== undefined && (!!flash || shows('heart')));
 	// The symbol for deleted photos is not part of this, but shows the same way. On touch screens, it comes and
@@ -832,7 +914,7 @@
 	const deletedShown = $derived(
 		!$viewedPhoto || (isTouchDevice && !pointer) || tabbed ? undefined : !!pointer && shows('deleted')
 	);
-	const trashShown = $derived(canDelete && (!!flying || shows('trash')));
+	const trashShown = $derived(canDelete && (!!flying.length || shows('trash')));
 	// With a mouse, there is always room for the heart, so that the text doesn't jump
 	const heartRoom = $derived(heartShown || !!pointer || !isTouchDevice);
 	const textTop = $derived(heartRoom ? 5 : 0.75); // in rem
@@ -1039,7 +1121,7 @@
 			for (const [name, listener] of listeners) window.removeEventListener(name, listener, true);
 			stopPress();
 			window.clearTimeout(messageTimer);
-			for (const timer of [controlsTimer, flashTimer, flyingTimer]) window.clearTimeout(timer);
+			for (const timer of [controlsTimer, flashTimer, glideTimer]) window.clearTimeout(timer);
 			close();
 		};
 	});
@@ -1115,13 +1197,17 @@
 		<div class="backdrop absolute inset-0" in:fade={{ duration: GROW_MS }}></div>
 		<img
 			class="absolute max-w-none object-cover transition-opacity select-none {gone === $viewedPhoto ? 'opacity-0 duration-0' : 'duration-250'}"
+			class:gliding
+			style:--glide="{GLIDE_MS}ms"
 			style="left: {box.left}px; top: {box.top}px; width: {box.width}px; height: {box.height}px; transform: translate({place.x}px, {place.y}px) scale({zoom});"
 			src={preview?.url ?? shown?.url ?? $viewedPhoto.src}
 			alt=""
 			draggable="false"
 			in:grow={$viewedPhoto.from}
 		/>
-		{#if flying?.src}<img class="flying" src={flying.src} style={flying.style} alt="" />{/if}
+		{#each flying as flight (flight)}
+			{#if flight.src}<img class="flying" src={flight.src} style={flight.style} alt="" use:fly={flight.path} />{/if}
+		{/each}
 		{#if others && shows('previous')}
 			{@render arrow('previous', 'Previous photo in this folder', mdiChevronLeft, 'left-0')}
 		{/if}
@@ -1157,7 +1243,7 @@
 				{position}
 			</p>
 		{/if}
-		{#if nameShown && folder}
+		{#if namesShown && folder}
 			<!-- At the left of the "i", also while that is hidden, and across the whole screen if needed -->
 			<p
 				id="folder-name"
@@ -1218,24 +1304,14 @@
 		touch-action: none;
 		-webkit-touch-callout: none;
 	}
+	.gliding {
+		transition: transform var(--glide) ease-out;
+	}
 	.flying {
 		position: absolute;
 		max-width: none;
 		object-fit: cover;
 		pointer-events: none;
-		animation: fly ease-in forwards;
-	}
-	@keyframes fly {
-		from {
-			transform: var(--from);
-		}
-		60% {
-			opacity: 1;
-		}
-		to {
-			transform: var(--to);
-			opacity: 0;
-		}
 	}
 	.zoomed {
 		cursor: grab;

@@ -198,6 +198,9 @@ export type ClientSettingsDto = {
     gallerySize?: number;
     galleryNames?: boolean;
     favoritesFlat?: boolean;
+    favoritesOnly?: boolean; // for the slideshow
+    favoritesVersion?: number; // changes with the hearts, if only favorites play
+    noFavorites?: boolean; // only favorites should play, but there are none
     gridWideCells?: boolean;
     defaultOnly?: boolean; // this screen shows only the default source
     tokenMissing?: boolean; // the server has no access token, so anyone can see the photos

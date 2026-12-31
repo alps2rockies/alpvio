@@ -7,7 +7,8 @@
 	import { enter, leave, pickKind, type Kind } from '$lib/constants/transitions';
 	import { gridTiming } from '$lib/constants/timing';
 	import { gridPhotoCount } from '$lib/stores/grid.store';
-	import { removedPhotos, slideshowWaits } from '$lib/stores/viewer.store';
+	import { followHearts } from '$lib/hooks/favoritesOnly';
+	import { removedPhotos, showPause, slideshowWaits } from '$lib/stores/viewer.store';
 	import { authSecretStore, clientIdentifierStore } from '$lib/stores/persist.store';
 	import { applyBaseFontSize } from '$lib/hooks/useTheme';
 	import { page } from '$app/state';
@@ -377,6 +378,12 @@
 		}, due - performance.now());
 	}
 
+	// With a swipe or a key
+	function pause() {
+		showPause(status === ProgressBarStatus.Paused ? 'play' : 'pause');
+		togglePause();
+	}
+
 	function togglePause() {
 		status =
 			status === ProgressBarStatus.Paused ? ProgressBarStatus.Playing : ProgressBarStatus.Paused;
@@ -632,6 +639,19 @@
 		});
 	});
 
+	// Photos on screen stay until it is their turn to change
+	onMount(() =>
+		followHearts(
+			() => [...queue, ...ready.map((photo) => photo.asset)].map(({ id }) => id),
+			(gone) => {
+				queue = queue.filter(({ id }) => !gone.has(id));
+				for (const { asset, url } of ready) if (gone.has(asset.id)) URL.revokeObjectURL(url);
+				ready = ready.filter(({ asset }) => !gone.has(asset.id));
+				if (filled) fill();
+			}
+		)
+	);
+
 	// Photos that were deleted leave the grid at once, and going back skips them
 	$effect(() => {
 		const removed = $removedPhotos;
@@ -754,9 +774,9 @@
 			<LoadingElement />
 		{/if}
 		<CacheMessage {waiting} />
-		<KeyboardShortcuts {next} {back} pause={togglePause} />
+		<KeyboardShortcuts {next} {back} {pause} />
 		{#if !loading && !$slideshowWaits}
-			<GridControls {next} {back} paused={status === ProgressBarStatus.Paused} />
+			<GridControls {next} {back} {pause} {togglePause} paused={status === ProgressBarStatus.Paused} />
 		{/if}
 	{/if}
 </section>

@@ -3,6 +3,7 @@
 	import { onMount, untrack } from 'svelte';
 	import { mdiClose, mdiTrashCanOutline } from '@mdi/js';
 	import Icon from './icon.svelte';
+	import { isNear } from '$lib/constants/near';
 	import { watchMouse } from '$lib/hooks/mouseOver';
 	import { shieldPending } from '$lib/stores/shield.store';
 	import { deletingMany, galleryOpen, menuButtonShown, photoDeleted, removedPhotos, undoLineShown, viewedPhoto } from '$lib/stores/viewer.store';
@@ -10,7 +11,7 @@
 	interface Props {
 		/** Shows a photo that was put back with Undo */
 		onundo: (photo: string) => void;
-		/** Whether the symbol shows on a large photo. Without it, it shows with the menu button. */
+		/** Whether the symbol shows on a large photo. Without it, it depends on the menu button. */
 		symbol?: boolean;
 		/** How much higher the line with Undo is, because the trash can below it is */
 		lift?: string;
@@ -40,7 +41,22 @@
 
 	// The symbol at the top left, and its list
 	let count = $state(0);
-	const symbolVisible = $derived((symbol ?? $menuButtonShown) && count > 0 && $shieldPending === undefined);
+	// In the slideshow, a mouse has to come close to it. A finger or the Tab key shows it with the menu button.
+	let mouseAway = $state(!window.matchMedia('(hover: none)').matches);
+	const MIDDLE = 1.8; // of the symbol, in rem from both edges
+	const symbolVisible = $derived(
+		(symbol ?? ($menuButtonShown && ($galleryOpen || !mouseAway))) && count > 0 && $shieldPending === undefined
+	);
+
+	function onPointer(event: PointerEvent) {
+		if (event.pointerType === 'touch') return (mouseAway = false);
+		const middle = MIDDLE * parseFloat(getComputedStyle(document.documentElement).fontSize);
+		mouseAway = !isNear(event.clientX - middle, event.clientY - middle);
+	}
+
+	function onTab(event: KeyboardEvent) {
+		if (event.key === 'Tab') mouseAway = false;
+	}
 	let countedAt = -Infinity;
 	let open = $state(false);
 	let items: api.DeletedPhoto[] = $state.raw([]);
@@ -347,6 +363,8 @@
 	// Buttons don't take the focus, so that the space bar stays for the photos
 	const keepFocus = (event: MouseEvent) => event.preventDefault();
 </script>
+
+<svelte:window onpointermovecapture={onPointer} onpointerdowncapture={onPointer} onkeydowncapture={onTab} />
 
 <!-- Clicks and swipes in here are not for the slideshow -->
 <div bind:this={root} data-quick-settings data-deleted-photos>

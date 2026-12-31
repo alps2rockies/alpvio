@@ -19,7 +19,7 @@ It is originally based on the [ImmichFrame](https://github.com/immichFrame/Immic
 
 - **Five layouts:** one photo, two, three or four side by side, or a grid of up to about 288 frames.
 - **Adjustable grid:** choose the size, the shape of the frames from 9:16 to 16:9, and the speed, from
-  1 to 400 photos every 10 seconds. Photos can take two frames when that suits their shape.
+  1 to 500 photos every 10 seconds. Photos can take two frames when that suits their shape.
 - **Gallery:** browse all your folders and photos, from a few large tiles to hundreds of small ones.
 - **Transitions:** fade, crossfade, slide, flip, scale in, or a random mix of them.
 - **Quick settings:** a menu on the slideshow itself, for changes to that screen only.
@@ -175,9 +175,9 @@ Either way:
 
 - **Undo:** a line at the bottom lets you put it back, for 2 seconds on a large photo and 3 in the gallery. It stays
   while the mouse is on it.
-- **Undelete:** a trash symbol with a number shows at the top left whenever the menu button shows at the top
-  right, unless there is nothing to put back. On a large photo, it shows when the mouse comes close to that corner,
-  or after the Tab key. It opens a list of the last 50 deleted photos, each with an
+- **Undelete:** a trash symbol with a number shows at the top left when the mouse comes close to that corner, or after
+  the Tab key, unless there is nothing to put back. In the gallery and on a touch screen, it shows together with the menu
+  button. It opens a list of the last 50 deleted photos, each with an
   Undelete button. Those that were deleted together are one entry. The list fades out like the quick settings do. The **Deleted photos** button
   on the admin page opens the same list while Destructive mode is on. **Clear list** beside it empties the list
   at once. The photos stay in your folder for deleted photos, but you can then only move them back by hand.
@@ -262,8 +262,8 @@ Move the mouse or tap the slideshow, then open the menu at the top right.
 
 ![The quick settings menu over a grid of photos](docs/quick-settings.jpg)
 
-It changes the layout, timing or grid, transition, background, accent color, border size, zoom, pan, cropping and
-Day / Night mode, for that screen only. The buttons beside the screen's name are Full screen (in
+It changes the layout, timing or grid, transition, background, accent color, border size, zoom, pan, cropping,
+[only favorites](#play-only-favorites) and Day / Night mode, for that screen only. The buttons beside the screen's name are Full screen (in
 browsers that allow it), Day / Night mode, and Settings, which opens the admin page.
 
 **The shield** shows only the photos of one source on that screen, until you click it again. It appears after
@@ -274,7 +274,8 @@ instead of showing others. It works even if that source is turned off for the no
 A right click on the slideshow or the gallery, the back button on the side of a mouse (except in the gallery),
 three quick presses of Escape, or three quick taps in one place on a touch screen turn the shield on too. In the gallery, two quick presses of Escape do that at "All folders" and in the favorites. Inside a
 folder, each press only goes up one. The shield's button in the menu turns it off, and so does holding Ctrl, Shift and
-the left mouse button for 1 second, while a ring fills around a shield at the mouse. While no source is marked as Default, the right click and the back button do what
+the left mouse button for 3 seconds, while a ring fills around a shield at the mouse. On a touch screen, hold two fingers
+still for 3 seconds, in the slideshow or the gallery. The ring shows above them. While no source is marked as Default, the right click and the back button do what
 they usually do in the browser.
 
 The presses must each come within half a second of the one before. A single press still only closes
@@ -321,7 +322,8 @@ are in the folder.
 With a mouse, the **scroll wheel** goes to the next or previous photo, and there are arrows at both sides. Each arrow and
 button shows when the mouse comes close to it. **F** makes the photo a [favorite](#favorites), or no longer one. On a touch
 screen, all buttons show for 2 seconds, and a tap on the photo brings them back. While they show, a tap closes the photo. A tap outside the
-photo always closes it.
+photo always closes it. A double tap on the photo zooms in to that spot, and another one goes back to the normal size.
+A quick tap with two fingers closes it too. While it is zoomed in, the first one goes back to the normal size.
 
 To look closer, hold Ctrl and turn the scroll wheel, or pinch, up to 8 times. Then drag to move around. At normal
 size, pinching the fingers together closes the photo, and so do four clicks of the scroll wheel in a row, turning
@@ -329,7 +331,8 @@ out with Ctrl. After zooming out to normal size, wait a moment first. Zooming lo
 original file, so it can take a moment to get sharp.
 
 The "i" button at the bottom right, or the key I, shows the photo's folder and the one above it
-beside it. They stay on for the next photos too, until you press it again.
+beside it. They stay on for the next photos too, until you press it again. Hold the right mouse button to see them only
+until you let go.
 
 ### Gallery
 
@@ -344,10 +347,12 @@ while you look through your folders. The picture frame in the same place goes ba
 - **To go back up,** use the back button of your mouse, the browser or Android, press a name in the path at the
   top, or press the arrow beside it, Escape or Backspace. Escape first closes what is open and clears a selection. In
   full screen, the browser uses the first Escape to leave it. On a touch screen, pinching goes up too once the photos have their smallest size: lift your
-  fingers and pinch again. Back closes an open photo first, and at the top it does nothing.
+  fingers and pinch again. A swipe to the left or right goes up as well. An arrow fills meanwhile, and you go up if you let go once
+  it is full. A quick tap with two fingers does the same. Back closes an open photo first, and at the top it does nothing.
 - **A click or a tap** opens a photo in the [large view](#open-one-photo), with everything it can do there.
-- **To zoom,** pinch, hold Ctrl and turn the scroll wheel, or use the slider at the bottom right. Each screen remembers
-  its size.
+- **To zoom,** pinch, hold Ctrl and turn the scroll wheel, or use the slider at the bottom right. The browser of
+  each screen remembers the size for each folder, for up to 1,000 of them. A folder where you haven't changed it has the
+  size of the one above.
 - **The "i" button** beside the slider shows or hides the names of folders and photos, like the
   key I. On touch screens,
   the hearts and trash cans go with the names.
@@ -383,7 +388,7 @@ To open the app in the gallery, choose it at "Open the app in" on the admin page
     http://<server-ip>:8090/gallery
     http://<server-ip>:8090/slideshow
 
-While the opening picture shows, a button above it opens the other one instead.
+While the opening picture shows, a button at the top of the screen opens the other one instead.
 
 ### Favorites
 
@@ -406,16 +411,31 @@ A heart belongs to the name and folder of a photo. If you move or rename it outs
 Deleting it in Alpvio and putting it back keeps it. Your photo folders aren't changed: the list is in
 `favorites.json` in your `/config` folder.
 
+#### Play only favorites
+
+Turn on **Only favorites** in the slideshow's [quick settings](#quick-settings) for one screen, or on the admin page for
+all screens or one. **Play** on the favorites page of the gallery turns it on too, and goes to the slideshow.
+
+It plays every photo with a heart and all photos inside of folders with one, in random order, and none repeats before all
+have been shown. A grid with more frames than that repeats some. New hearts join in, and photos that lose theirs drop
+out, without a reload: at once on the screen where you change them, and within a minute on others.
+
+Without any favorites, all photos play. With the shield on, only favorites from the default source play, or all photos of
+that source if it has none.
+
 ### Back, pause and forward
 
-Move the mouse to the left, middle or right of the screen and click the symbol that appears. A click
+Move the mouse close to the left or right edge or to the middle of the screen, and click the symbol that appears. A click
 beside it opens the photo there. On a touch
 screen, tap once to show the symbols, then tap one. A small pause symbol stays while the slideshow is
 paused.
 
-The grid has no symbols. On a touch screen, swipe left to change all photos at once, and right to return to the page
-before, up to 10 pages. The photos have to load first, which can take a while in a large grid with an empty image cache.
-The grid can only be paused with a keyboard.
+On a touch screen, you can swipe instead, in any layout: left for the next photos, right for the ones before, and up or
+down to pause and to go on. Begin away from the edge of the screen,
+where the swipes of the system begin.
+
+In the grid, the symbols only show for a mouse. Forward or a swipe to the left changes all photos at once, and back or a swipe to the right
+returns to the page before, up to 10 pages. The photos have to load first, which can take a while in a large grid with an empty image cache.
 
 On a keyboard, the left and right arrows do the same as the symbols or swiping, and the up and down arrows and
 the space bar pause and resume. On a large photo, the space bar goes to the next one, and in the gallery it scrolls down
@@ -513,15 +533,15 @@ The admin page is the easiest way to change settings. They are stored in `/confi
 | Setting | Default | Values |
 | --- | --- | --- |
 | `gridSize` | `5` | 1 to 22, the number of square frames along the longer side of the screen. A larger number gives more and smaller photos, up to about 288 frames |
-| `gridSpeed` | `4` | How many photos change every 10 seconds, 1 to 400 |
+| `gridSpeed` | `4` | How many photos change every 10 seconds, 1 to 500 |
 | `gridShape` | `4:3` | The shape of the frames, from tall to wide: `9:16`, `2:3`, `3:4`, `4:5`, `1:1`, `5:4`, `4:3`, `3:2` or `16:9`. It doesn't affect which photos are shown |
 | `gridWideCells` | `true` | Lets a wide photo take two tall frames side by side, and a tall photo take two wide frames, one above the other. In square frames, or with `false`, every photo takes one |
 
 - The numbers of frames across and down follow the window, also when a device is rotated.
 - Photos repeat if there are too few to fill the grid. Captions are off in the grid.
 - Photos change one at a time, evenly spaced. The transition takes 3 seconds at a speed of 1, and gets
-  gradually shorter, to 0.5 seconds at 400.
-- No frame changes more than 3 times a second, because flashing can be harmful. A grid of 13 photos or
+  gradually shorter, to 0.5 seconds at 500.
+- No frame changes more than 3 times a second, because flashing can be harmful. A grid of 16 photos or
   fewer therefore has a lower speed limit. A slow server, network or screen also shows fewer.
 
 ### Gallery settings
@@ -529,9 +549,10 @@ The admin page is the easiest way to change settings. They are stored in `/confi
 | Setting | Default | Values |
 | --- | --- | --- |
 | `openIn` | `slideshow` | `slideshow` or `gallery`: what the app opens in at its normal address |
-| `gallerySize` | `8` | 2 to 24, the number of photos along the longer side of the screen. Small screens show fewer: phones at most 5 along their shorter side, others as many as are at least 98 pixels wide |
+| `gallerySize` | `8` | 2 to 24, the number of photos along the longer side of the screen, at "All folders" and in folders without a size of their own. Small screens show fewer: phones at most 5 along their shorter side, others as many as are at least 98 pixels wide |
 | `galleryNames` | `true` | Shows the names of folders and photos in the gallery |
 | `favoritesFlat` | `false` | Shows all photos in the [favorites](#favorites), without their folders |
+| `favoritesOnly` | `false` | The slideshow [plays only favorites](#play-only-favorites) |
 
 ### Transitions
 

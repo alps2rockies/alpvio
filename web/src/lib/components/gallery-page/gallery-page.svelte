@@ -2,6 +2,7 @@
 	import * as api from '$lib/index';
 	import { onMount, tick, untrack } from 'svelte';
 	import {
+		mdiArrowLeft,
 		mdiArrowUp,
 		mdiCheckboxBlankOutline,
 		mdiCheckboxMarked,
@@ -10,6 +11,7 @@
 		mdiHeartOutline,
 		mdiImageBrokenVariant,
 		mdiInformationVariant,
+		mdiPlay,
 		mdiTrashCanOutline
 	} from '@mdi/js';
 	import Heart from '../elements/heart.svelte';
@@ -21,7 +23,8 @@
 	import { galleryState, goBackTo, onStep, push, stayInGallery } from '$lib/hooks/galleryHistory';
 	import { MAC_NOTCH, RED_MS, TRASH_MS } from '$lib/constants/pinch';
 	import { configStore } from '$lib/stores/config.store';
-	import { deletingMany, favoritesAgain, galleryAtTop, galleryBars, galleryOpen, heartChanged, inFavorites, photoDeleted, removedPhotos, undoLineShown, viewedPhoto, wheelTaken } from '$lib/stores/viewer.store';
+	import { saveSizes, setSize, sizeOf } from '$lib/stores/folderSizes';
+	import { deletingMany, favoritesAgain, galleryAtTop, galleryBars, galleryOpen, heartChanged, holdingShield, inFavorites, photoDeleted, removedPhotos, undoLineShown, viewedPhoto, wheelTaken } from '$lib/stores/viewer.store';
 	import { Thumbnails } from './thumbnails';
 
 	const IDLE_MS = 10 * 60000; // without any input, the slideshow goes on
@@ -42,6 +45,12 @@
 	const PINCH_STEP = Math.log(1.18);
 	const PINCH_UP = Math.log(1.3); // how much closer the fingers come to go up a folder
 	const TOUCHPAD_STEP = 40; // in pixels
+	const TAP_MS = 350; // the longest that a tap with two fingers can be
+	const TAP_MOVE = 15; // in pixels, because fingers are never quite still
+	const SWIPE_EDGE = 24; // in pixels, where the system's own swipe back begins
+	const SWIPE_START = 12; // in pixels, until its direction is clear
+	const SWIPE_SLANT = 1.2; // how much further it goes sideways than up or down
+	const SWIPE_LENGTH = 50; // in pixels, that goes up a folder
 
 	let folder: api.GalleryFolder = $state.raw({ path: [], folders: [], photos: [] });
 	let id = ''; // of the folder on screen, or empty for the top
@@ -63,7 +72,7 @@
 
 	let chosen: ReadonlySet<string> = $state.raw(new Set());
 	const chosenCount = $derived(chosen.size);
-	let size = $state($configStore.gallerySize ?? 8);
+	let size = $state($configStore.gallerySize ?? 8); // of this folder
 	const steps = $derived(sizeSteps(width, height));
 	const step = $derived(stepOf(size, steps, width, height));
 	// The controls are over the photos. On a phone, a selection adds a second row to the bar at the top.
@@ -71,7 +80,7 @@
 	const isNarrow = $derived(width <= 640);
 	const secondRow = $derived(isNarrow && (chosenCount > 0 || $inFavorites));
 	// The text about the cache is in the middle, unless the buttons at the right reach that far, in rem
-	const taken = $derived(isNarrow ? 9 : 13.2 + ($inFavorites ? 6.3 : 0) + (chosenCount ? 20.8 : 0));
+	const taken = $derived(isNarrow ? 9 : 13.2 + ($inFavorites ? 11.4 : 0) + (chosenCount ? 20.8 : 0));
 	const crowded = $derived(isNarrow || width / 2 + 8.8 * rem > width - taken * rem);
 	const above = $derived(((secondRow ? 2.8 : 0) + 3.6) * rem);
 	const below = 5 * rem;
@@ -121,6 +130,7 @@
 				const there = new Set([...answer.folders, ...answer.photos].map((x) => x.id));
 				chosen = new Set([...chosen].filter((x) => there.has(x)));
 			}
+			if (id !== wanted || !loaded) size = sizeOf(answer.path.map((x) => x.id)) ?? $configStore.gallerySize ?? 8;
 			id = wanted;
 			loaded = true;
 			await tick();
@@ -176,6 +186,16 @@
 			showBars();
 		} catch (err) {
 			flat = !flat;
+			say((err as Error).message);
+		}
+	}
+
+	/** Goes to the slideshow, which plays only the favorites from then on */
+	async function play() {
+		try {
+			if (!$configStore.favoritesOnly) configStore.ps(await api.saveDeviceSettings({ favoritesOnly: true }));
+			$galleryOpen = false;
+		} catch (err) {
 			say((err as Error).message);
 		}
 	}
@@ -577,6 +597,7 @@
 		const wanted = Math.max(0, Math.min(steps.length - 1, from + change));
 		if (wanted === step) return;
 		keepMiddle(() => (size = steps[wanted]));
+		setSize(id, size);
 		saveSoon();
 	}
 
@@ -599,8 +620,12 @@
 
 	async function save() {
 		saveTimer = undefined;
+		saveSizes();
+		// The size at the top is also for folders that have none, in case this browser forgets them
+		const top = sizeOf(['']) ?? $configStore.gallerySize;
+		if (top === $configStore.gallerySize && names === ($configStore.galleryNames !== false)) return;
 		try {
-			configStore.ps(await api.saveDeviceSettings({ gallerySize: size, galleryNames: names }));
+			configStore.ps(await api.saveDeviceSettings({ gallerySize: top, galleryNames: names }));
 		} catch (err) {
 			console.warn('Could not save the size and names:', err);
 		}
@@ -635,7 +660,10 @@
 			used = false;
 			canGoUp = step === steps.length - 1;
 		}
-		if ($viewedPhoto) used = true;
+		if ($viewedPhoto || $holdingShield) used = true;
+		if (event.touches.length > 1) stopHold();
+		onSwipe(event);
+		onTwoFingerTap(event);
 		if (event.touches.length !== 2 || used || inMenu(event)) return (pinch = undefined);
 		if (event.cancelable) event.preventDefault();
 		if (!pinch) return (pinch = { distance: distance(event.touches), step });
@@ -649,6 +677,70 @@
 		stopHold();
 		goUp();
 	}
+
+	// A quick tap with two fingers goes up a folder
+	let tap: { since: number; step: number; from: Map<number, Touch> } | undefined;
+
+	function onTwoFingerTap(event: TouchEvent) {
+		if (event.type === 'touchstart') {
+			if (event.touches.length === event.changedTouches.length) tap = { since: event.timeStamp, step, from: new Map() };
+			for (const touch of event.changedTouches) {
+				const target = touch.target as Element;
+				if (!list.contains(target) || target.closest('.trash')) tap = undefined;
+				tap?.from.set(touch.identifier, touch);
+			}
+		}
+		if (!tap) return;
+		const moved = [...event.changedTouches].some((touch) => {
+			const from = tap!.from.get(touch.identifier);
+			return !from || Math.hypot(touch.clientX - from.clientX, touch.clientY - from.clientY) > TAP_MOVE;
+		});
+		// Pinching with fingers that are close can change the size with little movement
+		if (moved || step !== tap.step || event.type === 'touchcancel') return (tap = undefined);
+		if (event.touches.length) return;
+		const { since, from } = tap;
+		tap = undefined;
+		if (from.size === 2 && event.timeStamp - since < TAP_MS && canSwipe()) goUp();
+	}
+
+	// A finger that swipes to a side goes up a folder too, when it is lifted far enough from where it began
+	let swipe: { x: number; y: number; direction: number } | undefined; // 1 is to the right, 0 isn't clear yet
+	let swiped = $state(0); // how much of the way, from 0 to 1
+	let toLeft = $state(false);
+
+	function onSwipe(event: TouchEvent) {
+		const [finger] = event.touches;
+		if (event.type === 'touchend' && swiped === 1 && canSwipe()) {
+			used = true;
+			goUp();
+		}
+		if (event.type === 'touchend' || event.type === 'touchcancel' || event.touches.length !== 1 || !canSwipe()) {
+			swipe = undefined;
+			return (swiped = 0);
+		}
+		if (event.type === 'touchstart') {
+			const target = event.target as Element;
+			const onList = list.contains(target) && !target.closest('.trash');
+			const inside = finger.clientX >= SWIPE_EDGE && finger.clientX <= window.innerWidth - SWIPE_EDGE;
+			swipe = onList && inside ? { x: finger.clientX, y: finger.clientY, direction: 0 } : undefined;
+			return;
+		}
+		if (!swipe) return;
+		const [x, y] = [finger.clientX - swipe.x, finger.clientY - swipe.y];
+		if (!swipe.direction) {
+			if (Math.hypot(x, y) < SWIPE_START) return;
+			// Otherwise it scrolls, and goes on doing that. In between, it can still become a swipe.
+			if (Math.abs(x) < Math.abs(y)) return (swipe = undefined);
+			if (Math.abs(x) < SWIPE_SLANT * Math.abs(y)) return;
+			swipe.direction = Math.sign(x);
+			toLeft = x < 0;
+			stopHold();
+		}
+		if (event.cancelable) event.preventDefault();
+		swiped = Math.max(0, Math.min(1, (x * swipe.direction - SWIPE_START) / (SWIPE_LENGTH - SWIPE_START)));
+	}
+
+	const canSwipe = () => !used && !held && !$inFavorites && folder.path.length > 1;
 
 	// The space bar moves by a page, and quick presses add up
 	let pageAt: number | undefined;
@@ -768,6 +860,7 @@
 				window.clearTimeout(saveTimer);
 				save();
 			}
+			saveSizes();
 			thumbnails.end();
 		};
 	});
@@ -938,6 +1031,14 @@
 		</div>
 		{#if message}<p role="status" class="absolute inset-x-6 top-1/3 text-center text-lg">{message}</p>{/if}
 	</div>
+	{#if swiped}
+		<div id="swipe-back" class:right={toLeft} class:full={swiped === 1} style="--swiped: {swiped}" aria-hidden="true">
+			<Icon path={mdiArrowLeft} size="1.5rem" ariaHidden />
+			<svg viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="7">
+				<circle cx="50" cy="50" r="46" pathLength="1" stroke-dasharray="1 1" stroke-dashoffset={1 - swiped} />
+			</svg>
+		</div>
+	{/if}
 	<!-- The symbol for deleted photos, the way back to the slideshow and the menu button are over its corners -->
 	<header class:away={!topShown} class:for-path={crowded && (notice || caching)} class:in-middle={!crowded && (notice || caching)}>
 		<div class="way" data-bar>
@@ -984,6 +1085,19 @@
 		{/if}
 		{#if $inFavorites && !(isNarrow && chosen.size)}
 			<div class="flat" data-bar>
+				{#if folder.folders.length || folder.photos.length}
+					<button
+						type="button"
+						id="play-favorites"
+						class="action"
+						title="Slideshow of only favorites"
+						onmousedown={keepFocus}
+						onclick={play}
+					>
+						<Icon path={mdiPlay} size="1.1rem" ariaHidden />
+						Play
+					</button>
+				{/if}
 				<button
 					type="button"
 					id="favorites-flat"
@@ -1108,8 +1222,43 @@
 	.flat {
 		display: flex;
 		align-items: center;
+		gap: 0.5rem;
 		height: var(--row);
 		pointer-events: auto;
+	}
+	#swipe-back {
+		position: fixed;
+		top: 50%;
+		left: 1rem;
+		display: grid;
+		place-items: center;
+		width: 3rem;
+		height: 3rem;
+		border-radius: 50%;
+		pointer-events: none;
+		background: color-mix(in srgb, var(--secondary-color) 75%, transparent);
+		opacity: calc(0.3 + 0.7 * var(--swiped));
+		transform: translate(calc((var(--swiped) - 1) * 2rem), -50%);
+	}
+	#swipe-back.right {
+		right: 1rem;
+		left: auto;
+		transform: translate(calc((1 - var(--swiped)) * 2rem), -50%);
+	}
+	#swipe-back.full {
+		background: var(--primary-color);
+		color: var(--secondary-color);
+	}
+	#swipe-back svg:last-child {
+		position: absolute;
+		inset: 0;
+		transform: rotate(-90deg);
+	}
+	#play-favorites {
+		display: flex;
+		align-items: center;
+		gap: 0.2rem;
+		padding-left: 0.5rem;
 	}
 	/* The text is smaller than elsewhere, and the symbols are not */
 	nav,
@@ -1348,6 +1497,9 @@
 		.tools:not(.selecting) :is(.heart, .trash) {
 			display: grid;
 		}
+	}
+	#gallery-list {
+		touch-action: pan-y; /* the browser scrolls, and leaves swipes to a side to this page */
 	}
 	#gallery-list .heart.given {
 		display: grid;

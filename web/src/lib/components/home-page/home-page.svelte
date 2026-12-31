@@ -14,8 +14,10 @@
 	import LoadingElement from '../elements/LoadingElement.svelte';
 	import { playSplash } from '$lib/splash';
 	import CacheMessage from '../elements/cache-message.svelte';
+	import Swipes from '../elements/swipes.svelte';
 	import ClickControls from '../elements/click-controls.svelte';
-	import { removedPhotos, slideshowWaits } from '$lib/stores/viewer.store';
+	import { followHearts } from '$lib/hooks/favoritesOnly';
+	import { removedPhotos, showPause, slideshowWaits } from '$lib/stores/viewer.store';
 	import { page } from '$app/state';
 	import { ProgressBarStatus } from '../elements/progress-bar.types';
 	import { photoTime } from '$lib/constants/timing';
@@ -233,6 +235,13 @@
 		});
 	});
 
+	onMount(() =>
+		followHearts(
+			() => assetBacklog.map(({ id }) => id),
+			(gone) => (assetBacklog = assetBacklog.filter(({ id }) => !gone.has(id)))
+		)
+	);
+
 	// Waits while a photo or the gallery is open over it
 	let held = false;
 	$effect(() => {
@@ -260,6 +269,11 @@
 	};
 	const back = async () => {
 		await handleDone(true, true);
+	};
+	// With a swipe or a key, which have no button that changes
+	const pause = () => {
+		showPause(progressBarStatus == ProgressBarStatus.Paused ? 'play' : 'pause');
+		return togglePause();
 	};
 	const togglePause = async () => {
 		if (progressBarStatus == ProgressBarStatus.Paused) {
@@ -585,7 +599,7 @@
 	});
 </script>
 
-<section class="fixed grid h-dvh-safe w-screen bg-frame-secondary" class:cursor-none={!cursorVisible}>
+<section class="fixed grid h-dvh-safe w-screen touch-none bg-frame-secondary" class:cursor-none={!cursorVisible}>
 	{#if error}
 		<ErrorElement {authError} message={errorMessage} />
 	{:else if displayingAssets}
@@ -644,11 +658,12 @@
 			/>
 		</div>
 
-		<KeyboardShortcuts {next} {back} pause={togglePause} />
+		<KeyboardShortcuts {next} {back} {pause} />
 		{#if layout() !== 'grid'}
 			<WheelSteps {next} {back} busy={isHandlingAssetTransition} />
 		{/if}
 		{#if assetsState.loaded && !$slideshowWaits}
+			<Swipes {next} {back} {pause} />
 			<ClickControls {next} {back} pause={togglePause} paused={userPaused} />
 		{/if}
 
