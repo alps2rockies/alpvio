@@ -1,6 +1,7 @@
 <script lang="ts">
 	import * as api from '$lib/index';
 	import { onMount, tick, untrack } from 'svelte';
+	import { fade } from 'svelte/transition';
 	import { mdiChevronDown, mdiChevronUp, mdiClose, mdiMagnify, mdiShieldCheck, mdiShieldOutline } from '@mdi/js';
 	import Icon from './icon.svelte';
 	import { favoriteTypes, pageFilter } from '$lib/constants/favorites';
@@ -13,7 +14,7 @@
 	interface Props {
 		/** Shows a photo that was put back with Undo */
 		onundo: (photo: string) => void;
-		/** Whether the symbol shows on a large photo. Without it, it depends on the menu button. */
+		/** Whether the symbol shows on a large photo or a video. Without it, it depends on the menu button. */
 		symbol?: boolean;
 		/** How much higher the line with Undo is, because the trash can below it is */
 		lift?: string;
@@ -45,6 +46,9 @@
 	let count = $state(0);
 	// In the slideshow, a mouse has to come close to it. A finger or the Tab key shows it with the menu button.
 	let mouseAway = $state(!window.matchMedia('(hover: none)').matches);
+	const isTouchDevice = window.matchMedia('(hover: none) and (pointer: coarse)').matches;
+	// Like the other buttons of a large photo
+	const leave = $derived({ duration: isTouchDevice && symbol !== undefined ? 200 : 0 });
 	const MIDDLE = 1.8; // of the symbol, in rem from both edges
 	const canPutBack = $derived(count > 0 && $shieldPending === undefined);
 
@@ -501,6 +505,7 @@
 			title={names ? `Filter: ${names}` : 'Filter menu'}
 			onmousedown={keepFocus}
 			onclick={toggle}
+			out:fade={leave}
 		>
 			<Icon path={open ? mdiClose : mdiMagnify} size="1.4rem" ariaHidden />
 			{#if names && !open}<span class="dot"></span>{/if}

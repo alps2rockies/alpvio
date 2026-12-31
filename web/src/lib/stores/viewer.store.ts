@@ -26,6 +26,9 @@ export const videosOpen = writable(false);
 export const viewedVideo = writable<{ id: string; name: string } | undefined>(undefined);
 export const videoPlaying = writable(false);
 
+// Whether the controls over that video show. On touch screens, the symbol for the filter menu shows with them.
+export const videoControls = writable(false);
+
 // Whether the controls over the gallery show
 export const galleryBars = writable(true);
 

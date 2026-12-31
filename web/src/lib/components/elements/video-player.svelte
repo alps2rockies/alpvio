@@ -16,7 +16,7 @@
 	import { RED_MS } from '$lib/constants/pinch';
 	import { galleryState, onStep } from '$lib/hooks/galleryHistory';
 	import { configStore } from '$lib/stores/config.store';
-	import { inFavorites, markChanged, videoPlaying, viewedVideo } from '$lib/stores/viewer.store';
+	import { inFavorites, markChanged, videoControls, videoPlaying, viewedVideo } from '$lib/stores/viewer.store';
 
 	const CONTROLS_MS = 2500; // without any movement of the mouse, or after a tap
 	const SKIP = 5; // seconds, with the arrow keys
@@ -33,6 +33,7 @@
 	let paused = $state(true);
 	let controls = $state(true);
 	const controlsShown = $derived(controls || paused || !!message);
+	$effect(() => videoControls.set(controlsShown));
 	let failedAt = -Infinity; // in seconds, where it was tried again
 	let controlsTimer: number | undefined;
 	let noteTimer: number | undefined;
