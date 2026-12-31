@@ -1451,7 +1451,7 @@ def make_copies(path, sizes, cache, slots):
 
 
 BOOLEANS = ("galleryNames", "favoritesFlat", "favoritesOnly", "destructive", "defaultOnly", "fullscreenOnTap", "keepAwake", "gridWideCells", "imageZoom", "imagePan", "imageFill", "showAlbumName")
-NUMBERS = {"gridSpeed": (1, 600), "photoTime": (1, 3600), "fadeTime": (0, 5), "photosAtOnce": (1, 40),
+NUMBERS = {"gridSpeed": (1, 500), "photoTime": (1, 3600), "fadeTime": (0, 5), "photosAtOnce": (1, 40),
            "interval": (1, 3600), "transitionDuration": (0, 5), "gridInterval": (0.1, 5), "gridChangeCount": (1, 30),
            "gridColumns": (1, 20), "gridRows": (1, 20), "gridSize": (1, 22), "gallerySize": (2, 24),
            "borderSize": (0, 40), "accentColor": (0, 35), "cacheLimit": (0, 1000),
@@ -1496,6 +1496,8 @@ def validate(changes):
             value, valid = AUTOMATIC[key], True
         elif key in NUMBERS:
             low, high = NUMBERS[key]
+            if key == "gridSpeed" and type(value) is int and high < value <= 600:  # the most in one beta
+                value = high
             valid = type(value) in ((int,) if key in INTEGERS else (int, float)) and low <= value <= high
             if valid and key in TENTHS:
                 value = round(value, 1)
@@ -2153,6 +2155,8 @@ def main():
     user = json.loads(args.config.read_text()) if args.config.exists() else {}
     if "transitionDuration" in user:  # older versions allowed up to 10
         user["transitionDuration"] = min(5, user["transitionDuration"])
+    if type(user.get("gridSpeed")) in (int, float):  # up to 600 in one beta
+        user["gridSpeed"] = min(NUMBERS["gridSpeed"][1], user["gridSpeed"])
     for key in RETIRED:
         user.pop(key, None)
     # These were Docker settings before. They are saved once, and the admin page decides from then on.

@@ -19,7 +19,7 @@ It is originally based on the [ImmichFrame](https://github.com/immichFrame/Immic
 
 - **Five layouts:** one photo, two, three or four side by side, or a grid of up to about 288 frames.
 - **Adjustable grid:** choose the size, the shape of the frames from 9:16 to 16:9, and the speed, from
-  1 to 600 photos every 10 seconds. Photos can take two frames when that suits their shape.
+  1 to 500 photos every 10 seconds. Photos can take two frames when that suits their shape.
 - **Gallery:** browse all your folders and photos, from a few large tiles to hundreds of small ones.
 - **Transitions:** fade, crossfade, slide, flip, scale in, or a random mix of them.
 - **Quick settings:** a menu on the slideshow itself, for changes to that screen only.
@@ -530,15 +530,15 @@ The admin page is the easiest way to change settings. They are stored in `/confi
 | Setting | Default | Values |
 | --- | --- | --- |
 | `gridSize` | `5` | 1 to 22, the number of square frames along the longer side of the screen. A larger number gives more and smaller photos, up to about 288 frames |
-| `gridSpeed` | `4` | How many photos change every 10 seconds, 1 to 600 |
+| `gridSpeed` | `4` | How many photos change every 10 seconds, 1 to 500 |
 | `gridShape` | `4:3` | The shape of the frames, from tall to wide: `9:16`, `2:3`, `3:4`, `4:5`, `1:1`, `5:4`, `4:3`, `3:2` or `16:9`. It doesn't affect which photos are shown |
 | `gridWideCells` | `true` | Lets a wide photo take two tall frames side by side, and a tall photo take two wide frames, one above the other. In square frames, or with `false`, every photo takes one |
 
 - The numbers of frames across and down follow the window, also when a device is rotated.
 - Photos repeat if there are too few to fill the grid. Captions are off in the grid.
 - Photos change one at a time, evenly spaced. The transition takes 3 seconds at a speed of 1, and gets
-  gradually shorter, to 0.4 seconds at 600.
-- No frame changes more than 3 times a second, because flashing can be harmful. A grid of 19 photos or
+  gradually shorter, to 0.5 seconds at 500.
+- No frame changes more than 3 times a second, because flashing can be harmful. A grid of 16 photos or
   fewer therefore has a lower speed limit. A slow server, network or screen also shows fewer.
 
 ### Gallery settings

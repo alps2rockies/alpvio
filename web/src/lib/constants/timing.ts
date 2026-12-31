@@ -3,12 +3,12 @@ import type { ClientSettingsDto } from '$lib/immichFrameApi';
 // All times are in seconds. The numbers for the grid are also in admin.html.
 const FADE_LIMIT = 0.7; // a photo has faded in before it is replaced, which can be a little early
 const SLOWEST_FADE = 3;
-const FADE_CURVE = 0.3; // how quickly fades get shorter: 1.5 s at 10 photos every 10 seconds, 0.4 s at 600
+const FADE_CURVE = 0.3; // how quickly fades get shorter: 1.5 s at 10 photos every 10 seconds, 0.5 s at 500
 const MIN_TIME = 1 / 3; // a grid frame changes 3 times a second at most, because faster flashing can be harmful
 
-// Positions of the grid's speed slider, from 1 to 600: every number up to 20, then larger steps
+// Positions of the grid's speed slider, from 1 to 500: every number up to 20, then larger steps
 export const gridSpeeds: number[] = [];
-for (let x = 1; x <= 600; x += x < 20 ? 1 : x < 40 ? 2 : x < 100 ? 5 : x < 200 ? 10 : 20) gridSpeeds.push(x);
+for (let x = 1; x <= 500; x += x < 20 ? 1 : x < 40 ? 2 : x < 100 ? 5 : x < 200 ? 10 : 20) gridSpeeds.push(x);
 
 export const photoTime = (settings: ClientSettingsDto) => settings.photoTime ?? 20;
 
