@@ -324,8 +324,8 @@ size, pinching the fingers together closes the photo, and so do four clicks of t
 out with Ctrl. After zooming out to normal size, wait a moment first. Zooming loads your
 original file, so it can take a moment to get sharp.
 
-The "i" button at the top right, or the key I, shows the photo's folder and the one above it. They stay on for the next
-photos too, until you press it again.
+The "i" button at the top right, or the key I, shows the photo's folder and the one above it at the
+bottom right. They stay on for the next photos too, until you press it again.
 
 ### Gallery
 

@@ -792,7 +792,7 @@
 	// them show at first and after a tap on the photo.
 	let others = $state(false); // there are more photos in this folder
 	let controls = $state(false);
-	// The heart is at the top, and the names and the position are below it
+	// The heart is at the top, and the position is below it
 	const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
 	const TRASH_BOTTOM = 3.2 * rem; // the middle of the trash can, from the bottom
 	let pointer: Point | undefined = $state.raw(); // the mouse
@@ -817,8 +817,8 @@
 		!$viewedPhoto || (isTouchDevice && !pointer) || tabbed ? undefined : !!pointer && shows('deleted')
 	);
 	const trashShown = $derived(canDelete && (!!flying || shows('trash')));
-	// With a mouse or the names, there is always room for the heart, so that the text doesn't jump
-	const heartRoom = $derived(heartShown || nameShown || !!pointer || !isTouchDevice);
+	// With a mouse, there is always room for the heart, so that the text doesn't jump
+	const heartRoom = $derived(heartShown || !!pointer || !isTouchDevice);
 	const textTop = $derived(heartRoom ? 5 : 0.75); // in rem
 	// Phones have their camera at the top, and most of them say how much room it needs
 	const belowCamera = isTouchDevice ? 'max(12px, env(safe-area-inset-top, 0px))' : '0px';
@@ -1140,11 +1140,14 @@
 			>
 				{position}
 			</p>
-		{:else if nameShown && folder}
+		{/if}
+		{#if nameShown && folder}
+			<!-- Beside the trash can, also on a narrow screen -->
 			<p
 				id="folder-name"
 				role="status"
-				class="pointer-events-none absolute left-1/2 flex w-max h-[2.1rem] max-w-[calc(100vw-7.5rem)] -translate-x-1/2 items-center gap-[0.5em] rounded-lg bg-frame-panel/80 px-3 text-[0.5rem] whitespace-nowrap text-frame-panel-text" style="top: calc({textTop}rem + {heartRoom ? belowCamera : '0px'})"
+				class="pointer-events-none absolute right-3 flex w-max items-center gap-[0.4em] rounded-md bg-frame-panel/65 px-1.5 py-0.5 text-[0.55rem] whitespace-nowrap text-frame-panel-text"
+				style="bottom: max(0.75rem, env(safe-area-inset-bottom, 0px) + 0.25rem); max-width: {canDelete ? 'calc(50vw - 3.75rem)' : 'calc(100vw - 1.5rem)'}"
 				out:fade={{ duration: 500 }}
 			>
 				{#if parent}
