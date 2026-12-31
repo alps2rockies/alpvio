@@ -26,7 +26,7 @@
 	import { MAC_NOTCH, RED_MS, TRASH_MS } from '$lib/constants/pinch';
 	import { configStore } from '$lib/stores/config.store';
 	import { saveSizes, setSize, sizeOf } from '$lib/stores/folderSizes';
-	import { deletingMany, favoritesAgain, galleryAtTop, galleryBars, galleryOpen, markChanged, holdingShield, inFavorites, photoDeleted, removedPhotos, undoLineShown, viewedPhoto, wheelTaken } from '$lib/stores/viewer.store';
+	import { deletingMany, favoritesAgain, galleryAtTop, galleryBars, galleryOpen, markChanged, holdingShield, inFavorites, photoDeleted, playingPhotos, removedPhotos, undoLineShown, viewedPhoto, wheelTaken } from '$lib/stores/viewer.store';
 	import { Thumbnails } from './thumbnails';
 
 	const IDLE_MS = 10 * 60000; // without any input, the slideshow goes on
@@ -826,7 +826,7 @@
 	let idleTimer: number | undefined;
 	function onInput() {
 		window.clearTimeout(idleTimer);
-		idleTimer = window.setTimeout(() => ($galleryOpen = false), IDLE_MS);
+		idleTimer = window.setTimeout(() => ($playingPhotos ? onInput() : ($galleryOpen = false)), IDLE_MS);
 	}
 
 	// Buttons don't take the focus, so that the space bar stays for scrolling

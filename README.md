@@ -345,6 +345,12 @@ size, pinching the fingers together closes the photo, and so do four clicks of t
 out with Ctrl. After zooming out to normal size, wait a moment first. Zooming loads your
 original file, so it can take a moment to get sharp.
 
+The **play button** at the bottom left goes through the same photos by itself, and starts over after the last one. Press
+it again to pause. Hold it for half a second to choose the transition (fade, slide, flip or scale) and how long
+each photo stays (1, 2 or 3 seconds). It starts with a fade and 2 seconds, and each browser remembers its own choice.
+While it plays, the photo doesn't close by itself. The arrows and swiping still work, zooming pauses it, and closing the photo
+stops it. If a photo takes long to load, the one before it stays until it is ready.
+
 The "i" button at the bottom right, or the key I, shows the photo's folder and the one above it
 beside it. They stay on for the next photos too, until you press it again. Hold the right mouse button to see them only
 until you let go.
