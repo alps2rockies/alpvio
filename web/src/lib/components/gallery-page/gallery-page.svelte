@@ -45,6 +45,8 @@
 	const PINCH_STEP = Math.log(1.18);
 	const PINCH_UP = Math.log(1.3); // how much closer the fingers come to go up a folder
 	const TOUCHPAD_STEP = 40; // in pixels
+	const TAP_MS = 350; // the longest that a tap with two fingers can be
+	const TAP_MOVE = 15; // in pixels, because fingers are never quite still
 	const SWIPE_EDGE = 40; // in pixels, where the system's own swipe back begins
 	const SWIPE_START = 12; // in pixels, until its direction is clear
 	const SWIPE_LENGTH = 90; // in pixels, that goes up a folder
@@ -660,6 +662,7 @@
 		if ($viewedPhoto || $holdingShield) used = true;
 		if (event.touches.length > 1) stopHold();
 		onSwipe(event);
+		onTwoFingerTap(event);
 		if (event.touches.length !== 2 || used || inMenu(event)) return (pinch = undefined);
 		if (event.cancelable) event.preventDefault();
 		if (!pinch) return (pinch = { distance: distance(event.touches), step });
@@ -672,6 +675,31 @@
 		pinch = undefined;
 		stopHold();
 		goUp();
+	}
+
+	// A quick tap with two fingers goes up a folder
+	let tap: { since: number; step: number; from: Map<number, Touch> } | undefined;
+
+	function onTwoFingerTap(event: TouchEvent) {
+		if (event.type === 'touchstart') {
+			if (event.touches.length === event.changedTouches.length) tap = { since: event.timeStamp, step, from: new Map() };
+			for (const touch of event.changedTouches) {
+				const target = touch.target as Element;
+				if (!list.contains(target) || target.closest('.trash')) tap = undefined;
+				tap?.from.set(touch.identifier, touch);
+			}
+		}
+		if (!tap) return;
+		const moved = [...event.changedTouches].some((touch) => {
+			const from = tap!.from.get(touch.identifier);
+			return !from || Math.hypot(touch.clientX - from.clientX, touch.clientY - from.clientY) > TAP_MOVE;
+		});
+		// Pinching with fingers that are close can change the size with little movement
+		if (moved || step !== tap.step || event.type === 'touchcancel') return (tap = undefined);
+		if (event.touches.length) return;
+		const { since, from } = tap;
+		tap = undefined;
+		if (from.size === 2 && event.timeStamp - since < TAP_MS && canSwipe()) goUp();
 	}
 
 	// A finger that swipes to a side goes up a folder too, when it is lifted far enough from where it began

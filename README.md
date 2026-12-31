@@ -347,7 +347,7 @@ while you look through your folders. The picture frame in the same place goes ba
   top, or press the arrow beside it, Escape or Backspace. Escape first closes what is open and clears a selection. In
   full screen, the browser uses the first Escape to leave it. On a touch screen, pinching goes up too once the photos have their smallest size: lift your
   fingers and pinch again. A swipe to the left or right goes up as well. An arrow fills meanwhile, and you go up if you let go once
-  it is full. Back closes an open photo first, and at the top it does nothing.
+  it is full. A quick tap with two fingers does the same. Back closes an open photo first, and at the top it does nothing.
 - **A click or a tap** opens a photo in the [large view](#open-one-photo), with everything it can do there.
 - **To zoom,** pinch, hold Ctrl and turn the scroll wheel, or use the slider at the bottom right. The browser of
   each screen remembers the size for each folder, for up to 1,000 of them. A folder where you haven't changed it has the
