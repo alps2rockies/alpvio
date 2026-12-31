@@ -40,6 +40,7 @@
 	const SHIELD_OFF_MS = 1000; // how long Ctrl, Shift and the left button turn it off
 	const RING_AFTER_MS = 150; // a click shows nothing
 	const RING_SIZE = 5.5; // in rem
+	const ABOVE_FINGER = 2; // rem, so that the finger doesn't cover the shield
 	const HOLD_MOVE = 10; // in pixels
 	const NEXT_TAP_MS = 350; // between two taps, and the longest a tap can be
 	const NEXT_TAP_DISTANCE = 40;
@@ -344,8 +345,11 @@
 	let shieldFlash: 'on' | 'off' | undefined = $state();
 	let flashTimer: number | undefined;
 
-	function shieldOn() {
+	let flashAt: { x: number; y: number } | undefined = $state.raw(); // or in the middle of the screen
+
+	function shieldOn(at?: { x: number; y: number }) {
 		if (!shield) toggleShield();
+		flashAt = at;
 		flash('on');
 	}
 
@@ -353,6 +357,15 @@
 		shieldFlash = what;
 		window.clearTimeout(flashTimer);
 		flashTimer = window.setTimeout(() => (shieldFlash = undefined), SHIELD_FLASH_MS);
+	}
+
+	const remToPx = (rem: number) => rem * parseFloat(getComputedStyle(document.documentElement).fontSize);
+
+	// Where a shield is all on the screen
+	function insideScreen(x: number, y: number) {
+		const edge = remToPx(RING_SIZE / 2) + 8;
+		const inside = (at: number, size: number) => Math.max(edge, Math.min(size - edge, at));
+		return { x: inside(x, window.innerWidth), y: inside(y, window.innerHeight) };
 	}
 
 	const shieldReady = () => !!$configStore.defaultSource || shield;
@@ -395,7 +408,7 @@
 		if ((event.target as Element).closest('[data-quick-settings], input')) return;
 		event.preventDefault();
 		if ($viewedPhoto) $viewedPhoto = undefined; // only goes back to the slideshow or the gallery
-		else shieldOn();
+		else shieldOn(insideScreen(event.clientX, event.clientY));
 	}
 
 	const BACK_BUTTON = 3; // on the side of a mouse
@@ -406,7 +419,7 @@
 		event.preventDefault();
 		if (event.type !== 'mousedown') return;
 		if ($galleryOpen) history.back(); // see galleryHistory
-		else shieldOn();
+		else shieldOn(insideScreen(event.clientX, event.clientY));
 	}
 
 	// A double click that starts on the opening picture. At the second press, before it can open a photo.
@@ -420,7 +433,7 @@
 		onSplash = false;
 		if ((event.target as Element).closest('[data-quick-settings], input')) return;
 		ignoreClick = true;
-		shieldOn();
+		shieldOn(insideScreen(event.clientX, event.clientY));
 	}
 
 	interface Tap {
@@ -450,9 +463,7 @@
 			flash('off');
 		}, SHIELD_OFF_MS);
 		// At the mouse, but all of it stays on the screen
-		const edge = (RING_SIZE / 2) * parseFloat(getComputedStyle(document.documentElement).fontSize) + 8;
-		const inside = (at: number, size: number) => Math.max(edge, Math.min(size - edge, at));
-		ringAt = { x: inside(event.clientX, window.innerWidth), y: inside(event.clientY, window.innerHeight) };
+		ringAt = insideScreen(event.clientX, event.clientY);
 		ringTimer = window.setTimeout(() => (unlocking = true), RING_AFTER_MS);
 		offPress = { x: event.clientX, y: event.clientY, timer };
 		return true;
@@ -525,7 +536,7 @@
 		ignoreClick = true;
 		if (taps < TAPS) return;
 		lastTap = undefined;
-		shieldOn();
+		shieldOn(insideScreen(tap.x, tap.y - remToPx(RING_SIZE / 2 + ABOVE_FINGER)));
 	}
 
 	const onTapCancel = () => (press = lastTap = undefined);
@@ -654,8 +665,9 @@
 	<div
 		id="shield-flash"
 		class="pointer-events-none fixed top-1/2 left-1/2 z-1200 grid size-28 -translate-1/2 place-items-center rounded-full bg-frame-secondary/60 text-frame-primary"
+		style={flashAt && `left: ${flashAt.x}px; top: ${flashAt.y}px; width: ${RING_SIZE}rem; height: ${RING_SIZE}rem`}
 	>
-		<Icon path={mdiShieldCheck} size="4.5rem" ariaHidden />
+		<Icon path={mdiShieldCheck} size={flashAt ? '3rem' : '4.5rem'} ariaHidden />
 	</div>
 {:else if message && $shieldPending && !open}
 	<p

@@ -282,6 +282,9 @@ what is open, or ends full screen, which counts as the first press in the slides
 
 A double click on the opening picture turns the shield on too.
 
+When the shield turns on, it flashes at the mouse or just above your finger. With Escape, it flashes in the middle of the
+screen.
+
 To always open a screen with the shield on, use this address:
 
     http://<server-ip>:8090/shield
