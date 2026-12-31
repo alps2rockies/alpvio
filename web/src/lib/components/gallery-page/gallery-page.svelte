@@ -670,9 +670,11 @@
 			event.stopPropagation();
 			return scrollPage(event.shiftKey ? -1 : 1);
 		}
-		if (event.key === 'Escape' && document.getElementById('quick-settings')) return;
-		if (event.key === 'Escape' && chosen.size) clearChosen();
-		else if (event.key === 'Backspace') goUp();
+		if (event.key === 'Escape') {
+			if (event.repeat || document.getElementById('quick-settings')) return;
+			if (chosen.size) clearChosen();
+			else goUp();
+		} else if (event.key === 'Backspace') goUp();
 		else if (event.key.toLowerCase() === 'i' && !event.repeat) toggleNames();
 		else if (event.key === '+') zoom(-1);
 		else if (event.key === '-') zoom(1);

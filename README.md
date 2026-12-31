@@ -338,7 +338,8 @@ while you look through your folders. The picture frame in the same place goes ba
 - **Folders** come first, each with a picture from it and the number of photos in it and further inside. Then
   come the photos, by file name. Files that the app can't show, such as videos, are left out.
 - **To go back up,** use the back button of your mouse, the browser or Android, press a name in the path at the
-  top, or press the arrow beside it. On a touch screen, pinching goes up too once the photos have their smallest size: lift your
+  top, or press the arrow beside it, Escape or Backspace. Escape first closes what is open and clears a selection. In
+  full screen, the browser uses the first Escape to leave it. On a touch screen, pinching goes up too once the photos have their smallest size: lift your
   fingers and pinch again. Back closes an open photo first, and at the top it does nothing.
 - **A click or a tap** opens a photo in the [large view](#open-one-photo), with everything it can do there.
 - **To zoom,** pinch, hold Ctrl and turn the scroll wheel, or use the slider at the bottom right. Each screen remembers
