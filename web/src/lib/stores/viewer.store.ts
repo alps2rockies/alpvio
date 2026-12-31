@@ -50,6 +50,15 @@ export const menuButtonShown = writable(false);
 // Set when many files begin to be deleted. The line at the top then shows how far it is.
 export const deletingMany = writable<Job | undefined>(undefined);
 
+// While that goes on, or many files are put back
+export const fileJobRunning = writable(false);
+
+// Why something couldn't be deleted, for the line at the bottom
+export const deleteProblem = writable('');
+
+// Ids of videos that are being deleted or wait for that, and of those that are gone. See deleteVideos.
+export const videosLeaving = writable<ReadonlySet<string>>(new Set());
+
 // Ids of photos deleted here, which the slideshow must not show again
 export const removedPhotos = writable<ReadonlySet<string>>(new Set());
 

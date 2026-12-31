@@ -8,15 +8,16 @@
 	import * as api from '$lib/index';
 	import { onMount, untrack } from 'svelte';
 	import { fade } from 'svelte/transition';
-	import { mdiChevronLeft, mdiChevronRight, mdiClose } from '@mdi/js';
+	import { mdiChevronLeft, mdiChevronRight, mdiClose, mdiTrashCanOutline } from '@mdi/js';
 	import Icon from './icon.svelte';
 	import Mark from './mark.svelte';
 	import { markLabel, nextMark, typeOfKey } from '$lib/constants/favorites';
 	import { canHear, canPlay, type VideoFormat } from '$lib/constants/video';
+	import { deleteVideo } from '$lib/hooks/deleteVideos';
 	import { RED_MS } from '$lib/constants/pinch';
 	import { galleryState, onStep } from '$lib/hooks/galleryHistory';
 	import { configStore } from '$lib/stores/config.store';
-	import { inFavorites, markChanged, videoControls, videoPlaying, viewedVideo } from '$lib/stores/viewer.store';
+	import { inFavorites, markChanged, videoControls, videoPlaying, videosLeaving, viewedVideo } from '$lib/stores/viewer.store';
 
 	const CONTROLS_MS = 2500; // without any movement of the mouse, or after a tap
 	const SKIP = 5; // seconds, with the arrow keys
@@ -109,10 +110,32 @@
 		noteTimer = window.setTimeout(() => (note = ''), NOTE_MS);
 	}
 
+	// Those that are being deleted are left out
+	const beside = (way: 'next' | 'previous') =>
+		around?.[way === 'next' ? 'after' : 'before'].find((id) => id !== $viewedVideo?.id && !$videosLeaving.has(id));
+
+	// Both lists go round, so near the ends a video can be in both
+	const leaving = (ids: string[]) => ids.filter((id) => $videosLeaving.has(id)).length;
+
 	function go(way: 'next' | 'previous') {
-		if (!around?.[way]) return;
-		const { [way]: id, [way === 'next' ? 'nextName' : 'previousName']: name } = around;
-		$viewedVideo = { id, name: name ?? '' };
+		const id = beside(way);
+		if (id) $viewedVideo = { id, name: '' };
+	}
+
+	let canDelete = $state(false);
+
+	function remove() {
+		const video = $viewedVideo;
+		if (!video || !around) return; // it has just appeared
+		if (!canDelete) {
+			if (around.destructive) say('To delete videos, sign in at the admin page in this browser.');
+			return;
+		}
+		const next = beside('next');
+		stop();
+		deleteVideo(video.id);
+		if (next) $viewedVideo = { id: next, name: '' };
+		else close();
 	}
 
 	async function setMark(wanted: string) {
@@ -171,7 +194,9 @@
 		else if (event.key === 'ArrowDown') video.volume = Math.max(0, video.volume - LOUDER);
 		else if (event.key === 'PageDown') go('next');
 		else if (event.key === 'PageUp') go('previous');
-		else if (event.key.toLowerCase() === 'm') video.muted = !video.muted;
+		else if (event.key === 'Delete') {
+			if (!event.repeat) remove();
+		} else if (event.key.toLowerCase() === 'm') video.muted = !video.muted;
 		else if (type && !event.repeat) {
 			if ($configStore.favoriteTypes?.includes(type.id)) setMark(mark === type.id ? '' : type.id);
 		} else return;
@@ -182,6 +207,7 @@
 		video.volume = volume;
 		video.muted = muted;
 		window.addEventListener('keydown', onKey, true);
+		api.canDeletePhotos().then((can) => (canDelete = can));
 		const stopSteps = onStep(() => {
 			if (!galleryState().photo) close();
 		});
@@ -247,8 +273,8 @@
 	{#if controlsShown}
 		<header transition:fade={{ duration: 150 }}>
 			<p class="min-w-0 flex-1 truncate">
-				{$viewedVideo?.name}
-				{#if around && around.count > 1}<span class="ml-2 opacity-70">{around.position.toLocaleString()} / {around.count.toLocaleString()}</span>{/if}
+				{$viewedVideo?.name || around?.name}
+				{#if around && around.count > 1}<span class="ml-2 opacity-70">{(around.position - leaving(around.before.slice(0, around.position - 1))).toLocaleString()} / {(around.count - leaving([...new Set([...around.before, ...around.after])])).toLocaleString()}</span>{/if}
 			</p>
 			{#if mark !== undefined}
 				<button
@@ -264,11 +290,16 @@
 					<Mark {mark} size="1.5rem" {given} />
 				</button>
 			{/if}
+			{#if canDelete}
+				<button type="button" id="delete-video" data-shown class="round size-11" aria-label="Delete this video" title="Delete this video" onmousedown={keepFocus} onclick={remove}>
+					<Icon path={mdiTrashCanOutline} size="1.5rem" ariaHidden />
+				</button>
+			{/if}
 			<button type="button" id="close-video" data-shown class="round size-11" aria-label="Close the video" title="Close" onmousedown={keepFocus} onclick={close}>
 				<Icon path={mdiClose} size="1.5rem" ariaHidden />
 			</button>
 		</header>
-		{#if around && around.count > 1}
+		{#if beside('next')}
 			{@render arrow('previous', 'Previous video', mdiChevronLeft, 'left-0')}
 			{@render arrow('next', 'Next video', mdiChevronRight, 'right-0')}
 		{/if}

@@ -20,6 +20,7 @@
 	import { favoriteType, favoriteTypes, markLabel, nextMark, pageFilter } from '$lib/constants/favorites';
 	import Icon from '../elements/icon.svelte';
 	import VideoPlayer from '../elements/video-player.svelte';
+	import { deleteVideo } from '$lib/hooks/deleteVideos';
 	import { canPlay, lengthText } from '$lib/constants/video';
 	import DeleteQuestion from './delete-question.svelte';
 	import IndexLine from './index-line.svelte';
@@ -29,7 +30,7 @@
 	import { MAC_NOTCH, RED_MS, TRASH_MS } from '$lib/constants/pinch';
 	import { configStore } from '$lib/stores/config.store';
 	import { saveSizes, setSize, sizeOf } from '$lib/stores/folderSizes';
-	import { deletingMany, favoritesAgain, galleryAtTop, galleryBars, galleryOpen, markChanged, holdingShield, inFavorites, photoDeleted, playingPhotos, removedPhotos, undoLineShown, videoPlaying, videosOpen, viewedPhoto, viewedVideo, wheelTaken } from '$lib/stores/viewer.store';
+	import { deletingMany, favoritesAgain, galleryAtTop, galleryBars, galleryOpen, markChanged, holdingShield, inFavorites, photoDeleted, playingPhotos, removedPhotos, undoLineShown, videoPlaying, videosLeaving, videosOpen, viewedPhoto, viewedVideo, wheelTaken } from '$lib/stores/viewer.store';
 	import { Thumbnails } from './thumbnails';
 
 	const IDLE_MS = 10 * 60000; // without any input, the slideshow goes on
@@ -393,11 +394,11 @@
 		const title =
 			folders.length === 1 && !photos.length
 				? `Delete the folder “${folders[0].name}”?`
-				: `Delete ${[...count(folders.length, 'folder'), ...count(photos.length, 'photo')].join(' and ')}?`;
+				: `Delete ${[...count(folders.length, 'folder'), ...count(photos.length, word)].join(' and ')}?`;
 		const ids = [...folders.map((x) => x.id), ...photos];
 		const question = (asking = { title, ids });
 		try {
-			const plan = await api.planDelete(folders.map((x) => x.id), photos);
+			const plan = await api.planDelete(folders.map((x) => x.id), photos, videos);
 			if (asking === question) asking = { title, ids, plan };
 		} catch (err) {
 			if (asking === question) asking = { title, ids, problem: (err as Error).message };
@@ -410,7 +411,7 @@
 	async function deletePlanned(plan: string) {
 		const question = asking;
 		try {
-			$deletingMany = await api.deleteMany(plan);
+			$deletingMany = await api.deleteMany(plan, videos);
 			// The folder on screen is one of them if the trash can of a photo was held down
 			const here = question?.ids.includes(id) ? [...folder.folders, ...folder.photos].map((x) => x.id) : [];
 			trashed = new Set([...trashed, ...(question?.ids ?? []), ...here]);
@@ -489,6 +490,11 @@
 		} finally {
 			deletingPhoto = '';
 		}
+	}
+
+	function deleteOneVideo(event: MouseEvent, id: string) {
+		if (event.detail > 1 || performance.now() - settledAt < SETTLE_MS) return; // see above
+		deleteVideo(id);
 	}
 
 	// Making the copies of what is selected before anyone looks at it
@@ -892,8 +898,9 @@
 		show(favorites || again ? api.FAVORITES : '');
 		watchCache();
 		api.getRights().then((rights) => {
-			if (stopped || videos) return; // which can't be deleted or indexed
+			if (stopped) return;
 			({ signedIn, canDelete } = rights);
+			if (videos) signedIn = false; // they can't be indexed
 			if (signedIn) indexLine.resume();
 		});
 		const stopSteps = onStep(onHistory);
@@ -1025,7 +1032,7 @@
 				>
 					<Mark {mark} size="1.1rem" given={justMarked.has(id)} splash={justMarked.size === 1} />
 				</button>
-				{#if deletable}
+				{#if deletable && !videos}
 					<button
 						type="button"
 						class="corner trash"
@@ -1043,7 +1050,7 @@
 			{#each photoTiles as { index, x, y } (folder.photos[index].id)}
 				{@const { id, name, mark, where } = folder.photos[index]}
 				{@const { tile } = layout.sections[1]}
-				<div class="cell" data-cell={id} data-hold class:leaving={!flat && isLeaving(mark)} class:trashed={trashed.has(id)} style="left: {x}px; top: {y}px; width: {tile}px; height: {tile}px;">
+				<div class="cell" data-cell={id} data-hold class:leaving={!flat && isLeaving(mark)} class:trashed={trashed.has(id) || (videos && $videosLeaving.has(id))} style="left: {x}px; top: {y}px; width: {tile}px; height: {tile}px;">
 				<div
 					class="tile"
 					role="button"
@@ -1084,12 +1091,12 @@
 						type="button"
 						class="corner trash of-photo"
 						class:holding={holdingTrash === id}
-						onpointerdown={(event) => onTrashDown(event, id, where)}
+						onpointerdown={videos ? undefined : (event) => onTrashDown(event, id, where)}
 						data-bar
 						aria-label="Delete {name}"
-						title="Delete this photo. Hold for 2 seconds to delete its folder."
+						title={videos ? 'Delete this video' : 'Delete this photo. Hold for 2 seconds to delete its folder.'}
 						onmousedown={keepFocus}
-						onclick={(event) => deletePhoto(event, id)}
+						onclick={(event) => (videos ? deleteOneVideo(event, id) : deletePhoto(event, id))}
 					>
 						<Icon path={mdiTrashCanOutline} size="1.1rem" ariaHidden />
 					</button>
@@ -1149,7 +1156,7 @@
 				{#if signedIn}
 					<button type="button" id="index-chosen" class="action" onmousedown={keepFocus} onclick={askIndex}>Index</button>
 				{/if}
-				{#if deletable}
+				{#if deletable && !(videos && chosenItems.folders.length)}
 					<button type="button" id="delete-chosen" class="action" onmousedown={keepFocus} onclick={askChosen}>Delete</button>
 				{/if}
 				<button type="button" id="clear-chosen" class="action" onmousedown={keepFocus} onclick={clearChosen}>Clear</button>
@@ -1200,7 +1207,7 @@
 	</header>
 	{#if notice || caching}
 		<p id="gallery-notice" role="status" class:for-path={crowded} style={crowded ? `right: ${taken}rem` : ''}>
-			<span>{notice || 'Creating image cache - performance may be affected'}</span>
+			<span>{notice || (isNarrow ? 'Creating image cache' : 'Creating image cache - performance may be affected')}</span>
 		</p>
 	{/if}
 	<div class="zoom" class:away={!zoomShown} data-bar>
@@ -1236,7 +1243,7 @@
 		<IndexQuestion {...indexing} oncancel={() => (indexing = undefined)} onstart={startIndex} />
 	{/if}
 	{#if asking}
-		<DeleteQuestion {...asking} oncancel={() => (asking = undefined)} ondelete={deletePlanned} />
+		<DeleteQuestion {...asking} {word} oncancel={() => (asking = undefined)} ondelete={deletePlanned} />
 	{/if}
 </section>
 {#if $viewedVideo}
@@ -1691,10 +1698,10 @@
 	.tile:global([data-broken]) .broken {
 		display: grid;
 	}
-	/* At the top right, where photos have their trash can */
+	/* At the bottom right, above the name, and beside the box while that shows */
 	.about {
 		position: absolute;
-		top: 0.3rem;
+		bottom: 0.3rem;
 		right: 0.3rem;
 		display: flex;
 		align-items: center;
@@ -1709,6 +1716,18 @@
 	}
 	.about:not(:has(.length:not(:empty))) {
 		display: none;
+	}
+	.about:has(~ .name) {
+		bottom: 1.35rem;
+	}
+	.selecting .about,
+	.cell:has([aria-checked='true']) .about {
+		right: min(2.2rem, 38%);
+	}
+	@media (hover: hover) {
+		.cell:hover .about {
+			right: min(2.2rem, 33%);
+		}
 	}
 	.unplayable {
 		display: none;

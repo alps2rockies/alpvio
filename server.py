@@ -38,6 +38,7 @@ FIXED = {"showClock": False, "showImageDesc": False, "showPeopleDesc": False,
 class Library:
     """The photos of all sources. Each source is a folder tree with a name, and can be turned off."""
     WORD, EXTENSIONS, TOP = "photo", EXTENSIONS, "All folders"  # TOP is the name of the first page of the gallery
+    TRASH = ""  # where they go in the folder for deleted photos
 
     def __init__(self, folders, parent, rescan_seconds, off, default, trash, favorites=None):
         self.folders = folders  # name: folder, for those given one by one
@@ -240,13 +241,10 @@ class Library:
         inside = "" if folder == root else folder[len(root):].replace(os.sep, "/").strip("/")
         with self.lock:
             folder_id = self.tree(source).ids.get(inside, "") if inside else ""
-        around = {"previous": before[0] if before else "", "next": after[0] if after else "", "version": version_of(path),
+        return {"previous": before[0] if before else "", "next": after[0] if after else "", "version": version_of(path),
                 "before": before, "after": after, "position": at + 1, "count": len(ids),
-                "folder": name, "folderId": folder_id, "parent": "" if folder == root else above, "mark": self.mark_of(key)}
-        return {**around, **self.names_beside(before, after)}
-
-    def names_beside(self, before, after):
-        return {}
+                "folder": name, "folderId": folder_id, "parent": "" if folder == root else above, "mark": self.mark_of(key),
+                "name": readable(os.path.basename(path))}
 
     def mark_of(self, key):
         """The type of favorite that a photo or folder is, or an empty text. Types that aren't chosen don't show."""
@@ -258,7 +256,7 @@ class Library:
 
         ValueError says why it can't be done. The photo is still in its place then.
         """
-        with self.deleting:
+        with self.free_to_delete():
             source, path = self.find(key, default_only)
             item = {"photo": key, **self.trash.move(path, source, self.roots[source], version)}
             self.trash.remember(item)
@@ -269,10 +267,23 @@ class Library:
         timer.start()
         return item
 
-    def undelete(self, name, default_only):
+    @contextmanager
+    def free_to_delete(self):
+        """A large video can take minutes, and a screen shouldn't wait for that."""
+        if not self.deleting.acquire(timeout=10):
+            raise ValueError("Something large is still being deleted or put back. Try again when that is done.")
+        try:
+            yield
+        finally:
+            self.deleting.release()
+
+    def words(self, text):
+        return text
+
+    def undelete(self, item):
         """Puts a photo from the list of deleted photos back in its folder. ValueError says why it can't be done."""
-        with self.deleting:
-            item = self.trash.find(name, self.default if default_only else None)
+        with self.free_to_delete():
+            item = self.trash.find(item["id"], None)  # or someone else has put it back meanwhile
             root = self.roots.get(item["source"])
             if not root or not os.path.isdir(root):
                 raise ValueError(f"The source {item['source']} isn't there anymore, so the photo can't be put back")
@@ -524,15 +535,16 @@ class Library:
         """The last or current deleting or putting back"""
         return self.jobs.get("files", {})
 
-    def start_job(self, kind, total, work):
+    def start_job(self, kind, total, work, size=0):
         """Runs `work` in the background, because many files take a while. Only one at a time, and one for indexing."""
         with self.lock:
             slot = "index" if kind == "index" else "files"
             if self.jobs.get(slot, {}).get("running"):
                 raise ValueError("Other folders are still being indexed. Stop that first, or wait until it is done." if kind == "index" else
-                                 "Other photos are still being deleted or put back. Try again when that is done.")
+                                 "Other files are still being deleted or put back. Try again when that is done.")
             job = self.jobs[slot] = {"id": secrets.token_hex(8), "kind": kind, "total": total, "done": 0, "failed": 0, "reason": "",
-                              "running": True, "stop": False, "item": "", "photos": []}
+                              "running": True, "stop": False, "item": "", "photos": [], "size": size, "copied": 0,
+                              "videos": self.WORD == "video"}
 
         def run():
             try:
@@ -594,21 +606,32 @@ class Library:
     def each(self, job, source, files, action):
         """Does it with one file after the other, and keeps the lists of photos up to date meanwhile."""
         moves, noted, in_a_row = [], time.time(), 0
+
+        def watch(count):
+            job["copied"] += count
+            if job["stop"]:
+                raise Stopped("Stopped")
         try:
             for file in files:
                 if job["stop"]:
                     break
                 try:
                     with self.deleting:  # not for all of them, so that other screens don't wait
-                        move = action(file)
+                        self.trash.watch = watch
+                        try:
+                            move = action(file)
+                        finally:
+                            self.trash.watch = None
                     job["done"] += 1
                     in_a_row = 0
                     if move[0]:
                         moves.append(move)
                         job["photos"].append(move[0])
+                except Stopped:
+                    break  # that file stayed where it was
                 except ValueError as error:
                     job["failed"] += 1
-                    job["reason"] = str(error)
+                    job["reason"] = self.words(str(error))
                     in_a_row += 1
                     if isinstance(error, NoSpace) or in_a_row >= GIVE_UP_AFTER:
                         break
@@ -626,13 +649,13 @@ class Library:
             raise ValueError("Too much has changed since the question. Please try again.")
         source, root = plan["source"], self.roots[plan["source"]]
         item = {"id": secrets.token_hex(8), "photo": "", "source": source, "inside": plan["inside"], "name": plan["label"],
-                "copy": "", "version": "", "count": 0, "folders": plan["folders"], "tidy": True}
+                "copy": "", "version": "", "count": 0, "folders": plan["folders"], "tidy": True, **({"video": True} if self.WORD == "video" else {})}
 
         def move(file):
             inside, shown, version = file
             path = os.path.join(root, inside)
             key = self.photo_id(f"{source}/{inside.replace(os.sep, '/')}") if shown else ""
-            moved = {"photo": key, **self.trash.move(path, source, root, version)}
+            moved = {"photo": key, **self.trash.move(path, source, root, version, self.TRASH)}
             self.trash.add_to(item, moved)
             ondeleted(Path(path), version)
             return key, None
@@ -651,7 +674,7 @@ class Library:
                     timer.daemon = True
                     timer.start()
 
-        job = self.start_job("delete", len(plan["files"]), work)
+        job = self.start_job("delete", len(plan["files"]), work, sum(size_in(version) for *_, version in plan["files"]))
         self.plans.pop(name, None)
         return job
 
@@ -672,10 +695,12 @@ class Library:
                 with self.deleting:
                     self.trash.refresh(item)
 
-        return self.start_job("undelete", len(files), work)
+        return self.start_job("undelete", len(files), work, sum(size_in(x["version"]) for x in files))
 
     def tidy(self, item):
         """Removes the folder of a deleted photo, if that is empty now."""
+        if item.get("video", False) != (self.WORD == "video"):
+            return
         with self.deleting:
             root = self.roots.get(item["source"])
             if item.pop("tidy", False) and root:
@@ -775,18 +800,23 @@ class Library:
 
 
 class Videos(Library):
-    """The videos of their own sources. They are only in the gallery, and can't be deleted."""
+    """The videos of their own sources. They are only in the gallery. Their folders can't be deleted."""
     WORD, EXTENSIONS, TOP = "video", VIDEO_EXTENSIONS, "Videos"
+    TRASH = "Videos"
 
-    def __init__(self, parent, rescan_seconds, off, default, favorites):
-        super().__init__({}, parent, rescan_seconds, off, default, None, favorites)
+    def __init__(self, parent, rescan_seconds, off, default, photos, favorites):
+        super().__init__({}, parent, rescan_seconds, off, default, photos.trash, favorites)
+        # Both use the same list of deleted photos, so only one of them can change it at a time
+        self.lock, self.deleting, self.jobs = photos.lock, photos.deleting, photos.jobs
 
-    def tidy_after_restart(self):
-        pass  # nothing is deleted here
+    def words(self, text):
+        """The messages about deleting are the same ones, but the folder is still the one for deleted photos."""
+        return re.sub(r"(?<!deleted )\b([Pp])hoto", lambda x: "Video" if x[1] == "P" else "video", text)
 
-    def names_beside(self, before, after):
-        return {f"{way}Name": readable(self.file(ids[0]).name) if ids and self.file(ids[0]) else ""
-                for way, ids in (("previous", before), ("next", after))}
+    def plan_delete(self, folders, photos, default_only):
+        if folders:
+            raise ValueError("Folders of videos can't be deleted")
+        return super().plan_delete([], photos, default_only)
 
     def refresh(self):
         """Nothing plays by itself here, so new videos are looked for when someone opens a folder."""
@@ -929,6 +959,14 @@ class NoSpace(ValueError):
     """The disk is full, so there is no use in trying the next file."""
 
 
+class Stopped(ValueError):
+    """Someone pressed Stop while a file was copied."""
+
+
+def size_in(version):
+    return int(version.rpartition("-")[2] or 0)
+
+
 class Trash:
     """The folder for deleted photos. Nothing in here ever removes a photo that wasn't copied there first."""
     MOUNT = Path("/deleted")  # in the container
@@ -939,6 +977,7 @@ class Trash:
         self.folder, self.list_path = folder, list_path
         self.records = list_path.with_name("deleted-together")  # a file for each entry of many files, with a line for each of them
         self.items = []  # the last deleted photos, newest first
+        self.watch = None  # called with the number of bytes while a file is copied and compared, and can stop that
         try:
             items = json.loads(list_path.read_text())
             texts = ("id", "photo", "source", "inside", "name", "copy", "version")
@@ -1027,15 +1066,15 @@ class Trash:
             pass
         return None
 
-    def listing(self, only_source=None):
-        """Those that can still be put back. A shielded screen only gets the default source."""
+    def listing(self, only=None):
+        """Those that can still be put back. A shielded screen only gets the default sources, of photos and of videos."""
         if self.problem():
             return []
         return [item for item in list(self.items)
-                if only_source in (None, item["source"]) and ("count" in item or self.file(item))]
+                if (not only or item["source"] == only[item.get("video", False)]) and ("count" in item or self.file(item))]
 
-    def find(self, name, only_source):
-        item = next((x for x in self.listing(only_source) if x["id"] == name), None)
+    def find(self, name, only):
+        item = next((x for x in self.listing(only) if x["id"] == name), None)
         if not item:
             raise ValueError(self.problem() or "That photo isn't in the folder for deleted photos anymore")
         return item
@@ -1059,7 +1098,17 @@ class Trash:
         except OSError:
             return os.path.ismount(self.folder)
 
-    def move(self, path, source, root, version):
+    def clean_up(self):
+        """Removes copies of videos that weren't finished when the server was stopped. Their originals are still in place."""
+        for folder, _, names in os.walk(os.path.join(self.folder, Videos.TRASH)) if self.folder and not self.problem() else ():
+            for name in names:
+                if re.fullmatch(r"\.[0-9a-f]{16}\.partial", name):
+                    try:
+                        os.unlink(os.path.join(folder, name))
+                    except OSError as error:
+                        print(f"Can't remove an unfinished copy: {error}")
+
+    def move(self, path, source, root, version, into=""):
         """Returns where the photo was and where its copy is now."""
         problem = self.problem()
         if problem:
@@ -1080,7 +1129,7 @@ class Trash:
                 raise ValueError(f"The source {source} is read-only. To delete photos in it, set its path to Read/Write in the container's settings.")
             if not os.access(real, os.W_OK | os.X_OK):
                 raise ValueError("The app has no permission to remove photos from that folder")
-            copy = self.copy_and_remove(place, name, source, inside, version)
+            copy = self.copy_and_remove(place, name, os.path.join(into, source), inside, version)
         finally:
             os.close(place)
         return {"id": secrets.token_hex(8), "source": source, "inside": "" if inside == "." else inside, "name": name,
@@ -1232,18 +1281,24 @@ class Trash:
             if error.errno != errno.ENOTEMPTY:
                 print(f"Put a photo back, but could not clean up: {error}")
 
-    @staticmethod
-    def copy(original, temp, info):
+    def copy(self, original, temp, info):
         """Copies the file, and reads the copy again to compare it."""
-        digest = hashlib.sha256()
+        if shutil.disk_usage(os.path.dirname(temp)).free < info.st_size:
+            raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+        watch = self.watch or (lambda count: None)
+        digest, again = hashlib.sha256(), hashlib.sha256()
         with open(temp, "xb") as copy:
             while block := os.read(original, 1 << 20):
                 digest.update(block)
                 copy.write(block)
+                watch(len(block) / 2)
             copy.flush()
             os.fsync(copy.fileno())
         with open(temp, "rb") as copy:
-            if hashlib.file_digest(copy, "sha256").digest() != digest.digest() or os.path.getsize(temp) != info.st_size:
+            while block := copy.read(1 << 20):
+                again.update(block)
+                watch(len(block) / 2)
+            if again.digest() != digest.digest() or os.path.getsize(temp) != info.st_size:
                 raise ValueError("The copy didn't match, so the photo was not deleted")
         try:  # nice to have, but not possible everywhere
             os.utime(temp, ns=(info.st_atime_ns, info.st_mtime_ns))
@@ -1547,10 +1602,14 @@ class Previews:
         self.failed = {}  # name of the copy: when
         self.locks = [threading.Lock() for _ in range(16)]  # so that no video is read twice at the same time
 
+    @classmethod
+    def names(cls, path, version):
+        return [copy_name(path, version, f"video {size}") for size in (cls.SMALL, cls.LARGE)]
+
     def get(self, path, large):
         """Returns the picture, or None if the video can't be read."""
         info = path.stat()
-        names = [copy_name(path, f"{info.st_mtime_ns}-{info.st_size}", f"video {size}") for size in (self.SMALL, self.LARGE)]
+        names = self.names(path, f"{info.st_mtime_ns}-{info.st_size}")
         cached = self.cache.read(names[large])
         if cached is not None:
             return cached
@@ -2090,7 +2149,7 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
 
         def after_delete(self, path, version):
             print(f"Moved to the deleted photos: {path}")
-            cache.remove([copy_name(path, version, size) for size in {*GRID_SIZES, settings["maxImageSize"]}])
+            cache.remove([copy_name(path, version, size) for size in {*GRID_SIZES, settings["maxImageSize"]}] + Previews.names(path, version))
 
         def delete_many(self, path, body):
             """First what would be deleted, for the question, and with its id then the work itself."""
@@ -2099,12 +2158,16 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
             if not isinstance(body.get("client"), str):
                 raise ValueError("Expected a screen")
             shielded = self.default_only(body["client"])
+            source = videos if body.get("kind") == "videos" else library
             if path.endswith("/plan"):
                 chosen = [body.get(k) for k in ("folders", "photos")]
                 if not all(isinstance(x, list) and all(isinstance(y, str) for y in x) for x in chosen) or not any(chosen):
                     raise ValueError("Expected folders and photos")
-                return self.json(library.plan_delete(*chosen, shielded))
-            library.delete_many(body.get("plan"), shielded, self.after_delete)
+                try:
+                    return self.json(source.plan_delete(*chosen, shielded))
+                except ValueError as error:
+                    raise ValueError(source.words(str(error)))
+            source.delete_many(body.get("plan"), shielded, self.after_delete)
             self.show_job(body["client"])
 
         def index(self, body):
@@ -2131,7 +2194,11 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                        "photos": [] if job.get("running") else job.get("photos", []), "count": len(self.deleted(client))})
 
         def deleted(self, client):
-            return trash.listing(settings["defaultSource"] if self.default_only(client) else None)
+            return trash.listing(self.only(client))
+
+        def only(self, client):
+            """The names of the default sources, if a screen shows only those"""
+            return (settings["defaultSource"], settings["defaultVideoSource"]) if self.default_only(client) else None
 
         def undelete_photo(self, body):
             if not settings["destructive"]:
@@ -2139,7 +2206,8 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
             name, client = body.get("id"), body.get("client")
             if not all(isinstance(x, str) for x in (name, client)):  # the admin page has no screen
                 raise ValueError("Expected a photo and a screen")
-            item = library.undelete(name, self.default_only(client))
+            item = trash.find(name, self.only(client))
+            item = (videos if item.get("video") else library).undelete(item)
             if "kind" in item:  # many files, which are put back in the background
                 return self.show_job(client)
             print(f"Put back: {item['source']}/{item['inside']}/{item['name']}")
@@ -2154,13 +2222,16 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
             items = self.deleted(client)
             if not name:
                 return self.json([{"id": x["id"], "photo": x["photo"], "name": readable(x["name"]), "files": x.get("count", 1),
-                                   "folder": f"{x['source']}/{x['inside']}".strip("/").encode("utf-8", "replace").decode()} for x in items])
+                                   "folder": f"{'Videos/' if x.get('video') else ''}{x['source']}/{x['inside']}".strip("/").encode("utf-8", "replace").decode()} for x in items])
             item = next((x for x in items if x["id"] == name), None)
             path = item and trash.file(item)
             if not path:
                 return self.send(b"Not found", "text/plain", 404)
             with slots:
-                data, mime = render(Path(path), min(GRID_SIZES[0], settings["maxImageSize"]), cache)
+                data, mime = (previews.get(Path(path), False), "image/jpeg") if item.get("video") else render(
+                    Path(path), min(GRID_SIZES[0], settings["maxImageSize"]), cache)
+            if not data:
+                return self.send(b"This video can't be read", "text/plain", 415)
             self.send(data, mime)
 
         def link(self, key):
@@ -2305,6 +2376,8 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                 elif path == "/api/admin/clear-deleted":
                     if not settings["destructive"]:
                         raise ValueError("Destructive mode is off. Turn it on at the admin page.")
+                    if not library.job.get("running"):
+                        videos.tidy_after_restart()  # their emptied folders don't have to wait either
                     library.clear_deleted()
                     return self.json({"count": len(trash.listing())})
                 elif path == "/api/admin/rescan":
@@ -2387,7 +2460,7 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                             beside = shown.beside(parts[2], self.default_only(client), flat, wanted)
                         except ValueError as error:
                             return self.send(str(error).encode(), "text/plain", 404)
-                        return self.json({**beside, "destructive": settings["destructive"] and shown is library})
+                        return self.json({**beside, "destructive": settings["destructive"]})
                     path = library.file(parts[2], self.default_only(client))
                     if path and parts[3] == "Asset":
                         size = max_size = settings["maxImageSize"]
@@ -2503,7 +2576,7 @@ def main():
     trash = Trash(args.deleted, args.config.with_name("deleted.json"))
     library = Library(folders, args.sources, settings["rescanSeconds"], settings["sourcesOff"], settings["defaultSource"], trash,
                       Favorites(args.config.with_name("favorites.json")))
-    videos = Videos(args.videos, settings["rescanSeconds"], settings["videoSourcesOff"], settings["defaultVideoSource"],
+    videos = Videos(args.videos, settings["rescanSeconds"], settings["videoSourcesOff"], settings["defaultVideoSource"], library,
                     Favorites(args.config.with_name("favorite-videos.json")))
     library.types = videos.types = tuple(settings["favoriteTypes"])
     token = os.environ.get("AUTH_TOKEN", "").strip()
@@ -2521,6 +2594,10 @@ def main():
     print(f"Open http://{args.host}:{args.port}")
     library.scan_soon()  # after the pages can be opened, because many photos take a while
     videos.scan_soon()
+    def clean_up():
+        with library.deleting:
+            trash.clean_up()
+    threading.Thread(target=clean_up, daemon=True).start()
     server.serve_forever()
 
 

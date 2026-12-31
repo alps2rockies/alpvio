@@ -9,7 +9,8 @@
 	import { watchMouse } from '$lib/hooks/mouseOver';
 	import { configStore } from '$lib/stores/config.store';
 	import { shieldPending, shieldPressed, shieldProblem } from '$lib/stores/shield.store';
-	import { deletingMany, galleryOpen, inFavorites, menuButtonShown, photoDeleted, removedPhotos, undoLineShown, viewedPhoto } from '$lib/stores/viewer.store';
+	import { deleteProblem, deletingMany, fileJobRunning, galleryOpen, inFavorites, menuButtonShown, photoDeleted, removedPhotos, undoLineShown, videosLeaving, viewedPhoto, viewedVideo } from '$lib/stores/viewer.store';
+	import { forgetWaiting } from '$lib/hooks/deleteVideos';
 
 	interface Props {
 		/** Shows a photo that was put back with Undo */
@@ -129,10 +130,27 @@
 
 	$effect(() => undoLineShown.set(!!line));
 
-	const files = (number: number) => `${number.toLocaleString()} ${number === 1 ? 'file' : 'files'}`;
+	const files = (number: number, videos = false) =>
+		`${number.toLocaleString()} ${videos ? 'video' : 'file'}${number === 1 ? '' : 's'}`;
+
+	/** Videos can be large, so it shows how much of them is copied */
+	const progress = ({ done, failed, total, videos, size, copied }: api.Job) => {
+		const percent = `${Math.min(99, Math.floor((100 * copied) / (size || 1)))}%`;
+		if (videos && total === 1) return percent;
+		return `${(done + failed).toLocaleString()} of ${files(total, videos)}${videos ? `, ${percent}` : ''}`;
+	};
 
 	/** Shows how far it is until it ends, and returns the end. The server goes on also without this. */
 	async function follow(started: api.Job) {
+		$fileJobRunning = true;
+		try {
+			return await followToEnd(started);
+		} finally {
+			$fileJobRunning = false;
+		}
+	}
+
+	async function followToEnd(started: api.Job) {
 		let now = started;
 		stopping = false;
 		for (let missed = 0; now.running; ) {
@@ -155,6 +173,14 @@
 		hideLine();
 		count = now.count;
 		const ids = new Set(now.id === started.id ? now.photos : []);
+		if (now.videos) {
+			// Those that were deleted don't come back until they are put back
+			if (now.kind === 'undelete') $videosLeaving = new Set([...$videosLeaving].filter((id) => !ids.has(id)));
+			else if (now.id === started.id && now.done < now.total) {
+				$videosLeaving = new Set([...$videosLeaving].filter((id) => ids.has(id)));
+				forgetWaiting();
+			}
+		}
 		$removedPhotos =
 			now.kind === 'delete'
 				? new Set([...$removedPhotos, ...ids])
@@ -163,8 +189,18 @@
 		return now;
 	}
 
-	const failures = ({ failed, reason, kind }: api.Job) =>
-		failed ? ` ${files(failed)} ${kind === 'delete' ? 'stayed in place' : 'could not be put back'}. ${reason}.`.replace('..', '.') : '';
+	const failures = ({ failed, reason, kind, videos }: api.Job) =>
+		failed ? ` ${files(failed, videos)} ${kind === 'delete' ? 'stayed in place' : 'could not be put back'}. ${reason}.`.replace('..', '.') : '';
+
+	$effect(() => {
+		const why = $deleteProblem;
+		if (!why) return;
+		untrack(() => {
+			$deleteProblem = '';
+			error = why;
+			showLine('error', ERROR_MS);
+		});
+	});
 
 	$effect(() => {
 		const started = $deletingMany;
@@ -176,11 +212,11 @@
 		try {
 			const ended = await follow(started);
 			if (!ended.done) {
-				error = ended.reason || 'Nothing was deleted.';
+				error = ended.reason || (ended.videos ? 'Stopped. No video was deleted.' : 'Nothing was deleted.');
 				return showLine('error', ERROR_MS);
 			}
 			last = { item: ended.item, photo: '' };
-			undoText = `${files(ended.done)} deleted.${failures(ended)}`;
+			undoText = ended.videos && ended.total === 1 ? 'Video deleted' : `${files(ended.done, ended.videos)} deleted.${failures(ended)}`;
 			undoMs = UNDO_GALLERY_MS;
 			showLine('undo', undoMs);
 		} catch (err) {
@@ -231,7 +267,7 @@
 		if ('kind' in answer) {
 			const ended = await follow(answer);
 			if (ended.failed || ended.done < ended.total)
-				throw new Error(`${files(ended.done)} put back.${failures(ended)} The rest is still in the list.`);
+				throw new Error(`${files(ended.done, ended.videos)} put back.${failures(ended)} The rest is still in the list.`);
 			items = items.filter(({ id }) => id !== item);
 			return '';
 		}
@@ -464,8 +500,8 @@
 		<div
 			id="undo-line"
 			role="status"
-			class:in-gallery={$galleryOpen && !$viewedPhoto}
-			style:--lift={lift}
+			class:in-gallery={$galleryOpen && !$viewedPhoto && !$viewedVideo}
+			style:--lift={$viewedVideo ? '4.5rem' : lift}
 			class="fixed left-1/2 z-1150 flex w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-4 rounded-lg px-4 py-1"
 			onpointerenter={onLineHover}
 			onpointerleave={onLineHover}
@@ -475,7 +511,7 @@
 				<button type="button" class="undo" disabled={working} onmousedown={keepFocus} onclick={undo}>Undo</button>
 			{:else if line === 'job' && job}
 				<span class="py-2">
-					{job.kind === 'delete' ? 'Deleting' : 'Putting back'}: {(job.done + job.failed).toLocaleString()} of {files(job.total)}
+					{job.kind === 'delete' ? 'Deleting' : 'Putting back'}: {progress(job)}
 				</span>
 				<button
 					type="button"

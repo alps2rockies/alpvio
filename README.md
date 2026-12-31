@@ -47,7 +47,7 @@ Choose one of these: [docker run](#docker-run), [Docker Compose](#docker-compose
 | Port `8080` | The web page inside the container. The examples make it available on port `8090` |
 | `/sources/<name>` | A photo folder, mounted read-only (`:ro`). Add as many as you like, see [Photo sources](#photo-sources) |
 | `/videos/<name>` | Optional. A folder of [videos](#videos), mounted read-only (`:ro`). Add as many as you like |
-| `/deleted` | Optional, for [deleting photos](#delete-photos). Leave it out to keep your photos safe from the app |
+| `/deleted` | Optional, for [deleting photos and videos](#delete-photos). Leave it out to keep them safe from the app |
 | `/config` | Where settings and the image cache are kept. Use a folder that stays when the container is replaced |
 | `AUTH_TOKEN` | The [access token](#access-token) for the screens. Without it, anyone who can reach the server can see the photos |
 | `ADMIN_PASSWORD` | The password for the [admin page](#admin-page). Without it, that page is off |
@@ -150,7 +150,8 @@ source, such as `/videos/Videos` or `/videos/Family`:
   Docker tab > alpvio > Edit > "Add another Path, Port, Variable, Label or Device". Choose Path, enter `/videos/Videos` as the
   container path and your folder as the host path, set Access Mode to Read Only, then Apply.
 
-They then show on the admin page under **Video sources**. The app never changes or deletes videos.
+They then show on the admin page under **Video sources**. The app only changes them if you set it up to
+[delete videos](#delete-videos).
 
 ### Delete photos
 
@@ -209,6 +210,21 @@ More about deleting:
 - Photos that are links, or behind a link, can't be deleted.
 
 ## First setup
+
+### Delete videos
+
+This works as for [photos](#delete-photos), with the same `/deleted` folder and the same Destructive mode. The folder of
+videos needs Read/Write access: with Docker, leave out `:ro`. While it is read-only, nothing is deleted, and a
+message says so.
+
+- **In the player:** press the Delete key or the trash can at the top right. The next video of the folder plays then.
+- **In the gallery:** press the trash can at the top right of a video, or select several and press Delete. Folders of videos
+  can't be deleted as a whole, so Delete isn't there while one is selected.
+
+Videos go to `/deleted/Videos`, such as `/deleted/Videos/Family/2019/birthday.mp4`. The app copies each video, compares the
+copy with the original, and only then removes the original. A large video takes a while, and the line at the bottom shows
+how far it is. Stop, a restart or a full disk leaves the original where it was. Undo and **Deleted photos** put a video back in the
+same way, which takes as long.
 
 ### Access token
 
@@ -433,7 +449,7 @@ While the opening picture shows, a button at the top of the screen opens the oth
 
 If there are [video folders](#video-folders), a clapperboard is at the top right: left of the gallery button in the slideshow, and left of
 the picture frame in the gallery. It opens the gallery with your videos. There, the button in the same place goes to the photos. Everything
-works as for photos, except deleting and indexing. Each video shows its length. The slideshow never plays videos.
+works as for photos, except that folders can't be indexed or [deleted](#delete-videos) as a whole. Each video shows its length. The slideshow never plays videos.
 
 A click or a tap plays a video with sound. At the bottom are the usual controls of the browser: pause, the bar to move to another
 place, the volume and full screen. At the top are its name, the symbol for [favorites](#favorites) and a button to
@@ -447,6 +463,7 @@ without input don't count.
 | Up, Down | Volume |
 | M | Sound off or on |
 | Page Up, Page Down | Previous or next video |
+| Delete | [Delete the video](#delete-videos), if that is set up |
 | F, J, P, S | Mark as a [favorite](#favorites) |
 | Escape | Close |
 
@@ -603,7 +620,7 @@ The admin page is the easiest way to change settings. They are stored in `/confi
 | `config.json` | The shared settings, listed below. Restart the container after editing it by hand |
 | `devices.json` | The screens, with their names and own settings |
 | `sessions.json` | Admin sign-ins, stored as hashes and not as passwords |
-| `deleted.json`, `deleted-together/` | The list of deleted photos that can be put back |
+| `deleted.json`, `deleted-together/` | The list of deleted photos and videos that can be put back |
 | `favorites.json` | The marked photos and folders |
 | `favorite-videos.json` | The marked videos and their folders |
 | `cache/` | Resized copies of photos, and pictures of videos. It is safe to delete them |
@@ -683,7 +700,7 @@ The admin page is the easiest way to change settings. They are stored in `/confi
 | `defaultSource` | empty | Name of the source that screens show while their shield is on |
 | `videoSourcesOff` | `[]` | Names of the video sources that are turned off |
 | `defaultVideoSource` | empty | Name of the video source that screens show while their shield is on |
-| `destructive` | `false` | Whether photos can be [deleted](#delete-photos) in the large view and the gallery |
+| `destructive` | `false` | Whether photos and videos can be [deleted](#delete-photos) in the large view and the gallery |
 | `cacheLimit` | `0` | Maximum cache size in GB, 0 to 1000. `0` means no limit |
 
 If you change `maxImageSize` here instead of on the admin page, the copies in the old size stay in the

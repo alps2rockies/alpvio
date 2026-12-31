@@ -161,8 +161,6 @@ export const getAssetStreamUrl = (
 export interface PhotoAround {
 	previous: string; // ids of the photos beside it in its folder, or empty if it is the only one
 	next: string;
-	previousName?: string; // only of videos
-	nextName?: string;
 	before: string[]; // ids of up to 30 photos before it, the nearest one first
 	after: string[];
 	position: number; // in the folder, from 1
@@ -172,6 +170,7 @@ export interface PhotoAround {
 	folderId: string; // for the gallery, or empty at the top of a source
 	parent: string; // the name of the folder above it, or empty at the top of a source
 	mark: string; // the type of favorite that it is, or empty
+	name: string; // of the file
 	destructive: boolean; // photos can be deleted, by those who are signed in
 }
 
@@ -228,8 +227,8 @@ export interface DeletePlan {
 	names: string[]; // of the first ones of those
 }
 
-export const planDelete = async (folders: string[], photos: string[]): Promise<DeletePlan> =>
-	(await checkedAdminRequest('delete-many/plan', { folders, photos })).json();
+export const planDelete = async (folders: string[], photos: string[], videos = false): Promise<DeletePlan> =>
+	(await checkedAdminRequest('delete-many/plan', { folders, photos, ...kindOf(videos) })).json();
 
 // Work on many files, which goes on in the server
 export interface Job {
@@ -242,10 +241,14 @@ export interface Job {
 	running: boolean;
 	item: string; // its id in the list of deleted photos
 	photos: string[]; // their ids, at the end
+	videos: boolean; // it is about videos
+	size: number; // of all files, in bytes
+	copied: number; // so far
 	count: number; // how many entries can be put back
 }
 
-export const deleteMany = async (plan: string): Promise<Job> => (await checkedAdminRequest('delete-many', { plan })).json();
+export const deleteMany = async (plan: string, videos = false): Promise<Job> =>
+	(await checkedAdminRequest('delete-many', { plan, ...kindOf(videos) })).json();
 export const getJob = async (kind = 'files'): Promise<Job> =>
 	(await checkedAdminRequest(`job${forClient()}&kind=${kind}`)).json();
 

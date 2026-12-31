@@ -4,6 +4,7 @@
 
 	interface Props {
 		title: string;
+		word: string; // photo or video
 		/** What would be deleted, once the server has looked */
 		plan?: DeletePlan;
 		/** Why it can't be deleted */
@@ -11,7 +12,7 @@
 		oncancel: () => void;
 		ondelete: (plan: string) => void;
 	}
-	let { title, plan, problem, oncancel, ondelete }: Props = $props();
+	let { title, word, plan, problem, oncancel, ondelete }: Props = $props();
 
 	let started = $state(false);
 	$effect(() => {
@@ -28,7 +29,7 @@
 		<p role="status">Looking what is in there</p>
 	{:else}
 		<p>
-			{some(plan.photos, 'photo')}{plan.folders ? `, also from ${some(plan.folders, 'folder')} inside,` : ''}
+			{some(plan.photos, word)}{plan.folders ? `, also from ${some(plan.folders, 'folder')} inside,` : ''}
 			{plan.photos === 1 ? 'moves' : 'move'} to your folder for deleted photos.
 		</p>
 		{#if plan.others}

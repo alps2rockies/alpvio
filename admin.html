@@ -134,7 +134,7 @@
         <p class="hint" id="video-hint">Videos are in the gallery only. While the shield is on, a screen shows only the Default video source, or no videos if none is chosen.</p>
       </div>
       <label>Destructive mode <input type="checkbox" id="destructive"></label>
-      <p class="hint">Moves photos to your folder for deleted photos: with the Delete key or the trash button in the large view, or whole folders and selected photos in the gallery. Works only in browsers signed in here.</p>
+      <p class="hint">Moves photos and videos to your folder for deleted photos: with the Delete key or the trash button when one is open, or in the gallery. Folders of photos can be deleted as a whole, but not folders of videos. Works only in browsers signed in here.</p>
       <p class="hint" id="delete-problem" role="status" hidden></p>
       <p id="deleted-row"><button type="button" id="show-deleted"></button> <button type="button" id="clear-deleted">Clear list</button></p>
       <label class="field"><span>Check for new photos every</span>
@@ -955,7 +955,7 @@ function deletedRow({ id, name, folder, files }) {
       let answer = await (await askDeleted("undelete", { id, client: "" })).json();
       const job = answer.kind && answer.id; // many files, which takes a while
       while (job && answer.running && answer.id === job) {
-        $("deleted-message").textContent = `Putting back ${answer.done} of ${answer.total} files.`;
+        $("deleted-message").textContent = `Putting back ${answer.done} of ${answer.total} files${answer.videos ? `, ${Math.min(99, Math.floor((100 * answer.copied) / (answer.size || 1)))}%` : ""}.`;
         await new Promise((resolve) => setTimeout(resolve, 500));
         answer = await (await askDeleted("job")).json();
       }
