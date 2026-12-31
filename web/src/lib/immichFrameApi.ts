@@ -194,7 +194,7 @@ export type ClientSettingsDto = {
     accent?: string;
     fullscreenOnTap?: boolean;
     keepAwake?: boolean;
-    gallery?: boolean; // its button shows on this screen
+    openIn?: 'slideshow' | 'gallery';
     gallerySize?: number;
     galleryNames?: boolean;
     favoritesFlat?: boolean;

@@ -113,6 +113,8 @@
 			if (!list.contains(document.activeElement)) list.focus({ preventScroll: true });
 		} catch (err) {
 			if (isOld()) return;
+			// The slideshow asks for the token
+			if (err instanceof api.TokenNeeded) return ($galleryOpen = false);
 			// The last photo of the folder may have been deleted
 			if (keepPlace && folder.path.length > 1) return goUp();
 			message = (err as Error).message;

@@ -244,7 +244,8 @@ Installed as an app, the slideshow opens in full screen without Chrome's address
    experimental setting of Chrome, so it may change. On Android, the admin page has a button that copies this
    address.
 
-The app opens the normal address, also if you installed it from `/shield`. A shield that was on stays on.
+The app opens the normal address, also if you installed it from `/shield`, `/gallery` or `/slideshow`. So it follows
+"Open the app in" on the admin page. A shield that was on stays on.
 
 ## Everyday use
 
@@ -356,8 +357,13 @@ container restarts. Copies that are already there are skipped, so you can start 
 half of **Photos processed at once**, so that your screens don't have to wait. With a **Max cache size**, it stops when the
 cache is full, and doesn't push out older copies.
 
-To hide the button, turn off
-"Show the gallery button" on the admin page, for all screens or for one.
+To open the app in the gallery, choose it at "Open the app in" on the admin page, for all screens or for one. After
+10 minutes without any input, it still changes to the slideshow. These addresses don't depend on that choice:
+
+    http://<server-ip>:8090/gallery
+    http://<server-ip>:8090/slideshow
+
+While the opening picture shows, a button above it opens the other one instead.
 
 ### Favorites
 
@@ -500,7 +506,7 @@ The admin page is the easiest way to change settings. They are stored in `/confi
 
 | Setting | Default | Values |
 | --- | --- | --- |
-| `gallery` | `true` | Shows the button for the [gallery](#gallery) |
+| `openIn` | `slideshow` | `slideshow` or `gallery`: what the app opens in at its normal address |
 | `gallerySize` | `8` | 2 to 24, the number of photos along the longer side of the screen. Small screens show fewer: phones at most 5 along their shorter side, others as many as are at least 98 pixels wide |
 | `galleryNames` | `true` | Shows the names of folders and photos in the gallery |
 | `favoritesFlat` | `false` | Shows all photos in the [favorites](#favorites), without their folders |

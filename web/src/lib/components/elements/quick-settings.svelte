@@ -381,7 +381,7 @@
 	function onMouseDown(event: MouseEvent) {
 		if (event.button !== 0 || byTouch) return;
 		if (offPress) return event.preventDefault(); // or Shift would select text
-		if (event.detail === 1) onSplash = !!document.getElementById('logo');
+		if (event.detail === 1) onSplash = !!document.getElementById('logo') && !(event.target as Element).closest('#open-other');
 		if (event.detail !== 2 || !onSplash || !shieldReady()) return;
 		onSplash = false;
 		if ((event.target as Element).closest('[data-quick-settings], input')) return;
@@ -602,18 +602,16 @@
 		>
 			<Icon path={open ? mdiClose : mdiMenu} size="1.4rem" ariaHidden />
 		</button>
-		{#if $configStore.gallery}
-			<button
-				id="gallery-button"
-				class:fading={fading && !$galleryOpen}
-				class="fixed top-3 right-[3.75rem] z-200 grid size-[2.1rem] cursor-pointer place-items-center rounded-lg bg-frame-secondary/50 text-frame-primary before:absolute before:-inset-[0.45rem] hover:bg-frame-secondary/80"
-				aria-label={$galleryOpen ? 'Back to the slideshow' : 'Gallery'}
-				title={$galleryOpen ? 'Back to the slideshow' : 'Gallery'}
-				onclick={toggleGallery}
-			>
-				<Icon path={$galleryOpen ? pictureFrame : mdiImageMultipleOutline} size="1.4rem" ariaHidden />
-			</button>
-		{/if}
+		<button
+			id="gallery-button"
+			class:fading={fading && !$galleryOpen}
+			class="fixed top-3 right-[3.75rem] z-200 grid size-[2.1rem] cursor-pointer place-items-center rounded-lg bg-frame-secondary/50 text-frame-primary before:absolute before:-inset-[0.45rem] hover:bg-frame-secondary/80"
+			aria-label={$galleryOpen ? 'Back to the slideshow' : 'Gallery'}
+			title={$galleryOpen ? 'Back to the slideshow' : 'Gallery'}
+			onclick={toggleGallery}
+		>
+			<Icon path={$galleryOpen ? pictureFrame : mdiImageMultipleOutline} size="1.4rem" ariaHidden />
+		</button>
 	{/if}
 
 	{#if open}

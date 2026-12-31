@@ -23,7 +23,7 @@ DEFAULTS = {
     "showAlbumName": False, "style": "none", "language": "en",
     "baseFontSize": None, "theme": "night", "background": "blur", "borderSize": 2,
     "gridWideCells": True, "accent": "contrast",
-    "fullscreenOnTap": True, "keepAwake": True, "gallery": True, "gallerySize": 8, "galleryNames": True, "favoritesFlat": False,
+    "fullscreenOnTap": True, "keepAwake": True, "openIn": "slideshow", "gallerySize": 8, "galleryNames": True, "favoritesFlat": False,
     "cacheLimit": 0, "maxImageSize": 2560, "rescanSeconds": 300, "photosProcessed": 4,
     "sourcesOff": [], "defaultSource": "", "destructive": False,
 }
@@ -1406,7 +1406,7 @@ def make_copies(path, sizes, cache, slots):
                     raise NoSpace(f"The image cache can't be written: {error.strerror}")
 
 
-BOOLEANS = ("gallery", "galleryNames", "favoritesFlat", "destructive", "defaultOnly", "fullscreenOnTap", "keepAwake", "gridWideCells", "imageZoom", "imagePan", "imageFill", "showAlbumName")
+BOOLEANS = ("galleryNames", "favoritesFlat", "destructive", "defaultOnly", "fullscreenOnTap", "keepAwake", "gridWideCells", "imageZoom", "imagePan", "imageFill", "showAlbumName")
 NUMBERS = {"gridSpeed": (1, 400), "photoTime": (1, 3600), "fadeTime": (0, 5), "photosAtOnce": (1, 40),
            "interval": (1, 3600), "transitionDuration": (0, 5), "gridInterval": (0.1, 5), "gridChangeCount": (1, 30),
            "gridColumns": (1, 20), "gridRows": (1, 20), "gridSize": (1, 22), "gallerySize": (2, 24),
@@ -1422,7 +1422,7 @@ FRAME_SHAPES = {"9:16": 9 / 16, "2:3": 2 / 3, "3:4": 3 / 4, "4:5": 4 / 5, "1:1":
 CHOICES = {"gridShape": tuple(FRAME_SHAPES), "layout": ("single", "splitview", "tripleview", "quadview", "grid"), "style": ("none", "solid", "transition", "blur"),
            "transition": ("fade", "crossfade", "slide", "flip", "scale", "random"),
            "accent": ("blue", "purple", "lightgrey", "darkgrey", "contrast"),
-           "theme": ("night", "day", "auto"),
+           "theme": ("night", "day", "auto"), "openIn": ("slideshow", "gallery"),
            "background": ("blur", "black", "offblack", "darkgrey", "grey", "lightgrey", "white")}
 PATTERNS = {
     "language": r"[a-z]{2}([A-Z]{2})?",
@@ -1432,7 +1432,8 @@ OPTIONAL = ("baseFontSize",)
 OLD_ACCENTS = {"red": "blue", "green": "blue"}
 RETIRED = ("primaryColor", "secondaryColor",  # replaced by the day and night looks
            "showProgressBar", "showPhotoDate", "photoDateFormat",  # the bar and the date are gone
-           "gridZoom", "gridPan")  # one beta had these for the grid
+           "gridZoom", "gridPan",  # one beta had these for the grid
+           "gallery")  # every screen has it now
 
 
 def is_name_list(value):
@@ -1568,6 +1569,8 @@ class Devices:
         if settings.get("accent") in OLD_ACCENTS:
             settings["accent"] = OLD_ACCENTS[settings["accent"]]
         for key, value in settings.items():
+            if key in RETIRED:
+                continue
             try:
                 clean.update(validate({key: value}))
             except ValueError:
@@ -1583,7 +1586,7 @@ class Devices:
             newer = {k: known.pop(k) for k in (
                 "theme", "background", "borderSize", "gridWideCells", "gridSize", "gridShape",
                 "accentColor", "fullscreenOnTap", "keepAwake", "photoTime", "fadeTime", "photosAtOnce",
-                "gridSpeed", "accent", "transition", "defaultOnly", "gallery", "gallerySize", "galleryNames", "favoritesFlat") if k in known}
+                "gridSpeed", "accent", "transition", "defaultOnly", "openIn", "gallerySize", "galleryNames", "favoritesFlat") if k in known}
             if known.get("layout") == "quadview":
                 newer["layout"], known["layout"] = "quadview", "tripleview"
             for number, low, high in (("gridColumns", 1, 16), ("gridRows", 1, 16), ("gridChangeCount", 1, 10),
@@ -2014,8 +2017,6 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                 if parts == ["api", "Problem"]:
                     return self.json({"problem": library.problem(self.default_only(client)), "looking": library.looking()})
                 if parts == ["api", "Gallery"]:
-                    if not self.config_for(client)["gallery"]:
-                        return self.send(b"The gallery is turned off for this screen", "text/plain", 403)
                     folder, shielded = parse_qs(url.query).get("folder", [""])[0], self.default_only(client)
                     try:
                         if folder == FAVORITES:

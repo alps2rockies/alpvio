@@ -28,7 +28,7 @@
 		'accent',
 		'fullscreenOnTap',
 		'keepAwake',
-		'gallery',
+		'openIn',
 		'gallerySize',
 		'galleryNames',
 		'favoritesFlat',
@@ -65,10 +65,6 @@
 			// Server unreachable; try again next time
 		}
 	}
-
-	$effect(() => {
-		if ($configStore.gallery === false) $galleryOpen = false;
-	});
 
 	onMount(() => {
 		const timer = window.setInterval(checkConfig, CONFIG_CHECK_MS);
