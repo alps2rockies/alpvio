@@ -10,7 +10,7 @@
 	import { galleryState, onStep } from '$lib/hooks/galleryHistory';
 	import { isNear } from '$lib/constants/near';
 	import { isMouseWheel, MAC_NOTCH, RED_MS, wheelClicks, WHEEL_CLOSES, WHEEL_PAUSE_MS, WHEEL_ROW_MS } from '$lib/constants/pinch';
-	import { SPIRAL_MS, spiral } from '$lib/constants/spiral';
+	import { WHIRLPOOL_MS, whirlpool } from '$lib/whirlpool';
 	import { configStore } from '$lib/stores/config.store';
 	import { authSecretStore, clientIdentifierStore } from '$lib/stores/persist.store';
 	import { shieldPending } from '$lib/stores/shield.store';
@@ -162,6 +162,7 @@
 		preview = undefined;
 		failed = false;
 		flying = [];
+		pool?.clear();
 		busy = canDelete = controls = others = tabbed = onControl = false;
 		folder = parent = '';
 		openedAt = performance.now();
@@ -504,38 +505,33 @@
 	}
 
 	// A copy of the photo shrinks into the trash can, so that nothing has to wait for it
-	interface Flying {
-		src: string;
-		style: string;
-		path: Keyframe[];
-	}
-	let flying: Flying[] = $state.raw([]); // several, when photos are deleted quickly
+	let flying: object[] = $state.raw([]); // several, when photos are deleted quickly
+	let pool: ReturnType<typeof whirlpool> | undefined;
+	let image: HTMLImageElement | undefined = $state();
 	let gone: ViewedPhoto | undefined = $state.raw(); // hidden, because it is deleted or makes way for another one
 	const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-	function flyAway(photo: ViewedPhoto) {
-		gone = photo;
-		const { left, top, width: w, height: h } = box;
-		const can = document.getElementById('delete-photo')?.getBoundingClientRect();
-		const trashY = can ? can.top + can.height / 2 : height - trashBottom;
-		const flight = {
-			src: still ? '' : (preview?.url ?? shown?.url ?? photo.src),
-			style: `left: ${left}px; top: ${top}px; width: ${w}px; height: ${h}px`,
-			path: spiral(
-				{ ...place, zoom },
-				{ x: width / 2 - left - w / 2, y: trashY - top - h / 2, zoom: 30 / Math.max(w, h) },
-				2 * Math.max(w, h) * zoom
-			)
-		};
-		const land = () => (flying = flying.filter((other) => other !== flight));
-		flying = [...flying, flight];
-		const landed = new Promise<void>((resolve) => window.setTimeout(resolve, still ? 0 : SPIRAL_MS));
-		window.setTimeout(land, SPIRAL_MS + 250); // the trash can stays a little longer
-		return { land, landed };
+	function useWhirlpool(canvas: HTMLCanvasElement) {
+		const mine = (pool = whirlpool(canvas));
+		return { destroy: mine.destroy };
 	}
 
-	function fly(img: HTMLImageElement, path: Keyframe[]) {
-		img.animate(path, { duration: SPIRAL_MS, fill: 'forwards' });
+	function flyAway(photo: ViewedPhoto) {
+		const can = document.getElementById('delete-photo')?.getBoundingClientRect();
+		const [w, h] = [box.width * zoom, box.height * zoom];
+		const area = { left: width / 2 + place.x - w / 2, top: height / 2 + place.y - h / 2, width: w, height: h };
+		const at = { x: width / 2, y: can ? can.top + can.height / 2 : height - trashBottom };
+		const stop = still || !image ? undefined : pool?.add(image, area, at);
+		gone = photo;
+		const flight = {};
+		const land = () => {
+			stop?.();
+			flying = flying.filter((other) => other !== flight);
+		};
+		flying = [...flying, flight];
+		const landed = new Promise<void>((resolve) => window.setTimeout(resolve, still ? 0 : WHIRLPOOL_MS));
+		window.setTimeout(land, WHIRLPOOL_MS + 250); // the trash can stays a little longer
+		return { land, landed };
 	}
 
 	async function remove() {
@@ -1196,6 +1192,7 @@
 	>
 		<div class="backdrop absolute inset-0" in:fade={{ duration: GROW_MS }}></div>
 		<img
+			bind:this={image}
 			class="absolute max-w-none object-cover transition-opacity select-none {gone === $viewedPhoto ? 'opacity-0 duration-0' : 'duration-250'}"
 			class:gliding
 			style:--glide="{GLIDE_MS}ms"
@@ -1205,9 +1202,7 @@
 			draggable="false"
 			in:grow={$viewedPhoto.from}
 		/>
-		{#each flying as flight (flight)}
-			{#if flight.src}<img class="flying" src={flight.src} style={flight.style} alt="" use:fly={flight.path} />{/if}
-		{/each}
+		<canvas class="pointer-events-none absolute inset-0 size-full" style="display: none" aria-hidden="true" use:useWhirlpool></canvas>
 		{#if others && shows('previous')}
 			{@render arrow('previous', 'Previous photo in this folder', mdiChevronLeft, 'left-0')}
 		{/if}
@@ -1306,12 +1301,6 @@
 	}
 	.gliding {
 		transition: transform var(--glide) ease-out;
-	}
-	.flying {
-		position: absolute;
-		max-width: none;
-		object-fit: cover;
-		pointer-events: none;
 	}
 	.zoomed {
 		cursor: grab;
