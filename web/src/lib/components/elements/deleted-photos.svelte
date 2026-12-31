@@ -9,7 +9,7 @@
 	import { watchMouse } from '$lib/hooks/mouseOver';
 	import { configStore } from '$lib/stores/config.store';
 	import { shieldPending, shieldPressed, shieldProblem } from '$lib/stores/shield.store';
-	import { deleteProblem, deletingMany, fileJobRunning, galleryOpen, inFavorites, menuButtonShown, photoDeleted, removedPhotos, undoLineShown, videosLeaving, viewedPhoto, viewedVideo } from '$lib/stores/viewer.store';
+	import { deleteProblem, deletingMany, fileJobRunning, galleryOpen, inFavorites, menuButtonShown, photoDeleted, removedPhotos, searchOpen, searchWanted, undoLineShown, videosLeaving, videosOpen, viewedPhoto, viewedVideo } from '$lib/stores/viewer.store';
 	import { forgetWaiting } from '$lib/hooks/deleteVideos';
 
 	interface Props {
@@ -57,14 +57,33 @@
 	const hasShield = $derived(!!$configStore.defaultSource || shield);
 	// The folders of the gallery always show everything, and on the favorites page all photos are favorites
 	const inUse = $derived(favoriteTypes($configStore.favoriteTypes));
-	const types = $derived(!$galleryOpen ? inUse : $inFavorites ? inUse.filter(({ id }) => id !== 'favorite') : []);
+	const amongFavorites = $derived($inFavorites || api.searchesFavorites($searchOpen));
+	const types = $derived(!$galleryOpen ? inUse : amongFavorites ? inUse.filter(({ id }) => id !== 'favorite') : []);
 	let wanted: string[] | undefined = $state.raw(); // the filter, until it is saved
 	const filter = $derived(wanted ?? $configStore.favoriteFilter ?? []);
 	const names = $derived(types.filter(({ id }) => filter.includes(id)).map(({ name }) => name).join(', '));
-	const symbolVisible = $derived(
-		(symbol ?? ($menuButtonShown && ($galleryOpen || !mouseAway))) && (hasShield || types.length > 0 || canPutBack)
-	);
+	const symbolVisible = $derived(symbol ?? ($menuButtonShown && ($galleryOpen || !mouseAway)));
 	let filterProblem = $state('');
+
+	// The box for searching. What it finds shows in the gallery.
+	let text = $state('');
+	const searchLabel = $derived(amongFavorites ? 'Search favorites' : $galleryOpen && $videosOpen ? 'Search videos and folders' : 'Search photos and folders');
+	let typing = false; // the menu doesn't fade meanwhile
+
+	function onSearch(event: SubmitEvent) {
+		event.preventDefault();
+		const wanted = text.trim();
+		if (!wanted) return;
+		close();
+		$viewedPhoto = $viewedVideo = undefined;
+		$searchWanted = wanted;
+		$galleryOpen = true;
+	}
+
+	function onTyping(event: FocusEvent) {
+		typing = event.type === 'focus';
+		onActivity();
+	}
 	let savingFilter = false;
 
 	async function toggleType(type: string) {
@@ -328,6 +347,7 @@
 		problem = filterProblem = '';
 		listOpen = false;
 		items = [];
+		text = api.searchText($searchOpen);
 		open = true;
 		onActivity();
 	}
@@ -343,14 +363,14 @@
 	}
 
 	function close() {
-		open = fading = false;
+		open = fading = typing = false;
 		window.clearTimeout(fadeTimer);
 	}
 
 	function onActivity() {
 		fading = false;
 		window.clearTimeout(fadeTimer);
-		if (!open || mouseOver) return;
+		if (!open || mouseOver || typing) return;
 		fadeTimer = window.setTimeout(() => {
 			fading = true;
 			fadeTimer = window.setTimeout(close, FADE_MS);
@@ -407,6 +427,7 @@
 		shieldChanges++;
 		if (untrack(() => line) !== 'job') hideLine();
 		items = [];
+		text = '';
 		count = 0;
 		countedAt = -Infinity;
 	});
@@ -453,17 +474,12 @@
 		if (altAlone) event.preventDefault(); // else some browsers go to their own menu
 	}
 
-	async function onAltUp(event: KeyboardEvent) {
+	function onAltUp(event: KeyboardEvent) {
 		if (event.key !== 'Alt' || !altAlone) return;
 		altAlone = false;
 		event.preventDefault();
-		const hasContent = () => hasShield || types.length > 0 || canPutBack;
-		if (!open && !canPutBack) {
-			// The number may not have been asked for yet
-			if (hasContent()) updateCount();
-			else await updateCount();
-		}
-		if (open || hasContent()) toggle();
+		if (!open && !canPutBack) updateCount(); // it may not have been asked for yet
+		toggle();
 	}
 
 	onMount(() => {
@@ -561,6 +577,26 @@
 			onscroll={onActivity}
 			onwheel={onActivity}
 		>
+			<form role="search" onsubmit={onSearch}>
+				<input
+					type="search"
+					id="search-text"
+					bind:value={text}
+					maxlength="200"
+					autocomplete="off"
+					autocapitalize="off"
+					spellcheck="false"
+					enterkeyhint="search"
+					aria-label={searchLabel}
+					placeholder={searchLabel}
+					onfocus={onTyping}
+					onblur={onTyping}
+					oninput={onActivity}
+				/>
+				<button type="submit" aria-label="Search" title="Search" disabled={!text.trim()} onmousedown={keepFocus}>
+					<Icon path={mdiMagnify} size="1.4rem" ariaHidden />
+				</button>
+			</form>
 			{#if hasShield}
 				<button
 					type="button"
@@ -659,6 +695,44 @@
 	}
 	#filter-menu {
 		touch-action: pan-y;
+	}
+	form {
+		position: relative;
+	}
+	/* At least 16px, or an iPhone zooms the page in */
+	#search-text {
+		width: 100%;
+		height: 2.75rem;
+		padding: 0 3rem 0 0.75rem;
+		border: 0;
+		border-radius: 0.5rem;
+		outline-offset: -2px;
+		appearance: none;
+		background: color-mix(in srgb, currentColor 14%, transparent);
+		color: inherit;
+		font-size: max(1rem, 16px);
+	}
+	#search-text::placeholder {
+		color: inherit;
+		opacity: 0.65;
+	}
+	#search-text:focus {
+		outline: 2px solid currentColor;
+	}
+	#search-text::-webkit-search-cancel-button {
+		display: none;
+	}
+	form button {
+		position: absolute;
+		inset: 0 0 0 auto;
+		display: grid;
+		place-items: center;
+		width: 2.75rem;
+		cursor: pointer;
+	}
+	form button:disabled {
+		cursor: default;
+		opacity: 0.5;
 	}
 	.switch {
 		display: flex;

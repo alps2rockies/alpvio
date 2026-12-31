@@ -26,11 +26,11 @@
 	import IndexLine from './index-line.svelte';
 	import IndexQuestion from './index-question.svelte';
 	import { galleryLayout, sizeSteps, stepOf, tilesBetween } from '$lib/constants/gallery';
-	import { galleryState, goBackTo, onStep, push, stayInGallery } from '$lib/hooks/galleryHistory';
+	import { galleryState, goBackTo, onStep, push, stayInGallery, type Step } from '$lib/hooks/galleryHistory';
 	import { MAC_NOTCH, RED_MS, TRASH_MS } from '$lib/constants/pinch';
 	import { configStore } from '$lib/stores/config.store';
 	import { saveSizes, setSize, sizeOf } from '$lib/stores/folderSizes';
-	import { deletingMany, favoritesAgain, galleryAtTop, galleryBars, galleryOpen, markChanged, holdingShield, inFavorites, photoDeleted, playingPhotos, removedPhotos, undoLineShown, videoPlaying, videosLeaving, videosOpen, viewedPhoto, viewedVideo, wheelTaken } from '$lib/stores/viewer.store';
+	import { deletingMany, favoritesAgain, galleryAtTop, galleryBars, galleryOpen, markChanged, holdingShield, inFavorites, photoDeleted, playingPhotos, removedPhotos, searchOpen, searchWanted, undoLineShown, videoPlaying, videosLeaving, videosOpen, viewedPhoto, viewedVideo, wheelTaken } from '$lib/stores/viewer.store';
 	import { Thumbnails } from './thumbnails';
 
 	const IDLE_MS = 10 * 60000; // without any input, the slideshow goes on
@@ -60,7 +60,8 @@
 
 	let folder: api.GalleryFolder = $state.raw({ path: [], folders: [], photos: [] });
 	let id = ''; // of the folder on screen, or empty for the top
-	let start = ''; // the favorite folder that was opened, if the way began there
+	let start = ''; // the favorite folder that was opened, or the one that a search has found, if the way began there
+	let trail: Step[] = []; // the way to the search that it was found with
 	let loaded = $state(false);
 	let message = $state('');
 	let request = 0;
@@ -74,7 +75,7 @@
 	const viewing = $derived(!!($viewedPhoto || $viewedVideo));
 	const thumbnails = new Thumbnails(videos);
 	// Their folders have sizes of their own
-	const sizeKey = (folder: string) => (videos ? `videos:${folder}` : folder);
+	const sizeKey = (folder: string) => (videos ? 'videos:' : '') + (api.isSearch(folder) ? 'search' : folder);
 
 	let list: HTMLElement;
 	let crumbs: HTMLElement;
@@ -106,7 +107,7 @@
 	const folderTiles = $derived(between(0));
 	const photoTiles = $derived(between(1));
 
-	async function show(wanted: string, keepPlace = false, from = start) {
+	async function show(wanted: string, keepPlace = false, from = start, before = trail) {
 		window.clearTimeout(retryTimer);
 		const current = ++request;
 		const isOld = () => stopped || current !== request;
@@ -123,12 +124,14 @@
 					: 'There are no favorites here yet. Press the symbol at the top left of a ' + word + ' or folder to add it.';
 				message =
 					problem ||
-					(wanted !== api.FAVORITES
+					(api.isSearch(wanted)
+						? nothingFound(wanted)
+						: wanted !== api.FAVORITES
 						? `There are no ${word}s here.`
 						: filter.length
 							? `Nothing is marked as ${filter.map((x) => favoriteType(x)?.name).join(' or ')}. The filter at the top left is on.`
 							: none);
-				if (looking) retryTimer = window.setTimeout(() => show(wanted, true, from), RETRY_MS);
+				if (looking) retryTimer = window.setTimeout(() => show(wanted, true, from, before), RETRY_MS);
 			}
 			const top = keepPlace ? list.scrollTop : (places.get(wanted) ?? 0);
 			if (!keepPlace && loaded) places.set(id, list.scrollTop);
@@ -136,13 +139,19 @@
 			const whole = answer.from && from === answer.from.id && answer.path[1]?.id !== from ? [answer.from] : [];
 			const way = [answer.path[0], ...whole, ...answer.path.slice(1)];
 			const at = from ? way.findIndex((x) => x.id === from) : -1;
-			const path = at < 0 ? answer.path : [way[0], { id: api.FAVORITES, name: 'Favorites' }, ...way.slice(at)];
+			const above = before.length ? before : [way[0], { id: api.FAVORITES, name: 'Favorites' }];
+			const path = at >= 0 ? [...above, ...way.slice(at)] : before.length && !from ? before : answer.path;
 			folder = { ...answer, path };
 			trashed = new Set([...trashed].filter((x) => x === deletingPhoto));
 			start = from;
+			trail = before;
 			$inFavorites = wanted === api.FAVORITES;
-			if (!keepPlace && (answer.total ?? 0) > answer.photos.length)
-				say(`Showing the first ${answer.photos.length.toLocaleString()} of ${answer.total!.toLocaleString()} ${word}s.`);
+			$searchOpen = api.isSearch(wanted) ? wanted : '';
+			const cut = [
+				[answer.folders.length, answer.totalFolders, 'folders'] as const,
+				[answer.photos.length, answer.total, `${word}s`] as const
+			].flatMap(([shown, total, what]) => ((total ?? 0) > shown ? `the first ${shown.toLocaleString()} of ${total!.toLocaleString()} ${what}` : []));
+			if (!keepPlace && cut.length) say(`Showing ${cut.join(' and ')}.`);
 			settledAt = performance.now();
 			if (id !== wanted) clearChosen();
 			else if (chosen.size) {
@@ -156,7 +165,7 @@
 			place(top);
 			if (!keepPlace) showBars();
 			crumbs.scrollLeft = crumbs.scrollWidth;
-			if (!list.contains(document.activeElement)) list.focus({ preventScroll: true });
+			if (!list.contains(document.activeElement) && document.activeElement?.id !== 'search-text') list.focus({ preventScroll: true });
 		} catch (err) {
 			if (isOld()) return;
 			// The slideshow asks for the token
@@ -174,16 +183,43 @@
 
 	// Folders open by going through the history, which has one entry for each folder of the path
 	function open(wanted: string) {
-		const from = $inFavorites ? wanted : start;
-		return push({ folder: wanted, start: from }).then(() => show(wanted, false, from));
+		const from = $inFavorites || $searchOpen ? wanted : start;
+		const before = trail;
+		return push({ folder: wanted, start: from, trail: before }).then(() => show(wanted, false, from, before));
 	}
+
+	const nothingFound = (search: string) =>
+		`${api.searchesFavorites(search) ? 'No favorite was' : 'Nothing was'} found for “${api.searchText(search)}”.` +
+		(api.searchesFavorites(search) && filter.length ? ' The filter at the top left is on.' : '');
+
+	/** Opens a page with what it finds, one step below the folder on screen, or in place of the search before it */
+	async function search(text: string) {
+		const top = [{ id: '', name: videos ? 'Videos' : 'All folders' }];
+		const above = trail.length ? trail.slice(0, -1) : folder.path.length ? folder.path : top;
+		const wanted = api.searchId(text, $inFavorites || api.searchesFavorites($searchOpen));
+		const before = [...above, { id: wanted, name: `Search: ${text}` }];
+		places.delete(wanted);
+		await goBackTo(above.length);
+		await push({ folder: wanted, trail: before });
+		await show(wanted, false, '', before);
+	}
+
+	let ready = false; // the gallery has its first entry in the history
+	$effect(() => {
+		const text = $searchWanted;
+		if (!text || !ready) return;
+		untrack(() => {
+			$searchWanted = '';
+			search(text);
+		});
+	});
 	const goUp = () => folder.path.length > 1 && goBackTo(folder.path.length - 1);
 	let leaving = false; // a folder that was deleted, and those above it with nothing else in them
 
 	function onHistory() {
-		const { gallery, folder: wanted = '', start: from = '' } = galleryState();
+		const { gallery, folder: wanted = '', start: from = '', trail: before = [] } = galleryState();
 		if (!gallery) stayInGallery();
-		else if (wanted !== id || from !== start) show(wanted, false, from);
+		else if (wanted !== id || from !== start || before.length !== trail.length) show(wanted, false, from, before);
 	}
 
 	// Another filter in the menu at the top left
@@ -195,7 +231,7 @@
 		const now = [filterNow, typesNow];
 		const [byFilter, byTypes] = now.map((x, i) => !!before.length && before[i] !== x);
 		before = now;
-		if (!byTypes && !(byFilter && untrack(() => $inFavorites))) return;
+		if (!byTypes && !(byFilter && untrack(() => $inFavorites || api.searchesFavorites($searchOpen)))) return;
 		untrack(() => {
 			clearChosen();
 			places.clear();
@@ -207,10 +243,10 @@
 	/** Goes to the favorites, or away from them */
 	async function toggleFavorites() {
 		if ($inFavorites) return goUp();
-		if (start) return goBackTo(2);
+		if (folder.path[1]?.id === api.FAVORITES) return goBackTo(2);
 		await goBackTo(1);
 		await push({ folder: api.FAVORITES });
-		show(api.FAVORITES, false, '');
+		show(api.FAVORITES, false, '', []);
 	}
 
 	async function toggleFlat() {
@@ -278,7 +314,7 @@
 
 	const typesInUse = $derived(favoriteTypes($configStore.favoriteTypes));
 	// It is no longer part of the favorites, but stays until they are opened again
-	const isLeaving = (mark: string) => $inFavorites && (!mark || (filter.length > 0 && !filter.includes(mark)));
+	const isLeaving = (mark: string) => ($inFavorites || api.searchesFavorites($searchOpen)) && (!mark || (filter.length > 0 && !filter.includes(mark)));
 
 	const chosenItems = $derived({
 		folders: chosen.size ? folder.folders.filter((x) => chosen.has(x.id)) : [],
@@ -529,6 +565,8 @@
 	let pointerOn = ''; // the bar that the mouse is on
 	let mouseAt = '';
 	const held = $derived(chosen.size > 0 || !!asking || !!indexing);
+	// Without enough tiles to reach the bottom of the window, nothing is gained by hiding the bar
+	const full = $derived(layout.height - below > height);
 	const topShown = $derived($galleryBars || held);
 	const zoomShown = $derived(zoomVisible || held);
 	const inUse = () =>
@@ -539,7 +577,7 @@
 		$galleryBars = true;
 		window.clearTimeout(topTimer);
 		if (byTouch) return;
-		topTimer = window.setTimeout(() => (pointerOn === 'top' || inUse() ? showTop() : ($galleryBars = false)), BARS_MS);
+		topTimer = window.setTimeout(() => (pointerOn === 'top' || !full || inUse() ? showTop() : ($galleryBars = false)), BARS_MS);
 	}
 
 	function showZoom() {
@@ -557,6 +595,10 @@
 	$effect(() => {
 		void held; // both when it begins and when it ends
 		untrack(showBars);
+	});
+
+	$effect(() => {
+		if (!full) untrack(showTop);
 	});
 
 	function onPointer(event: PointerEvent) {
@@ -590,7 +632,7 @@
 		if (down !== goingDown) turnedAt = before;
 		goingDown = down;
 		if (!down && (scrolled < above || turnedAt - scrolled > BARS_SCROLL)) showTop();
-		else if (down && scrolled - turnedAt > BARS_SCROLL && scrolled > BARS_SCROLL && !inUse()) $galleryBars = false;
+		else if (down && scrolled - turnedAt > BARS_SCROLL && scrolled > BARS_SCROLL && full && !inUse()) $galleryBars = false;
 		// The slider shows both ways, and for a moment after that. At the top it stays, like when a folder opens.
 		showZoom();
 		if (scrolled > BARS_SCROLL) zoomTimer = window.setTimeout(() => (inUse() ? undefined : (zoomVisible = false)), BARS_MS);
@@ -887,15 +929,19 @@
 		const touches = ['touchstart', 'touchmove', 'touchend', 'touchcancel'] as const;
 		for (const name of touches) window.addEventListener(name, onTouch, { capture: true, passive: false });
 		onInput();
-		const { gallery, folder: before, start: from } = galleryState();
-		// The shield has changed. The favorites stay open.
-		const favorites = !!gallery && (before === api.FAVORITES || !!from);
+		const { gallery, folder: before, start: from, trail: way } = galleryState();
+		// The shield has changed. The favorites stay open, but not a search.
+		const favorites = !!gallery && (way?.length ? way[1]?.id === api.FAVORITES : before === api.FAVORITES || !!from);
 		const again = !!gallery && !favorites && $favoritesAgain;
 		$favoritesAgain = false;
 		if (gallery) goBackTo(favorites ? 2 : 1);
 		else push({ folder: '' });
 		if (again) push({ folder: api.FAVORITES });
-		show(favorites || again ? api.FAVORITES : '');
+		ready = true;
+		const text = $searchWanted;
+		$searchWanted = '';
+		if (text) search(text);
+		else show(favorites || again ? api.FAVORITES : '');
 		watchCache();
 		api.getRights().then((rights) => {
 			if (stopped) return;
@@ -907,6 +953,7 @@
 		return () => {
 			stopped = true;
 			$inFavorites = $galleryAtTop = false;
+			$searchOpen = '';
 			$viewedVideo = undefined;
 			stopSteps();
 			for (const name of inputs) window.removeEventListener(name, onInput, true);

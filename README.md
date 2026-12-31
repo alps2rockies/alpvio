@@ -255,6 +255,11 @@ It needs the access token but not the admin password.
 
 The magnifying glass at the top left sets what this screen shows. A dot on it means that a filter is on where you are.
 
+- **Search:** type part of a name and press Enter. The results open in the gallery, folders first, and Back returns to where you were.
+  - It looks through all photo sources that are on, also from inside a folder. On the Videos page, it looks through the videos, and on the favorites page only through favorites, there also with "Show only".
+  - Capitals and accents make no difference. With several words, all of them have to be in the name.
+  - The name of a [favorite](#favorites) type in use, such as Travel, also finds everything marked with it.
+  - With the shield on, it only looks in the default source. It shows up to 5,000 folders and 5,000 files, and says how many there are.
 - **Only show the default source** is [the shield](#the-shield). Its row is red while it is off.
 - **Show only** has a switch for each type of [favorites](#favorites) in use, in the slideshow and on the favorites page. See [Filter by type](#filter-by-type).
 - **Deleted media** is there if there is something to [put back](#delete-photos-and-videos).
@@ -303,7 +308,8 @@ slideshow. While the opening picture shows, a button at the top opens the other 
 - **Size:** pinch, Ctrl and scroll wheel, + and -, or the slider at the bottom right. Each screen remembers it for up to 1,000 folders. Other folders use the size of the one above.
 - **Names:** the "i" beside the slider, or I. On touch screens, the symbols for favorites and the trash cans go with them.
 - **Controls:** with a mouse, they hide 1.6 seconds after it stops, and the bar shows near the top. On a touch screen, the bar hides when you scroll down, and comes back when you scroll up or
-  tap an empty spot. The slider and "i" show while you scroll. All of them stay while something is selected.
+  tap an empty spot. The slider and "i" show while you scroll. All of them stay while something is selected. The bar also stays while the
+  tiles don't reach the bottom of the window.
 
 #### Select several
 
@@ -327,7 +333,8 @@ If there are [video folders](#photo-and-video-folders), a clapperboard at the to
 folders can't be indexed or deleted as a whole. Each video shows its length. The slideshow never plays videos.
 
 At the bottom are pause, the bar, the volume and full screen. At the top are the "i" for the file name, the symbol for favorites, the trash can and
-close. The arrows at the sides go to the next or previous video of the folder.
+close. The arrows at the sides go to the next or previous video of the folder. On a touch screen, all of them show and hide together, and play and pause is
+in the middle.
 
 | Input | What it does |
 | --- | --- |

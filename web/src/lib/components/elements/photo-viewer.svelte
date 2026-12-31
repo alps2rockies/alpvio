@@ -16,7 +16,7 @@
 	import { configStore } from '$lib/stores/config.store';
 	import { authSecretStore, clientIdentifierStore, playDelayStore, playTransitionStore } from '$lib/stores/persist.store';
 	import { shieldPending } from '$lib/stores/shield.store';
-	import { galleryOpen, markChanged, inFavorites, namesHeld, playingPhotos, removedPhotos, videoControls, viewedPhoto, viewedVideo, wheelTaken, type ViewedPhoto } from '$lib/stores/viewer.store';
+	import { galleryOpen, markChanged, inFavorites, namesHeld, playingPhotos, removedPhotos, searchOpen, videoControls, viewedPhoto, viewedVideo, wheelTaken, type ViewedPhoto } from '$lib/stores/viewer.store';
 
 	const LONG_PRESS_MS = 500;
 	const LONG_PRESS_MOVE = 10; // in pixels. More is not a press but a swipe.
@@ -121,7 +121,7 @@
 	let preview: Preview | undefined = $state.raw(); // a small copy, over the photo that is open
 	let position = $state(''); // such as 37 of 412
 
-	const lookAround = (id: string) => api.getPhotoAround(id, !$galleryOpen ? 'filter' : $inFavorites ? 'favorites' : 'folder');
+	const lookAround = (id: string) => api.getPhotoAround(id, !$galleryOpen ? 'filter' : $searchOpen || ($inFavorites ? 'favorites' : 'folder'));
 
 	let mark: string | undefined = $state(); // the type of favorite that it is or empty for none, once it is known
 
@@ -1227,6 +1227,7 @@
 	}
 
 	function onKey(event: KeyboardEvent) {
+		if ((event.target as Element | null)?.id === 'search-text') return; // the text is not for the photo
 		if (!$viewedPhoto) return openFocused(event);
 		tabbed = event.key === 'Tab' || (tabbed && !!(event.target as Element | null)?.closest?.('[data-deleted-photos]'));
 		if (event.key === ' ') {

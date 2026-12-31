@@ -790,8 +790,8 @@
 			id="gallery-button"
 			class:fading={fading && !$galleryOpen}
 			class="fixed top-3 right-[3.75rem] z-200 grid size-[2.1rem] cursor-pointer place-items-center rounded-lg bg-frame-secondary/50 text-frame-primary before:absolute before:-inset-[0.45rem] hover:bg-frame-secondary/80"
-			aria-label={$galleryOpen ? 'Back to the slideshow' : 'Gallery'}
-			title={$galleryOpen ? 'Back to the slideshow' : 'Gallery'}
+			aria-label={$galleryOpen ? 'Slideshow' : 'Gallery'}
+			title={$galleryOpen ? 'Slideshow' : 'Gallery'}
 			onclick={toggleGallery}
 		>
 			<Icon path={$galleryOpen ? pictureFrame : mdiImageMultipleOutline} size="1.4rem" ariaHidden />

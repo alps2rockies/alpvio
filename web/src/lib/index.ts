@@ -75,17 +75,26 @@ export interface GalleryFolder {
 	/** The cover is the id of a photo. The source is only there if another folder has the same name. */
 	folders: GalleryItem<{ count: number; cover: string; source?: string }>[];
 	photos: GalleryItem[];
-	total?: number; // of the photos in the favorites, which can be more than are listed
+	total?: number; // of the photos in the favorites or found by a search, which can be more than are listed
+	totalFolders?: number; // the same for the folders that a search has found
 }
 
 type GalleryItem<T = object> = T & {
 	id: string;
 	name: string;
 	mark: string; // the type of favorite that it is, or empty
-	where?: string; // its path, in the favorites
+	where?: string; // its path, in the favorites and in what a search has found
 };
 
 export const FAVORITES = 'favorites'; // stands for the id of a folder
+
+// So does the text of a search after one of these. It looks through everything, or only through the favorites.
+const SEARCH = 'search:';
+const SEARCH_FAVORITES = 'search-favorites:';
+export const searchId = (text: string, inFavorites: boolean) => (inFavorites ? SEARCH_FAVORITES : SEARCH) + text;
+export const isSearch = (id: string) => id.startsWith(SEARCH) || searchesFavorites(id);
+export const searchesFavorites = (id: string) => id.startsWith(SEARCH_FAVORITES);
+export const searchText = (id: string) => (isSearch(id) ? id.slice(id.indexOf(':') + 1) : '');
 
 // The videos have folders and favorites of their own, which are used in the same way
 const kindOf = (videos: boolean): Record<string, string> => (videos ? { kind: 'videos' } : {});
@@ -174,8 +183,8 @@ export interface PhotoAround {
 	destructive: boolean; // photos can be deleted, by those who are signed in
 }
 
-/** Beside it in its folder, there only those that the filter shows, or in the list of favorites */
-export const getPhotoAround = async (id: string, among: 'folder' | 'filter' | 'favorites' = 'folder', videos = false): Promise<PhotoAround> => {
+/** Beside it in its folder, there only those that the filter shows, in the list of favorites, or in a search with this id */
+export const getPhotoAround = async (id: string, among = 'folder', videos = false): Promise<PhotoAround> => {
 	const query = new URLSearchParams({ clientIdentifier: get(clientIdentifierStore), among, ...kindOf(videos) });
 	const res = await fetch(`/api/Asset/${encodeURIComponent(id)}/Beside?${query}`, {
 		headers: { Authorization: 'Bearer ' + get(authSecretStore) }

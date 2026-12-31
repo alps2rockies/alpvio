@@ -8,10 +8,16 @@ import { derived, get } from 'svelte/store';
  * browser, and so does a photo that is open there. So all ways to go back lead one step up: the button
  * of the browser, the one on a mouse, and the gesture on Android. At the top, they stay there.
  */
+export interface Step {
+	id: string;
+	name: string;
+}
+
 export interface GalleryState {
 	gallery?: number; // entries that belong to the gallery, up to this one
 	folder?: string;
-	start?: string; // the favorite folder that the way to it begins with
+	start?: string; // the favorite folder, or the one that a search has found, that the way to it begins with
+	trail?: Step[]; // the way to that search, which is the last one of them
 	photo?: boolean; // or a video
 }
 
@@ -60,7 +66,10 @@ export function followGallery() {
 		derived([viewedPhoto, viewedVideo], ([photo, video]) => photo ?? video).subscribe((photo) => {
 			if (!!photo === hadPhoto) return;
 			hadPhoto = !!photo;
-			if (photo && get(galleryOpen)) push({ folder: galleryState().folder, start: galleryState().start, photo: true });
+			if (photo && get(galleryOpen)) {
+				const { folder, start, trail } = galleryState();
+				push({ folder, start, trail, photo: true });
+			}
 			else if (!photo) inTurn(() => (galleryState().photo ? pop(1) : undefined));
 		})
 	];

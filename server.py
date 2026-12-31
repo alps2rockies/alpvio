@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Alpvio: serves the ImmichFrame slideshow UI from a folder tree (GPL-3.0)."""
-import argparse, errno, hashlib, hmac, io, json, math, mimetypes, os, random, re, secrets, shutil, stat, subprocess, sys, threading, time, uuid
+import argparse, errno, hashlib, hmac, io, json, math, mimetypes, os, random, re, secrets, shutil, stat, subprocess, sys, threading, time, unicodedata, uuid
 from collections import Counter, OrderedDict
 from contextlib import contextmanager
 from datetime import datetime
@@ -63,6 +63,7 @@ class Library:
         self.changes = 0  # counts up whenever there are other photos or sources
         self.moved = {}  # (source, id): file, or None if it was deleted, for changes made during a scan, which may have missed them
         self.neighbors = OrderedDict()  # folder: (time of the scan, sorted ids), for the last few
+        self.found = OrderedDict()  # the last few searches, as in find_named, for going through the photos of one
         self.deleting = threading.Lock()  # one at a time
         self.plans = OrderedDict()  # id: what a screen asked about, until it is deleted. Only the last few.
         self.jobs = {}  # the last or current work on many files, see start_job
@@ -214,11 +215,12 @@ class Library:
                 return name, found[key]
         raise ValueError(f"That {self.WORD} isn't there anymore")
 
-    def beside(self, key, default_only, favorites=None, wanted=()):
+    def beside(self, key, default_only, favorites=None, wanted=(), search=None):
         """The photos before and after this one in its folder, by file name. After the last comes the first.
 
         With `favorites`, which is whether their folders are taken apart, it is in the list of favorites.
         With `wanted`, there are only photos of these types of favorites, unless none are.
+        With `search`, it is in what was found with that text, among the favorites if `favorites` is given too.
         """
         source, path = self.find(key, default_only)
         folder = os.path.normpath(os.path.dirname(path))
@@ -241,10 +243,13 @@ class Library:
         playing = self.playable_favorites(default_only, wanted) if wanted else ()
         if playing:
             ids = [k for k in ids if k in playing or k == key]
-        if favorites is not None:
-            marked = self.list_favorites(default_only, favorites, wanted or self.types)[0]
-            if key in marked:  # or it was taken out of them meanwhile
-                ids = marked
+        listed = ()
+        if search is not None:
+            listed = self.find_named(search, default_only, favorites, wanted)[1]
+        elif favorites is not None:
+            listed = self.list_favorites(default_only, favorites, wanted or self.types)[0]
+        if key in listed:  # or it was taken out of them meanwhile
+            ids = listed
         if key in ids:
             at = ids.index(key)
         else:  # vanished meanwhile, so where it would be
@@ -365,22 +370,115 @@ class Library:
         """The favorite folders and photos, or with `flat` all photos of both. Shaped like a folder of the gallery."""
         types = wanted or self.types
         ids, total = self.list_favorites(default_only, flat, types)
-        folders, photos = [], []
+        folders = []
         with self.lock:
             names = [x for x in self.visible(default_only) if self.folders_in.get(x)]
             for key, address in list(self.favorites.folders.items()) if not flat else ():
                 source, _, inside = address.partition("/")
                 if source in names and inside in self.tree(source).counts and self.favorites.types.get(key) in types:
                     folders.append({**self.folder_tile(source, self.tree(source), inside), "where": readable(address.strip("/"))})
-            for key in ids:
-                source = next((x for x in names if key in self.sources[x]), None)
-                if source:  # or it was deleted meanwhile
-                    path = self.sources[source][key]
-                    photos.append({"id": key, "name": readable(os.path.basename(path)), "mark": self.mark_of(key),
-                                   "where": readable(source + path[len(str(self.roots[source])):].replace(os.sep, "/"))})
+            photos = self.photo_tiles(ids, names)
         folders.sort(key=lambda x: (natural(x["name"]), natural(x["where"])))
         return {"path": [{"id": "", "name": self.TOP}, {"id": FAVORITES, "name": "Favorites"}], "folders": folders, "photos": photos,
                 "total": total}
+
+    def photo_tiles(self, ids, names):
+        """These photos with their places, for a page with photos of many folders. Needs the lock."""
+        tiles = []
+        for key in ids:
+            source = next((x for x in names if key in self.sources[x]), None)
+            if source:  # or it was deleted meanwhile
+                path = self.sources[source][key]
+                tiles.append({"id": key, "name": readable(os.path.basename(path)), "mark": self.mark_of(key),
+                              "where": readable(source + path[len(str(self.roots[source])):].replace(os.sep, "/"))})
+        return tiles
+
+    def browse_found(self, page, text, default_only, flat=None, wanted=()):
+        """The folders and photos whose name has all words of the text, and those of a type of favorite that is
+        called that. Shaped like a folder of the gallery, with `page` as its id.
+
+        It looks through everything that this screen may show, or with `flat`, which is whether their folders are
+        taken apart, only through the favorites, there only those of the types in `wanted` if there are any.
+        """
+        places, ids, total = self.find_named(text, default_only, flat, wanted)
+        with self.lock:
+            names = [x for x in self.visible(default_only) if self.folders_in.get(x)]
+            folders = [{**self.folder_tile(source, self.tree(source), inside), "where": readable(f"{source}/{inside}".strip("/"))}
+                       for source, inside in places[:FOUND_SHOWN] if source in names and inside in self.tree(source).counts]
+            photos = self.photo_tiles(ids, names)
+        return {"path": [{"id": "", "name": self.TOP}, {"id": page, "name": f"Search: {text}"}], "folders": folders, "photos": photos,
+                "total": total, "totalFolders": len(places)}
+
+    def find_named(self, text, default_only, flat=None, wanted=()):
+        """What browse_found shows: (source, path inside it) of all folders by name, the ids of the first photos by
+        folder and file name, and how many photos there are. Nothing on disk is read."""
+        words = plain(text).split()
+        allowed = wanted or self.types
+        cached_as = (text, default_only, flat, allowed)
+        with self.lock:
+            stamp = (self.favorites.version, self.changes, tuple(self.types))
+            known = self.found.get(cached_as)
+            if known and known[0] == stamp:
+                return known[1:]
+            names = [x for x in self.visible(default_only) if self.folders_in.get(x)]
+            types = {x for x in allowed if words and all(any(part.startswith(word) for part in plain(TYPE_NAMES[x]).split()) for word in words)}
+            type_of = {k: x for k, x in self.favorites.types.items() if x in (allowed if flat is not None else types)}
+            if flat is None:
+                places = [(source, inside) for source in names for inside in self.tree(source).counts]
+                folder_ids = {source: self.tree(source).ids for source in names}
+                groups = {(source, inside): ids for source in names for inside, ids in self.folders_in[source].items()}
+                files = {source: self.sources[source] for source in names}
+                of_type = {}
+            else:
+                places, folder_ids = [], {source: self.tree(source).ids for source in names}
+                for key, address in self.favorites.folders.items() if not flat else ():
+                    source, _, inside = address.partition("/")
+                    if source in names and inside in self.tree(source).counts and key in type_of:
+                        places.append((source, inside))
+                groups = {place: list(group) for place, group in self.group_favorites(default_only, flat, allowed).items()}
+                files = {source: self.sources[source] for source in names}
+                # Those in marked folders are of their type too, like on the page
+                of_type = self.group_favorites(default_only, flat, types) if types else {}
+        if not words:
+            return [], [], 0
+
+        def is_named(name):
+            name = plain(name)
+            return all(word in name for word in words)
+        folders = [(source, inside) for source, inside in places
+                   if is_named(inside.rpartition("/")[2] or source) or type_of.get(folder_ids[source][inside]) in types]
+        folders.sort(key=lambda x: (natural(x[1].rpartition("/")[2] or x[0]), natural(x[0]), natural(x[1])))
+        found, total = {}, 0
+        marked = {k for k, x in type_of.items() if x in types}
+        for place, ids in groups.items():
+            known, group = files[place[0]], {}
+            typed = of_type.get(place, ()) if flat is not None else marked
+            paths = [known.get(key) for key in ids]
+            # Quicker than each name by itself, because most folders have nothing
+            together = plain("\n".join(x[x.rfind(os.sep) + 1:] for x in paths if x))
+            by_name = all(word in together for word in words)
+            for key, path in zip(ids, paths) if by_name or typed else ():
+                if path and (key in typed or (by_name and is_named(path[path.rfind(os.sep) + 1:]))):
+                    group[key] = path
+            if group:
+                found[place] = group
+                total += len(group)
+        result = (stamp, folders, self.in_order(found, FOUND_SHOWN), total)
+        with self.lock:
+            self.found[cached_as] = result
+            while len(self.found) > 4:
+                self.found.popitem(last=False)
+        return result[1:]
+
+    @staticmethod
+    def in_order(groups, limit):
+        """The ids of the first photos by folder and file name, from groups as in group_favorites"""
+        ids = []
+        for group in sorted(groups, key=lambda x: (natural(x[0]), [natural(part) for part in x[1].split("/")])):
+            if len(ids) >= limit:
+                break
+            ids += sorted(groups[group], key=lambda k: natural(os.path.basename(groups[group][k])))
+        return ids[:limit]
 
     def list_favorites(self, default_only, flat, types):
         """The ids of favorite photos by folder and file name, with `flat` also of those in favorite folders, and how many there are."""
@@ -390,12 +488,7 @@ class Library:
             if known and known[0] == stamp:
                 return known[1:]
             groups = self.group_favorites(default_only, flat, types)
-        ids, total = [], sum(map(len, groups.values()))
-        for group in sorted(groups, key=lambda x: (natural(x[0]), [natural(part) for part in x[1].split("/")])):
-            if len(ids) >= FAVORITES_SHOWN:
-                break
-            ids += sorted(groups[group], key=lambda k: natural(os.path.basename(groups[group][k])))
-        result = (stamp, ids[:FAVORITES_SHOWN], total)
+        result = (stamp, self.in_order(groups, FAVORITES_SHOWN), sum(map(len, groups.values())))
         with self.lock:
             self.keep(self.favorite_ids, (flat, default_only, types), result)
         return result[1:]
@@ -942,6 +1035,13 @@ def natural(name):
     return [(0, int(part), "") if part.isdecimal() else (1, 0, part) for part in re.split(r"(\d+)", name.lower()) if part], name
 
 
+def plain(text):
+    """For searching: capitals and accents make no difference."""
+    if text.isascii():
+        return text.lower()
+    return "".join(x for x in unicodedata.normalize("NFKD", text.casefold()) if not unicodedata.combining(x))
+
+
 def version_of(path):
     """Changes when a file does, or is empty if it can't be read."""
     try:
@@ -966,6 +1066,12 @@ FAVORITE_TYPES = ("favorite", "architecture", "animals", "events", "food", "jewe
 OLD_TYPES = {"auto": "transportation"}  # from older versions, and what they are now
 MOST_TYPES = 7  # of those that can be in use
 FAVORITES_SHOWN = 50_000  # more would be too much for a browser
+# What a search finds them by. The same names as on the screens.
+TYPE_NAMES = {x: {"food": "Food & Drink", "shoes": "Fashion"}.get(x, x.capitalize()) for x in FAVORITE_TYPES}
+# These stand for the id of a folder too, with the text after them: a search in everything, or only in the favorites
+SEARCH, SEARCH_FAVORITES = "search:", "search-favorites:"
+FOUND_SHOWN = 5_000  # folders, and as many photos
+LONGEST_SEARCH = 200  # characters
 
 
 class Favorites:
@@ -2163,6 +2269,16 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
             """The same for the favorites page of the gallery, which has no switch for the first type"""
             return tuple(x for x in self.wanted(client) if x != FAVORITE_TYPES[0])
 
+        def search_in(self, page, client):
+            """The text of a page with search results, and where it looks, for find_named. None for any other page."""
+            for start in (SEARCH, SEARCH_FAVORITES):
+                if page.startswith(start):
+                    text = page[len(start):].strip()[:LONGEST_SEARCH]
+                    if start == SEARCH:
+                        return text, None, ()
+                    return text, self.config_for(client)["favoritesFlat"], self.wanted_on_page(client)
+            return None
+
         def default_only(self, client):
             return library.has_shield() and devices.settings(client).get("defaultOnly", False)
 
@@ -2517,6 +2633,9 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                     try:
                         if folder == FAVORITES:
                             return self.json(shown.browse_favorites(shielded, self.config_for(client)["favoritesFlat"], self.wanted_on_page(client)))
+                        if search := self.search_in(folder, client):
+                            text, flat, wanted = search
+                            return self.json(shown.browse_found(folder, text, shielded, flat, wanted))
                         return self.json(shown.browse(folder, shielded))
                     except ValueError as error:
                         return self.send(str(error).encode(), "text/plain", 404)
@@ -2531,7 +2650,10 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                             among = parse_qs(url.query).get("among", [""])[0]
                             flat = self.config_for(client)["favoritesFlat"] if among == "favorites" else None
                             wanted = {"favorites": self.wanted_on_page, "filter": self.wanted}.get(among, lambda _: ())(client)
-                            beside = shown.beside(parts[2], self.default_only(client), flat, wanted)
+                            text = None
+                            if search := self.search_in(among, client):
+                                text, flat, wanted = search
+                            beside = shown.beside(parts[2], self.default_only(client), flat, wanted, text)
                         except ValueError as error:
                             return self.send(str(error).encode(), "text/plain", 404)
                         return self.json({**beside, "destructive": settings["destructive"]})
