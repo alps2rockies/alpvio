@@ -11,6 +11,8 @@
 		mdiHeartOutline,
 		mdiImageBrokenVariant,
 		mdiInformationVariant,
+		mdiMovieOffOutline,
+		mdiMovieOpenOutline,
 		mdiPlay,
 		mdiTrashCanOutline
 	} from '@mdi/js';
@@ -18,6 +20,8 @@
 	import MarkMenu from './mark-menu.svelte';
 	import { favoriteType, favoriteTypes, markLabel, nextMark, pageFilter } from '$lib/constants/favorites';
 	import Icon from '../elements/icon.svelte';
+	import VideoPlayer from '../elements/video-player.svelte';
+	import { canPlay, lengthText } from '$lib/constants/video';
 	import DeleteQuestion from './delete-question.svelte';
 	import IndexLine from './index-line.svelte';
 	import IndexQuestion from './index-question.svelte';
@@ -26,7 +30,7 @@
 	import { MAC_NOTCH, RED_MS, TRASH_MS } from '$lib/constants/pinch';
 	import { configStore } from '$lib/stores/config.store';
 	import { saveSizes, setSize, sizeOf } from '$lib/stores/folderSizes';
-	import { deletingMany, favoritesAgain, galleryAtTop, galleryBars, galleryOpen, markChanged, holdingShield, inFavorites, photoDeleted, playingPhotos, removedPhotos, undoLineShown, viewedPhoto, wheelTaken } from '$lib/stores/viewer.store';
+	import { deletingMany, favoritesAgain, galleryAtTop, galleryBars, galleryOpen, markChanged, holdingShield, inFavorites, photoDeleted, playingPhotos, removedPhotos, undoLineShown, videoPlaying, videosOpen, viewedPhoto, viewedVideo, wheelTaken } from '$lib/stores/viewer.store';
 	import { Thumbnails } from './thumbnails';
 
 	const IDLE_MS = 10 * 60000; // without any input, the slideshow goes on
@@ -64,7 +68,13 @@
 	let retryTimer: number | undefined;
 	const places = new Map<string, number>(); // how far each folder was scrolled
 
-	const thumbnails = new Thumbnails();
+	// It starts over when this changes
+	const videos = $videosOpen;
+	const word = videos ? 'video' : 'photo';
+	const viewing = $derived(!!($viewedPhoto || $viewedVideo));
+	const thumbnails = new Thumbnails(videos);
+	// Their folders have sizes of their own
+	const sizeKey = (folder: string) => (videos ? `videos:${folder}` : folder);
 
 	let list: HTMLElement;
 	let crumbs: HTMLElement;
@@ -81,8 +91,9 @@
 	const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
 	const isNarrow = $derived(width <= 640);
 	const secondRow = $derived(isNarrow && (chosenCount > 0 || $inFavorites));
+	const hasButton = $derived(videos || $configStore.hasVideos === true); // for the videos
 	// The text about the cache is in the middle, unless the buttons at the right reach that far, in rem
-	const taken = $derived(isNarrow ? 9 : 13.2 + ($inFavorites ? 11.4 : 0) + (chosenCount ? 20.8 : 0));
+	const taken = $derived(isNarrow ? 9 + (hasButton ? 2.2 : 0) : 13.2 + (hasButton ? 6 : 0) + ($inFavorites ? 11.4 : 0) + (chosenCount ? 20.8 : 0));
 	const crowded = $derived(isNarrow || width / 2 + 8.8 * rem > width - taken * rem);
 	const above = $derived(((secondRow ? 2.8 : 0) + 3.6) * rem);
 	const below = 5 * rem;
@@ -100,20 +111,20 @@
 		const current = ++request;
 		const isOld = () => stopped || current !== request;
 		try {
-			const answer = await api.getGalleryFolder(wanted);
+			const answer = await api.getGalleryFolder(wanted, videos);
 			if (isOld()) return;
 			message = '';
 			leaving = false;
 			if (!answer.folders.length && !answer.photos.length) {
-				const { problem, looking } = await api.getProblem();
+				const { problem, looking } = await api.getProblem(videos);
 				if (isOld()) return;
 				const none = $configStore.defaultOnly
 					? 'There are no favorites to show here.'
-					: 'There are no favorites here yet. Press the symbol at the top left of a photo or folder to add it.';
+					: 'There are no favorites here yet. Press the symbol at the top left of a ' + word + ' or folder to add it.';
 				message =
 					problem ||
 					(wanted !== api.FAVORITES
-						? 'There are no photos here.'
+						? `There are no ${word}s here.`
 						: filter.length
 							? `Nothing is marked as ${filter.map((x) => favoriteType(x)?.name).join(' or ')}. The filter at the top left is on.`
 							: none);
@@ -131,14 +142,14 @@
 			start = from;
 			$inFavorites = wanted === api.FAVORITES;
 			if (!keepPlace && (answer.total ?? 0) > answer.photos.length)
-				say(`Showing the first ${answer.photos.length.toLocaleString()} of ${answer.total!.toLocaleString()} photos.`);
+				say(`Showing the first ${answer.photos.length.toLocaleString()} of ${answer.total!.toLocaleString()} ${word}s.`);
 			settledAt = performance.now();
 			if (id !== wanted) clearChosen();
 			else if (chosen.size) {
 				const there = new Set([...answer.folders, ...answer.photos].map((x) => x.id));
 				chosen = new Set([...chosen].filter((x) => there.has(x)));
 			}
-			if (id !== wanted || !loaded) size = sizeOf(answer.path.map((x) => x.id)) ?? $configStore.gallerySize ?? 8;
+			if (id !== wanted || !loaded) size = sizeOf(answer.path.map((x) => sizeKey(x.id))) ?? $configStore.gallerySize ?? 8;
 			id = wanted;
 			loaded = true;
 			await tick();
@@ -202,6 +213,12 @@
 		show(api.FAVORITES, false, '');
 	}
 
+	/** Goes to the videos, or back to the photos. This page then starts over. */
+	async function toggleVideos() {
+		await goBackTo(1);
+		$videosOpen = !videos;
+	}
+
 	async function toggleFlat() {
 		flat = !flat;
 		try {
@@ -246,7 +263,7 @@
 		window.clearTimeout(redTimer);
 		redTimer = window.setTimeout(() => (justMarked = new Set()), RED_MS);
 		try {
-			await api.markFavorites(folders, photos, mark);
+			await api.markFavorites(folders, photos, mark, videos);
 			return true;
 		} catch (err) {
 			// Unless they were clicked again meanwhile
@@ -640,7 +657,7 @@
 		const wanted = Math.max(0, Math.min(steps.length - 1, from + change));
 		if (wanted === step) return;
 		keepMiddle(() => (size = steps[wanted]));
-		setSize(id, size);
+		setSize(sizeKey(id), size);
 		saveSoon();
 	}
 
@@ -665,7 +682,7 @@
 		saveTimer = undefined;
 		saveSizes();
 		// The size at the top is also for folders that have none, in case this browser forgets them
-		const top = sizeOf(['']) ?? $configStore.gallerySize;
+		const top = (videos ? undefined : sizeOf([''])) ?? $configStore.gallerySize;
 		if (top === $configStore.gallerySize && names === ($configStore.galleryNames !== false)) return;
 		try {
 			configStore.ps(await api.saveDeviceSettings({ gallerySize: top, galleryNames: names }));
@@ -677,7 +694,7 @@
 	// The wheel scrolls, and with Control it zooms. Pinching on a touchpad arrives as that too, in small steps.
 	let turned = 0;
 	function onWheel(event: WheelEvent) {
-		if (!event.ctrlKey || $viewedPhoto || $wheelTaken || inMenu(event)) return;
+		if (!event.ctrlKey || viewing || $wheelTaken || inMenu(event)) return;
 		event.preventDefault(); // or the browser would zoom the page
 		const isMouse =
 			event.deltaMode !== WheelEvent.DOM_DELTA_PIXEL || Math.abs(event.deltaY) >= 30 || event.deltaY % MAC_NOTCH === 0;
@@ -703,7 +720,7 @@
 			used = false;
 			canGoUp = step === steps.length - 1;
 		}
-		if ($viewedPhoto || $holdingShield) used = true;
+		if (viewing || $holdingShield) used = true;
 		if (event.touches.length > 1) stopHold();
 		onSwipe(event);
 		onTwoFingerTap(event);
@@ -798,7 +815,7 @@
 
 	function onKey(event: KeyboardEvent) {
 		showBars();
-		if ($viewedPhoto || asking || indexing || event.defaultPrevented || inMenu(event)) return;
+		if (viewing || asking || indexing || event.defaultPrevented || inMenu(event)) return;
 		if (event.key.startsWith('Arrow')) return event.stopPropagation(); // they scroll, and aren't for the slideshow
 		if (event.ctrlKey || event.altKey || event.metaKey) return;
 		if (event.key === ' ') {
@@ -820,13 +837,13 @@
 	}
 
 	$effect(() =>
-		galleryAtTop.set(loaded && !chosen.size && !asking && !indexing && ($inFavorites || folder.path.length < 2))
+		galleryAtTop.set(loaded && !chosen.size && !asking && !indexing && !$viewedVideo && ($inFavorites || folder.path.length < 2))
 	);
 
 	let idleTimer: number | undefined;
 	function onInput() {
 		window.clearTimeout(idleTimer);
-		idleTimer = window.setTimeout(() => ($playingPhotos ? onInput() : ($galleryOpen = false)), IDLE_MS);
+		idleTimer = window.setTimeout(() => ($playingPhotos || $videoPlaying ? onInput() : ($galleryOpen = false)), IDLE_MS);
 	}
 
 	// Buttons don't take the focus, so that the space bar stays for scrolling
@@ -845,7 +862,10 @@
 			if (current === `${photo} ${copy}`) return;
 			current = `${photo} ${copy}`;
 			const before = cancel;
-			cancel = thumbnails.want(photo, copy, isVisible, (url) => {
+			cancel = thumbnails.want(photo, copy, isVisible, (url, format) => {
+				const length = place.querySelector<HTMLElement>('.length');
+				if (length && format?.length) length.textContent = lengthText(format.length);
+				if (length && format && !canPlay(format)) place.dataset.unplayable = format.name ?? '';
 				if (url) image.src = url;
 				else if (!image.src) place.dataset.broken = '';
 			});
@@ -879,7 +899,7 @@
 		show(favorites || again ? api.FAVORITES : '');
 		watchCache();
 		api.getRights().then((rights) => {
-			if (stopped) return;
+			if (stopped || videos) return; // which can't be deleted or indexed
 			({ signedIn, canDelete } = rights);
 			if (signedIn) indexLine.resume();
 		});
@@ -887,6 +907,7 @@
 		return () => {
 			stopped = true;
 			$inFavorites = $galleryAtTop = false;
+			$viewedVideo = undefined;
 			stopSteps();
 			for (const name of inputs) window.removeEventListener(name, onInput, true);
 			window.removeEventListener('keydown', onKey, true);
@@ -966,7 +987,7 @@
 	>
 		<div class="relative" style="height: {layout.height}px">
 			{#if heading}
-				{#each ['Favorite Folders', 'Favorite Photos'] as title, i (title)}
+				{#each ['Favorite Folders', videos ? 'Favorite Videos' : 'Favorite Photos'] as title, i (title)}
 					{#if layout.sections[i].count}
 						<h2 style="top: {layout.sections[i].top - heading}px; height: {heading}px">{title}</h2>
 					{/if}
@@ -1033,12 +1054,21 @@
 					class="tile"
 					role="button"
 					tabindex="0"
-					data-photo={id}
+					data-photo={videos ? undefined : id}
+					data-video={videos ? id : undefined}
 					title={where ?? name}
+					onclick={videos ? () => ($viewedVideo = { id, name }) : undefined}
+					onkeydown={videos ? (event) => event.key === 'Enter' && ($viewedVideo = { id, name }) : undefined}
 					use:thumbnail={{ photo: id, size: tile }}
 				>
-					<span class="broken"><Icon path={mdiImageBrokenVariant} size="1.6rem" ariaHidden /></span>
+					<span class="broken"><Icon path={videos ? mdiMovieOffOutline : mdiImageBrokenVariant} size="1.6rem" ariaHidden /></span>
 					<img alt={name} draggable="false" />
+					{#if videos}
+						<span class="about">
+							<span class="unplayable" title="This video can't play on this device"><Icon path={mdiMovieOffOutline} size="0.9rem" ariaHidden /></span>
+							<span class="length"></span>
+						</span>
+					{/if}
 					{#if names && tile >= MIN_NAMED}<span class="name photo"><span class="min-w-0 truncate">{name}</span></span>{/if}
 				</div>
 				{@render checkbox(id, name)}
@@ -1133,7 +1163,7 @@
 		{/if}
 		{#if $inFavorites && !(isNarrow && chosen.size)}
 			<div class="flat" data-bar>
-				{#if folder.folders.length || folder.photos.length}
+				{#if !videos && (folder.folders.length || folder.photos.length)}
 					<button
 						type="button"
 						id="play-favorites"
@@ -1150,19 +1180,35 @@
 					type="button"
 					id="favorites-flat"
 					class="action"
-					title="Every marked photo, and those in marked folders"
+					title="Every marked {word}, and those in marked folders"
 					aria-pressed={flat}
 					onmousedown={keepFocus}
 					onclick={toggleFlat}
 				>
-					All photos
+					All {word}s
 				</button>
 			</div>
+		{/if}
+		{#if videos || $configStore.hasVideos}
+			<button
+				type="button"
+				id="gallery-videos"
+				class="tool labeled"
+				data-bar
+				aria-label="Videos"
+				title={videos ? 'Back to the photos' : 'Videos'}
+				aria-pressed={videos}
+				onmousedown={keepFocus}
+				onclick={toggleVideos}
+			>
+				<Icon path={mdiMovieOpenOutline} size="1.4rem" ariaHidden />
+				{#if !isNarrow}<span>Videos</span>{/if}
+			</button>
 		{/if}
 		<button
 			type="button"
 			id="gallery-favorites"
-			class="tool"
+			class="tool labeled"
 			data-bar
 			aria-label="Favorites"
 			title="Favorites"
@@ -1215,6 +1261,9 @@
 		<DeleteQuestion {...asking} oncancel={() => (asking = undefined)} ondelete={deletePlanned} />
 	{/if}
 </section>
+{#if $viewedVideo}
+	<VideoPlayer />
+{/if}
 
 <style>
 	#gallery {
@@ -1312,10 +1361,10 @@
 	nav,
 	.chosen,
 	.flat,
-	#gallery-favorites {
+	.tool.labeled {
 		font-size: 0.85rem;
 	}
-	#gallery-favorites {
+	.tool.labeled {
 		display: flex;
 		align-items: center;
 		justify-content: center;
@@ -1325,7 +1374,7 @@
 		margin: 0.75rem 0;
 		pointer-events: auto;
 	}
-	#gallery-favorites:has(span) {
+	.tool.labeled:has(span) {
 		margin-left: 0.6rem;
 		padding: 0 0.6rem 0 0.4rem;
 	}
@@ -1659,6 +1708,38 @@
 	}
 	.tile:global([data-broken]) .broken {
 		display: grid;
+	}
+	/* At the top right, where photos have their trash can */
+	.about {
+		position: absolute;
+		top: 0.3rem;
+		right: 0.3rem;
+		display: flex;
+		align-items: center;
+		gap: 0.25rem;
+		padding: 0.05rem 0.3rem;
+		border-radius: 0.3rem;
+		background: rgb(0 0 0 / 60%);
+		color: #fff;
+		font-size: 0.7rem;
+		line-height: 1.4;
+		pointer-events: none;
+	}
+	.about:not(:has(.length:not(:empty))) {
+		display: none;
+	}
+	.unplayable {
+		display: none;
+	}
+	.tile:global([data-unplayable]) .unplayable {
+		display: block;
+	}
+	/* There is no room for both on a phone */
+	.tile:global([data-unplayable]) .length {
+		display: none;
+	}
+	.tile:global([data-unplayable]) img {
+		filter: grayscale(0.8) brightness(0.6);
 	}
 	.name {
 		position: absolute;

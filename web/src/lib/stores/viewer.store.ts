@@ -19,6 +19,13 @@ export const galleryOpen = writable(false);
 
 export const slideshowWaits = derived([viewedPhoto, galleryOpen], ([photo, gallery]) => !!photo || gallery);
 
+// Whether it shows the videos, which have folders of their own
+export const videosOpen = writable(false);
+
+// The video that is open over the gallery, and whether it plays at the moment
+export const viewedVideo = writable<{ id: string; name: string } | undefined>(undefined);
+export const videoPlaying = writable(false);
+
 // Whether the controls over the gallery show
 export const galleryBars = writable(true);
 

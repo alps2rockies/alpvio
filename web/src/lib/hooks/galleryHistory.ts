@@ -1,7 +1,7 @@
 import { pushState } from '$app/navigation';
 import { page } from '$app/state';
-import { galleryOpen, viewedPhoto } from '$lib/stores/viewer.store';
-import { get } from 'svelte/store';
+import { galleryOpen, videosOpen, viewedPhoto, viewedVideo } from '$lib/stores/viewer.store';
+import { derived, get } from 'svelte/store';
 
 /*
  * Each folder of the gallery on the way to the one that is open has an entry in the history of the
@@ -12,7 +12,7 @@ export interface GalleryState {
 	gallery?: number; // entries that belong to the gallery, up to this one
 	folder?: string;
 	start?: string; // the favorite folder that the way to it begins with
-	photo?: boolean;
+	photo?: boolean; // or a video
 }
 
 export const galleryState = () => page.state as GalleryState;
@@ -49,12 +49,15 @@ export function onStep(action: () => void) {
 
 /** Keeps the history right however the gallery or a photo in it was opened or closed */
 export function followGallery() {
+	let wasOpen = false;
 	let hadPhoto = false;
 	const stops = [
 		galleryOpen.subscribe((open) => {
 			if (!open) goBackTo(0);
+			if (!open && wasOpen) videosOpen.set(false); // it opens with the photos again
+			wasOpen = open;
 		}),
-		viewedPhoto.subscribe((photo) => {
+		derived([viewedPhoto, viewedVideo], ([photo, video]) => photo ?? video).subscribe((photo) => {
 			if (!!photo === hadPhoto) return;
 			hadPhoto = !!photo;
 			if (photo && get(galleryOpen)) push({ folder: galleryState().folder, start: galleryState().start, photo: true });

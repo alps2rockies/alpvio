@@ -65,6 +65,9 @@ async function getAuthSecret(timeoutMs = 2000) {
 self.addEventListener('fetch', (event) => {
     const url = new URL(event.request.url);
 
+    // Videos have the key in their address, and browsers load them in parts, which works best directly
+    if (url.pathname.startsWith('/api/Video/')) return;
+
     // Intercept video streaming requests to add Authorization header
     if (url.pathname.match(/^\/api\/Asset\/[^/]+\/Asset$/)) {
         event.respondWith(

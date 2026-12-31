@@ -27,7 +27,7 @@
 	import { gridSpeeds, gridTiming, photoTime, slideFade } from '$lib/constants/timing';
 	import { shieldPending, shieldPressed, shieldProblem } from '$lib/stores/shield.store';
 	import { gridPhotoCount } from '$lib/stores/grid.store';
-	import { colorsTried, favoritesAgain, galleryAtTop, galleryBars, galleryOpen, holdingShield, inFavorites, leftFullscreen, menuButtonShown, namesHeld, viewedPhoto } from '$lib/stores/viewer.store';
+	import { colorsTried, favoritesAgain, galleryAtTop, galleryBars, galleryOpen, holdingShield, inFavorites, leftFullscreen, menuButtonShown, namesHeld, viewedPhoto, viewedVideo } from '$lib/stores/viewer.store';
 	import { accentColors, accentNames } from '$lib/hooks/accent';
 	import { backgroundColors, backgrounds, inGallery } from '$lib/hooks/useTheme';
 	import { watchMouse } from '$lib/hooks/mouseOver';
@@ -443,10 +443,11 @@
 		if (onPhoto) return event.preventDefault();
 		const isRight = rightPress;
 		rightPress = false;
-		if (!isRight || !($viewedPhoto || shieldReady())) return;
+		if (!isRight || !($viewedPhoto || $viewedVideo || shieldReady())) return;
 		if ((event.target as Element).closest('[data-quick-settings], input')) return;
 		event.preventDefault();
 		if ($viewedPhoto) $viewedPhoto = undefined; // Control and a click on a Mac
+		else if ($viewedVideo) $viewedVideo = undefined;
 		else shieldOn(insideScreen(event.clientX, event.clientY));
 	}
 

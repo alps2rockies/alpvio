@@ -11,7 +11,7 @@
 	import TokenWarning from '$lib/components/elements/token-warning.svelte';
 	import { configStore } from '$lib/stores/config.store';
 	import { followGallery } from '$lib/hooks/galleryHistory';
-	import { colorsTried, galleryOpen, slideshowWaits } from '$lib/stores/viewer.store';
+	import { colorsTried, galleryOpen, slideshowWaits, videosOpen } from '$lib/stores/viewer.store';
 	import { shieldPending } from '$lib/stores/shield.store';
 	import { clientIdentifierStore } from '$lib/stores/persist.store';
 	import { applyTheme, inGallery } from '$lib/hooks/useTheme';
@@ -31,6 +31,8 @@
 		'openIn',
 		'gallerySize',
 		'galleryNames',
+		'hasVideos',
+		'defaultVideoSource',
 		'favoritesFlat',
 		'favoritesVersion',
 		'favoriteTypes',
@@ -75,6 +77,11 @@
 		}
 	}
 
+	// The shield leaves nothing of the videos if none of their sources is the default one
+	$effect.pre(() => {
+		if ($configStore.defaultOnly && !$configStore.hasVideos) $videosOpen = false;
+	});
+
 	// Favorites can have changed in the gallery or on a large photo
 	let waited = false;
 	$effect(() => {
@@ -114,7 +121,7 @@
 <PhotoViewer />
 <!-- After the photo viewer, which gets the keys first. It starts over when the shield changes. -->
 {#if $galleryOpen && $shieldPending === undefined}
-	{#key `${$configStore.defaultOnly} ${$configStore.defaultSource}`}
+	{#key `${$configStore.defaultOnly} ${$configStore.defaultSource} ${$videosOpen && $configStore.defaultVideoSource} ${$videosOpen}`}
 		<GalleryPage />
 	{/key}
 {/if}
