@@ -133,7 +133,20 @@ admin page, where you can turn each one on or off:
   Device". Choose Path, enter the container path and the host path, set Access Mode to Read Only, then Apply.
 
 After a start, the pages open at once and the photos are counted in the background. The container log shows
-each source with its number of photos.
+how far that is, with a line every 10 seconds, and ends with a line that starts with `READY`:
+
+```
+Alpvio is starting
+Web server is active on container port 8080. Still looking for files.
+Looking for photos in Family
+Still looking: 18,400 photos in 212 folders so far (10 seconds)
+Photo source Family: 41,250 photos in 480 folders (23 seconds)
+Found 41,250 photos in 23 seconds
+READY: the web server is active and answering on container port 8080
+```
+
+The port is the one inside the container, which can differ from the one on your server. In Unraid, click the
+alpvio icon > Logs. Later checks for new photos are not logged.
 
 Photos that are directly in `/sources`, and not in a folder there, are not shown.
 

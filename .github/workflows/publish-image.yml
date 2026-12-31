@@ -53,7 +53,8 @@ jobs:
           trap 'docker logs test' EXIT
           curl -fsS --retry 15 --retry-delay 1 --retry-all-errors -o /dev/null http://localhost:8090/
           curl -fsS -o /dev/null http://localhost:8090/admin
-          timeout 20 sh -c "until docker logs test 2>&1 | grep 'Found 2 photos'; do sleep 1; done"
+          timeout 20 sh -c "until docker logs test 2>&1 | grep '^READY'; do sleep 1; done"
+          docker logs test 2>&1 | grep 'Found 2 photos'
           docker exec test python -c "import av; [av.codec.Codec(x, 'r') for x in ('h264', 'hevc')]"
 
       # Only main (latest) and beta are published. Pull requests stop after the check above.
