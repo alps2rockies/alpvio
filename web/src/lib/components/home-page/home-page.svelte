@@ -14,6 +14,7 @@
 	import LoadingElement from '../elements/LoadingElement.svelte';
 	import { playSplash } from '$lib/splash';
 	import CacheMessage from '../elements/cache-message.svelte';
+	import Swipes from '../elements/swipes.svelte';
 	import ClickControls from '../elements/click-controls.svelte';
 	import { followHearts } from '$lib/hooks/favoritesOnly';
 	import { removedPhotos, slideshowWaits } from '$lib/stores/viewer.store';
@@ -593,7 +594,7 @@
 	});
 </script>
 
-<section class="fixed grid h-dvh-safe w-screen bg-frame-secondary" class:cursor-none={!cursorVisible}>
+<section class="fixed grid h-dvh-safe w-screen touch-none bg-frame-secondary" class:cursor-none={!cursorVisible}>
 	{#if error}
 		<ErrorElement {authError} message={errorMessage} />
 	{:else if displayingAssets}
@@ -657,6 +658,7 @@
 			<WheelSteps {next} {back} busy={isHandlingAssetTransition} />
 		{/if}
 		{#if assetsState.loaded && !$slideshowWaits}
+			<Swipes pause={togglePause} paused={userPaused} />
 			<ClickControls {next} {back} pause={togglePause} paused={userPaused} />
 		{/if}
 

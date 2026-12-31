@@ -770,7 +770,7 @@
 		<CacheMessage {waiting} />
 		<KeyboardShortcuts {next} {back} pause={togglePause} />
 		{#if !loading && !$slideshowWaits}
-			<GridControls {next} {back} paused={status === ProgressBarStatus.Paused} />
+			<GridControls {next} {back} pause={togglePause} paused={status === ProgressBarStatus.Paused} />
 		{/if}
 	{/if}
 </section>

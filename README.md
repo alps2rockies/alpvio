@@ -385,7 +385,7 @@ To open the app in the gallery, choose it at "Open the app in" on the admin page
     http://<server-ip>:8090/gallery
     http://<server-ip>:8090/slideshow
 
-While the opening picture shows, a button above it opens the other one instead.
+While the opening picture shows, a button at the top of the screen opens the other one instead.
 
 ### Favorites
 
@@ -427,9 +427,11 @@ beside it opens the photo there. On a touch
 screen, tap once to show the symbols, then tap one. A small pause symbol stays while the slideshow is
 paused.
 
+On a touch screen, swipe up or down to pause in any layout, and once more to go on. Begin away from the edge of the
+screen, where the swipes of the system begin.
+
 The grid has no symbols. On a touch screen, swipe left to change all photos at once, and right to return to the page
 before, up to 10 pages. The photos have to load first, which can take a while in a large grid with an empty image cache.
-The grid can only be paused with a keyboard.
 
 On a keyboard, the left and right arrows do the same as the symbols or swiping, and the up and down arrows and
 the space bar pause and resume. On a large photo, the space bar goes to the next one, and in the gallery it scrolls down

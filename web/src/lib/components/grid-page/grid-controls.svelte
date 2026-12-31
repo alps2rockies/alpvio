@@ -1,38 +1,21 @@
 <script lang="ts">
 	import { mdiPause } from '@mdi/js';
 	import Icon from '../elements/icon.svelte';
+	import Swipes from '../elements/swipes.svelte';
+	import { pauseShown } from '$lib/stores/viewer.store';
 
 	interface Props {
 		next: () => void;
 		back: () => void;
+		pause: () => void;
 		paused: boolean;
 	}
-	let { next, back, paused }: Props = $props();
-
-	const SWIPE_MIN = 50; // in pixels
-
-	let start: { x: number; y: number } | undefined; // of the only finger that is down
-
-	function onpointerdown(event: PointerEvent) {
-		start = undefined;
-		if (event.pointerType !== 'touch' || !event.isPrimary) return; // two fingers change the layout
-		if (document.getElementById('quick-settings') || (event.target as Element).closest('[data-quick-settings]')) return;
-		start = { x: event.clientX, y: event.clientY };
-	}
-
-	function onpointerup(event: PointerEvent) {
-		if (!start || !event.isPrimary) return;
-		const x = event.clientX - start.x;
-		const y = event.clientY - start.y;
-		start = undefined;
-		if (Math.abs(x) > SWIPE_MIN && Math.abs(x) > 2 * Math.abs(y)) (x < 0 ? next : back)();
-	}
+	let { next, back, pause, paused }: Props = $props();
 </script>
 
-<!-- Before the menu closes itself -->
-<svelte:window onpointerdowncapture={onpointerdown} {onpointerup} onpointercancel={() => (start = undefined)} />
+<Swipes {next} {back} {pause} {paused} />
 
-{#if paused}
+{#if paused && !$pauseShown}
 	<!-- Only a sign, or the grid would seem to have stopped working -->
 	<div
 		id="grid-paused"

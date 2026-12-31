@@ -47,11 +47,11 @@
 </div>
 
 <style>
-	/* Above the picture, or over its top where the screen is low */
+	/* At the top of the screen, below the camera of a phone */
 	#open-other {
 		position: absolute;
 		left: 50%;
-		top: max(0.75rem, calc((50% - var(--width) * 0.28 - 2.6rem) * 2 / 3));
+		top: max(0.75rem, env(safe-area-inset-top, 0px) + 0.5rem);
 		z-index: 1;
 		display: flex;
 		align-items: center;

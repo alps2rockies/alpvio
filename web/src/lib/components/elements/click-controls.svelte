@@ -2,6 +2,8 @@
 	import { onMount } from 'svelte';
 	import { mdiChevronLeft, mdiChevronRight, mdiPause, mdiPlay } from '@mdi/js';
 	import Icon from './icon.svelte';
+	import { swipeOf, type Point } from '$lib/constants/swipe';
+	import { pauseShown } from '$lib/stores/viewer.store';
 
 	interface Props {
 		next: () => void;
@@ -17,6 +19,7 @@
 	let shown: Place | 'all' | undefined = $state();
 	let hideTimer: number | undefined;
 	let ignoreClick = false;
+	let pressedAt: Point = { x: 0, y: 0 };
 
 	// With a mouse, only the round symbol itself can be clicked, because a click beside it opens the
 	// photo. Fingers are less exact, so for them it is the area around it too.
@@ -46,6 +49,7 @@
 	// A finger can't hover, so the first tap shows all symbols, and only the next one uses them.
 	// A click that closes the menu does nothing else.
 	function onpointerdown(event: PointerEvent) {
+		if (event.isPrimary) pressedAt = { x: event.clientX, y: event.clientY };
 		const place = (event.target as Element | null)?.closest?.<HTMLElement>('[data-control]')?.dataset
 			.control as Place | undefined;
 		const visible = !!place && (isShown(place) || (place === 'middle' && paused));
@@ -53,7 +57,10 @@
 	}
 
 	function onpointerup(event: PointerEvent) {
-		if (event.pointerType === 'touch' && !inMenu(event)) show('all');
+		if (event.pointerType !== 'touch' || inMenu(event)) return;
+		// A swipe that pauses has its own symbol
+		const swipe = swipeOf(pressedAt, event);
+		show((swipe === 'up' || swipe === 'down') && !menuIsOpen() ? undefined : 'all');
 	}
 
 	function use(place: Place, action: () => void) {
@@ -77,7 +84,7 @@
 
 {#snippet control(place: Place, label: string, path: string, action: () => void, position: string)}
 	{@const visible = isShown(place)}
-	{@const reminder = place === 'middle' && paused && !visible}
+	{@const reminder = place === 'middle' && paused && !visible && !$pauseShown}
 	<!-- Larger than the symbol, so that it is easy to hit -->
 	<button
 		type="button"
