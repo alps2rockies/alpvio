@@ -409,7 +409,7 @@
 			aria-label="Deleted photos"
 			tabindex="-1"
 			class:fading
-			class="fixed top-16 left-3 z-1150 max-h-[calc(100dvh-5rem)] w-96 max-w-[calc(100vw-1.5rem)] overflow-y-auto overscroll-contain rounded-xl bg-frame-panel/95 p-4 text-frame-panel-text shadow-2xl"
+			class="fixed top-16 left-3 z-1150 max-h-[calc(100dvh-5rem)] w-96 max-w-[calc(100vw-1.5rem)] overflow-y-auto overscroll-contain rounded-xl bg-frame-panel/75 backdrop-blur-[10px] p-4 text-frame-panel-text shadow-2xl"
 			onpointermove={onPointerMove}
 			onscroll={onActivity}
 			onwheel={onActivity}

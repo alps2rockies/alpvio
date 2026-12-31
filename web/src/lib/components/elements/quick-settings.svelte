@@ -706,7 +706,7 @@
 			onpointerdown={onListPress}
 			onkeydown={onListPress}
 			onchange={onListChange}
-			class="fixed top-[calc(3.6rem/var(--scale))] right-[calc(0.75rem/var(--scale))] z-200 flex w-88 max-w-[calc(100vw-1.5rem)] flex-col gap-3 overflow-y-auto overscroll-contain rounded-xl bg-frame-panel/95 p-4 text-base text-frame-panel-text shadow-2xl"
+			class="fixed top-[calc(3.6rem/var(--scale))] right-[calc(0.75rem/var(--scale))] z-200 flex w-88 max-w-[calc(100vw-1.5rem)] flex-col gap-3 overflow-y-auto overscroll-contain rounded-xl bg-frame-panel/75 backdrop-blur-[10px] p-4 text-base text-frame-panel-text shadow-2xl"
 		>
 			<div>
 				<div class="flex items-start gap-2">
