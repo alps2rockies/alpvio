@@ -10,6 +10,7 @@
 		mdiHeartOutline,
 		mdiImageBrokenVariant,
 		mdiInformationVariant,
+		mdiPlay,
 		mdiTrashCanOutline
 	} from '@mdi/js';
 	import Heart from '../elements/heart.svelte';
@@ -71,7 +72,7 @@
 	const isNarrow = $derived(width <= 640);
 	const secondRow = $derived(isNarrow && (chosenCount > 0 || $inFavorites));
 	// The text about the cache is in the middle, unless the buttons at the right reach that far, in rem
-	const taken = $derived(isNarrow ? 9 : 13.2 + ($inFavorites ? 6.3 : 0) + (chosenCount ? 20.8 : 0));
+	const taken = $derived(isNarrow ? 9 : 13.2 + ($inFavorites ? 11.4 : 0) + (chosenCount ? 20.8 : 0));
 	const crowded = $derived(isNarrow || width / 2 + 8.8 * rem > width - taken * rem);
 	const above = $derived(((secondRow ? 2.8 : 0) + 3.6) * rem);
 	const below = 5 * rem;
@@ -176,6 +177,16 @@
 			showBars();
 		} catch (err) {
 			flat = !flat;
+			say((err as Error).message);
+		}
+	}
+
+	/** Goes to the slideshow, which plays only the favorites from then on */
+	async function play() {
+		try {
+			if (!$configStore.favoritesOnly) configStore.ps(await api.saveDeviceSettings({ favoritesOnly: true }));
+			$galleryOpen = false;
+		} catch (err) {
 			say((err as Error).message);
 		}
 	}
@@ -984,6 +995,19 @@
 		{/if}
 		{#if $inFavorites && !(isNarrow && chosen.size)}
 			<div class="flat" data-bar>
+				{#if folder.folders.length || folder.photos.length}
+					<button
+						type="button"
+						id="play-favorites"
+						class="action"
+						title="Slideshow of only favorites"
+						onmousedown={keepFocus}
+						onclick={play}
+					>
+						<Icon path={mdiPlay} size="1.1rem" ariaHidden />
+						Play
+					</button>
+				{/if}
 				<button
 					type="button"
 					id="favorites-flat"
@@ -1108,8 +1132,15 @@
 	.flat {
 		display: flex;
 		align-items: center;
+		gap: 0.5rem;
 		height: var(--row);
 		pointer-events: auto;
+	}
+	#play-favorites {
+		display: flex;
+		align-items: center;
+		gap: 0.2rem;
+		padding-left: 0.5rem;
 	}
 	/* The text is smaller than elsewhere, and the symbols are not */
 	nav,

@@ -24,6 +24,7 @@ DEFAULTS = {
     "baseFontSize": None, "theme": "night", "background": "blur", "borderSize": 2,
     "gridWideCells": True, "accent": "contrast",
     "fullscreenOnTap": True, "keepAwake": True, "openIn": "slideshow", "gallerySize": 8, "galleryNames": True, "favoritesFlat": False,
+    "favoritesOnly": False,
     "cacheLimit": 0, "maxImageSize": 2560, "rescanSeconds": 300, "photosProcessed": 4,
     "sourcesOff": [], "defaultSource": "", "destructive": False,
 }
@@ -45,12 +46,13 @@ class Library:
         self.default_ids = []
         self.folders_in = {}  # name of a source: the ids of the photos in each of its folders, by the path inside it
         self.trees = {}  # name of a source: its Tree, made when the gallery first needs it
-        self.shown = {}  # screen, and whether it shows only the default source: ids of the photos it got since it last started over
+        self.shown = {}  # screen, whether it shows only the default source, and whether only favorites: ids of the photos it got since it last started over
         self.reported = set()  # folders that can't be read, to log each only once
         self.roots = {}  # name: folder
         self.trash = trash
         self.favorites = favorites or Favorites()
         self.favorite_ids = {}  # (whether folders are taken apart, whether shielded): (when, sorted ids, how many there are)
+        self.playable_ids = {}  # whether shielded: (when, ids of all photos in the favorites)
         self.changes = 0  # counts up whenever there are other photos or sources
         self.moved = {}  # (source, id): file, or None if it was deleted, for changes made during a scan, which may have missed them
         self.neighbors = OrderedDict()  # folder: (time of the scan, sorted ids), for the last few
@@ -335,22 +337,7 @@ class Library:
             known = self.favorite_ids.get((flat, default_only))
             if known and known[0] == stamp:
                 return known[1:]
-            groups = {}  # (source, path inside it): {id: file}
-            names = [x for x in self.visible(default_only) if self.folders_in.get(x)]
-            whole = {name: [] for name in names}
-            for address in self.favorites.folders.values() if flat else ():
-                source, _, inside = address.partition("/")
-                if source in whole:
-                    whole[source].append(inside)
-            for source, chosen in whole.items():
-                above = tuple(x + "/" for x in chosen)
-                for inside, ids in self.folders_in[source].items() if chosen else ():
-                    if "" in chosen or inside in chosen or inside.startswith(above):
-                        groups[source, inside] = {k: self.sources[source][k] for k in ids}
-            for key, address in self.favorites.photos.items():
-                source, _, inside = address.partition("/")
-                if source in whole and key in self.sources[source]:
-                    groups.setdefault((source, inside.rpartition("/")[0]), {})[key] = self.sources[source][key]
+            groups = self.group_favorites(default_only, flat)
         ids, total = [], sum(map(len, groups.values()))
         for group in sorted(groups, key=lambda x: (natural(x[0]), [natural(part) for part in x[1].split("/")])):
             if len(ids) >= FAVORITES_SHOWN:
@@ -360,6 +347,50 @@ class Library:
         with self.lock:
             self.favorite_ids[flat, default_only] = result
         return result[1:]
+
+    def group_favorites(self, default_only, flat):
+        """The favorite photos of each folder: {(source, path inside it): {id: file}}. Needs the lock."""
+        groups = {}
+        whole = {x: [] for x in self.visible(default_only) if self.folders_in.get(x)}
+        for address in self.favorites.folders.values() if flat else ():
+            source, _, inside = address.partition("/")
+            if source in whole:
+                whole[source].append(inside)
+        for source, chosen in whole.items():
+            above = tuple(x + "/" for x in chosen)
+            for inside, ids in self.folders_in[source].items() if chosen else ():
+                if "" in chosen or inside in chosen or inside.startswith(above):
+                    groups[source, inside] = {k: self.sources[source][k] for k in ids}
+        for key, address in self.favorites.photos.items():
+            source, _, inside = address.partition("/")
+            if source in whole and key in self.sources[source]:
+                groups.setdefault((source, inside.rpartition("/")[0]), {})[key] = self.sources[source][key]
+        return groups
+
+    def playable_favorites(self, default_only):
+        """The ids of all photos that a slideshow of only favorites plays, in no order."""
+        with self.lock:
+            stamp = (self.favorites.version, self.changes)
+            known = self.playable_ids.get(default_only)
+            if not known or known[0] != stamp:
+                known = (stamp, [k for group in self.group_favorites(default_only, True).values() for k in group])
+                self.playable_ids[default_only] = known
+            return known[1]
+
+    def expects_favorites(self, default_only):
+        """Whether the first scan may still find favorites, before which other photos shouldn't play."""
+        if not self.looking() or self.playable_favorites(default_only):
+            return False
+        sources = {x.partition("/")[0] for kind in (self.favorites.folders, self.favorites.photos) for x in list(kind.values())}
+        return self.default in sources if default_only else bool(sources - self.off)
+
+    def still_playing(self, photos, default_only):
+        """Those of the photos that a slideshow of only favorites still plays."""
+        favorites = self.playable_favorites(default_only)
+        if not favorites:  # it plays the others too
+            return photos
+        wanted = set(photos)
+        return [k for k in favorites if k in wanted]
 
     def mark(self, folders, photos, on, default_only):
         """Gives folders and photos a heart, or takes it away."""
@@ -658,11 +689,12 @@ class Library:
         """With a single source, the shield has nothing to hide. One that is off or empty counts too."""
         return len(self.roots) != 1
 
-    def problem(self, default_only=False):
+    def problem(self, default_only=False, favorites_only=False):
         """What to change if there are no photos because of the setup, or an empty text."""
         if default_only and not self.default:
             return "No default photo source is chosen. Choose one on the admin page, or turn off the shield."
-        if self.looking() and not (self.default_ids if default_only else self.ids):
+        if self.looking() and (not (self.default_ids if default_only else self.ids)
+                               or favorites_only and self.expects_favorites(default_only)):
             return "Looking for photos. This can take a while if there are many."
         if not self.sources:
             if os.path.isdir(OLD_PHOTOS):
@@ -679,13 +711,19 @@ class Library:
             return "All photo sources are turned off. Turn one on at the admin page."
         return ""
 
-    def batch(self, client, default_only=False):
-        """Shuffled playback: every photo is shown once before any repeats. New ones join in right away."""
+    def batch(self, client, default_only=False, favorites_only=False):
+        """Shuffled playback: every photo is shown once before any repeats. New ones join in right away.
+
+        Without any favorites, `favorites_only` changes nothing. The default source stays the only one then too.
+        """
         if not (self.default_ids if default_only else self.ids) or time.time() - self.scanned > self.rescan:
             self.scan_soon()
+        if favorites_only and self.expects_favorites(default_only):
+            return []
+        favorites = self.playable_favorites(default_only) if favorites_only else []
         with self.lock:
-            ids = self.default_ids if default_only else self.ids
-            shown = self.shown.setdefault((client, default_only), set())
+            ids = favorites or (self.default_ids if default_only else self.ids)
+            shown = self.shown.setdefault((client, default_only, bool(favorites)), set())
             picked = self.pick(ids, shown)
             if not picked:
                 shown.clear()
@@ -1412,7 +1450,7 @@ def make_copies(path, sizes, cache, slots):
                     raise NoSpace(f"The image cache can't be written: {error.strerror}")
 
 
-BOOLEANS = ("galleryNames", "favoritesFlat", "destructive", "defaultOnly", "fullscreenOnTap", "keepAwake", "gridWideCells", "imageZoom", "imagePan", "imageFill", "showAlbumName")
+BOOLEANS = ("galleryNames", "favoritesFlat", "favoritesOnly", "destructive", "defaultOnly", "fullscreenOnTap", "keepAwake", "gridWideCells", "imageZoom", "imagePan", "imageFill", "showAlbumName")
 NUMBERS = {"gridSpeed": (1, 400), "photoTime": (1, 3600), "fadeTime": (0, 5), "photosAtOnce": (1, 40),
            "interval": (1, 3600), "transitionDuration": (0, 5), "gridInterval": (0.1, 5), "gridChangeCount": (1, 30),
            "gridColumns": (1, 20), "gridRows": (1, 20), "gridSize": (1, 22), "gallerySize": (2, 24),
@@ -1537,7 +1575,7 @@ def convert_accent(old):
 # What a screen's own menu may change. It needs only the access token, not the admin password.
 QUICK_SETTINGS = ("transition", "gridSpeed", "photoTime", "fadeTime", "layout", "gridSize", "gridShape",
                   "imageZoom", "imagePan", "imageFill", "theme", "background", "accent",
-                  "borderSize", "gridWideCells", "defaultOnly", "gallerySize", "galleryNames", "favoritesFlat")
+                  "borderSize", "gridWideCells", "defaultOnly", "gallerySize", "galleryNames", "favoritesFlat", "favoritesOnly")
 
 
 class Devices:
@@ -1588,7 +1626,7 @@ class Devices:
             newer = {k: known.pop(k) for k in (
                 "theme", "background", "borderSize", "gridWideCells", "gridSize", "gridShape",
                 "accentColor", "fullscreenOnTap", "keepAwake", "photoTime", "fadeTime", "photosAtOnce",
-                "gridSpeed", "accent", "transition", "defaultOnly", "openIn", "gallerySize", "galleryNames", "favoritesFlat") if k in known}
+                "gridSpeed", "accent", "transition", "defaultOnly", "openIn", "gallerySize", "galleryNames", "favoritesFlat", "favoritesOnly") if k in known}
             if known.get("layout") == "quadview":
                 newer["layout"], known["layout"] = "quadview", "tripleview"
             for number, low, high in (("gridColumns", 1, 16), ("gridRows", 1, 16), ("gridChangeCount", 1, 10),
@@ -1769,8 +1807,15 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
             shown = {k: v for k, v in {**settings, **own}.items() if k not in (*SERVER_ONLY, *OLD_GRID, *OLD_TIMING, "accentColor")}
             # Tells screens when the default source changes. Not its name, because this needs no token.
             name = settings["defaultSource"] if library.has_shield() else ""
-            return {**shown, "defaultOnly": self.default_only(client), "tokenMissing": not token,
-                    "defaultSource": name and hmac.new(token.encode(), name.encode("utf-8", "surrogateescape"), "sha256").hexdigest()[:8]}
+            only, shielded = shown["favoritesOnly"], self.default_only(client)
+            return {**shown, "defaultOnly": shielded, "tokenMissing": not token,
+                    "defaultSource": name and hmac.new(token.encode(), name.encode("utf-8", "surrogateescape"), "sha256").hexdigest()[:8],
+                    # For screens that play only favorites: when to check those they have loaded, and whether there are none
+                    "favoritesVersion": library.favorites.version if only else 0,
+                    "noFavorites": only and not library.looking() and not library.playable_favorites(shielded)}
+
+        def favorites_only(self, client):
+            return devices.settings(client).get("favoritesOnly", settings["favoritesOnly"])
 
         def default_only(self, client):
             return library.has_shield() and devices.settings(client).get("defaultOnly", False)
@@ -1795,6 +1840,11 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                 return self.json({})
             if path == "/api/Favorites":
                 return self.mark(self.read_json(5_000_000), client)
+            if path == "/api/Playing":
+                photos = self.read_json(1_000_000).get("photos")
+                if not isinstance(photos, list) or not all(isinstance(x, str) for x in photos):
+                    raise ValueError("Expected photos")
+                return self.json({"photos": library.still_playing(photos, self.default_only(client))})
             changes = validate(self.read_json())
             blocked = [key for key in changes if key not in QUICK_SETTINGS]
             if blocked:
@@ -1904,7 +1954,7 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
             url = urlsplit(self.path)
             path = url.path
             try:
-                if path in ("/api/Device", "/api/Screen", "/api/Favorites"):
+                if path in ("/api/Device", "/api/Screen", "/api/Favorites", "/api/Playing"):
                     return self.from_screen(path, parse_qs(url.query).get("clientIdentifier", [""])[0])
                 if path == "/api/admin/login":
                     if self.is_admin(signing_in=True):
@@ -2017,7 +2067,7 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                 if parts == ["api", "Cache"]:
                     return self.json({"resizing": cache.resizing})
                 if parts == ["api", "Problem"]:
-                    return self.json({"problem": library.problem(self.default_only(client)), "looking": library.looking()})
+                    return self.json({"problem": library.problem(self.default_only(client), self.favorites_only(client)), "looking": library.looking()})
                 if parts == ["api", "Gallery"]:
                     folder, shielded = parse_qs(url.query).get("folder", [""])[0], self.default_only(client)
                     try:
@@ -2029,7 +2079,7 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                 if parts == ["api", "Asset"]:
                     if client:
                         devices.touch(client)
-                    assets = (describe(k, p) for k, p in library.batch(client, self.default_only(client)))
+                    assets = (describe(k, p) for k, p in library.batch(client, self.default_only(client), self.favorites_only(client)))
                     return self.json([a for a in assets if a])
                 if len(parts) == 4 and parts[:2] == ["api", "Asset"]:
                     if parts[3] == "Beside":

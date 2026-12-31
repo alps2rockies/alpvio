@@ -631,7 +631,7 @@
 	});
 </script>
 
-{#snippet checkbox(key: 'imageZoom' | 'imagePan' | 'imageFill', text: string, disabled = false)}
+{#snippet checkbox(key: 'imageZoom' | 'imagePan' | 'imageFill' | 'favoritesOnly', text: string, disabled = false)}
 	<label class="flex items-center gap-3" class:opacity-50={disabled}>
 		<input
 			class="size-5"
@@ -910,6 +910,14 @@
 						</label>
 					{/if}
 					{@render checkbox('imageFill', 'Crop Images / Fill Frame')}
+					<div>
+						{@render checkbox('favoritesOnly', 'Only favorites')}
+						{#if values.favoritesOnly && $configStore.noFavorites}
+							<p id="no-favorites" class="mt-1 text-sm opacity-75">
+								{shield ? 'None in the default source yet, so all of its photos play.' : 'There are none yet, so all photos play.'}
+							</p>
+						{/if}
+					</div>
 					{/if}
 				</div>
 				{#if $configStore.defaultSource || shield}

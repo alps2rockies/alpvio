@@ -1,6 +1,6 @@
 <script lang="ts">
 	import * as api from '$lib/index';
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 	import HomePage from '$lib/components/home-page/home-page.svelte';
 	import GridPage from '$lib/components/grid-page/grid-page.svelte';
@@ -11,7 +11,7 @@
 	import TokenWarning from '$lib/components/elements/token-warning.svelte';
 	import { configStore } from '$lib/stores/config.store';
 	import { followGallery } from '$lib/hooks/galleryHistory';
-	import { colorsTried, galleryOpen } from '$lib/stores/viewer.store';
+	import { colorsTried, galleryOpen, slideshowWaits } from '$lib/stores/viewer.store';
 	import { shieldPending } from '$lib/stores/shield.store';
 	import { clientIdentifierStore } from '$lib/stores/persist.store';
 	import { applyTheme, inGallery } from '$lib/hooks/useTheme';
@@ -32,6 +32,8 @@
 		'gallerySize',
 		'galleryNames',
 		'favoritesFlat',
+		'favoritesVersion',
+		'noFavorites',
 		'fadeTime',
 		'transition',
 		'imageZoom',
@@ -71,6 +73,16 @@
 			// Server unreachable; try again next time
 		}
 	}
+
+	// Hearts can have changed in the gallery or on a large photo
+	let waited = false;
+	$effect(() => {
+		const waits = $slideshowWaits;
+		untrack(() => {
+			if (waited && !waits && $configStore.favoritesOnly) checkConfig();
+			waited = waits;
+		});
+	});
 
 	onMount(() => {
 		const timer = window.setInterval(checkConfig, CONFIG_CHECK_MS);

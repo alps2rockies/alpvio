@@ -15,6 +15,7 @@
 	import { playSplash } from '$lib/splash';
 	import CacheMessage from '../elements/cache-message.svelte';
 	import ClickControls from '../elements/click-controls.svelte';
+	import { followHearts } from '$lib/hooks/favoritesOnly';
 	import { removedPhotos, slideshowWaits } from '$lib/stores/viewer.store';
 	import { page } from '$app/state';
 	import { ProgressBarStatus } from '../elements/progress-bar.types';
@@ -232,6 +233,13 @@
 			assetHistory = assetHistory.map((x) => x.filter(({ id }) => !removed.has(id))).filter((x) => x.length);
 		});
 	});
+
+	onMount(() =>
+		followHearts(
+			() => assetBacklog.map(({ id }) => id),
+			(gone) => (assetBacklog = assetBacklog.filter(({ id }) => !gone.has(id)))
+		)
+	);
 
 	// Waits while a photo or the gallery is open over it
 	let held = false;

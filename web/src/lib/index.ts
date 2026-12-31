@@ -90,6 +90,10 @@ export const FAVORITES = 'favorites'; // stands for the id of a folder
 export const markFavorites = (folders: string[], photos: string[], on: boolean): Promise<unknown> =>
 	deviceRequest(JSON.stringify({ folders, photos, on }), '/api/Favorites');
 
+/** Those of the photos that a slideshow of only favorites still plays */
+export const stillPlaying = async (photos: string[]): Promise<Set<string>> =>
+	new Set((await deviceRequest(JSON.stringify({ photos }), '/api/Playing')).photos);
+
 /** Without an id, it is the top of the gallery */
 export const getGalleryFolder = (id: string): Promise<GalleryFolder> => deviceRequest(undefined, '/api/Gallery', { folder: id });
 

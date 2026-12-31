@@ -262,8 +262,8 @@ Move the mouse or tap the slideshow, then open the menu at the top right.
 
 ![The quick settings menu over a grid of photos](docs/quick-settings.jpg)
 
-It changes the layout, timing or grid, transition, background, accent color, border size, zoom, pan, cropping and
-Day / Night mode, for that screen only. The buttons beside the screen's name are Full screen (in
+It changes the layout, timing or grid, transition, background, accent color, border size, zoom, pan, cropping,
+[only favorites](#play-only-favorites) and Day / Night mode, for that screen only. The buttons beside the screen's name are Full screen (in
 browsers that allow it), Day / Night mode, and Settings, which opens the admin page.
 
 **The shield** shows only the photos of one source on that screen, until you click it again. It appears after
@@ -406,6 +406,18 @@ A heart belongs to the name and folder of a photo. If you move or rename it outs
 Deleting it in Alpvio and putting it back keeps it. Your photo folders aren't changed: the list is in
 `favorites.json` in your `/config` folder.
 
+#### Play only favorites
+
+Turn on **Only favorites** in the slideshow's [quick settings](#quick-settings) for one screen, or on the admin page for
+all screens or one. **Play** on the favorites page of the gallery turns it on too, and goes to the slideshow.
+
+It plays every photo with a heart and all photos inside of folders with one, in random order, and none repeats before all
+have been shown. A grid with more frames than that repeats some. New hearts join in, and photos that lose theirs drop
+out, without a reload: at once on the screen where you change them, and within a minute on others.
+
+Without any favorites, all photos play. With the shield on, only favorites from the default source play, or all photos of
+that source if it has none.
+
 ### Back, pause and forward
 
 Move the mouse to the left, middle or right of the screen and click the symbol that appears. A click
@@ -532,6 +544,7 @@ The admin page is the easiest way to change settings. They are stored in `/confi
 | `gallerySize` | `8` | 2 to 24, the number of photos along the longer side of the screen. Small screens show fewer: phones at most 5 along their shorter side, others as many as are at least 98 pixels wide |
 | `galleryNames` | `true` | Shows the names of folders and photos in the gallery |
 | `favoritesFlat` | `false` | Shows all photos in the [favorites](#favorites), without their folders |
+| `favoritesOnly` | `false` | The slideshow [plays only favorites](#play-only-favorites) |
 
 ### Transitions
 
