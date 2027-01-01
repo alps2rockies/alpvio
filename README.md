@@ -365,7 +365,7 @@ each time, with the same sources, shield and filter. The wall has no end: after 
 - **Videos** join in with **Include videos** in the [filter menu](#filter-menu), as still pictures with a play mark. Opening one plays it, and its arrows go through its folder. The shield and "Show only"
   apply to them too. The server makes their pictures after those of the photos, two at a time. They are at most 800 pixels large, so they look softer in the largest sizes.
 - **Ken Burns** in the quick settings lets the wall drift slowly, with changing directions and a gentle zoom of up to 10%. It slows down to a crawl when you move the mouse, stops while you press, and gets faster again
-  0.7 seconds after the last movement, for 4 seconds. An open menu keeps it slow. It waits while a photo or video is open. On a device that is too slow, it does without the zoom and then draws fewer frames. New pictures load all the time, so your disks may not go to sleep.
+  0.5 seconds after the last movement, for 4 seconds. An open menu keeps it slow. It waits while a photo or video is open. On a device that is too slow, it does without the zoom and then draws fewer frames. New pictures load all the time, so your disks may not go to sleep.
 - New photos take empty or repeated places within a few minutes, without moving the others.
 
 ### Videos

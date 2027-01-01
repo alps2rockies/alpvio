@@ -30,15 +30,15 @@
 	const SHARPEST = 2; // pixels of the screen in one of the page. More would only be slower.
 	const isTouchDevice = window.matchMedia('(hover: none) and (pointer: coarse)').matches;
 	// It moves slowly by itself: how far in a second, in parts of the longer side of the screen
-	const DRIFT = 0.02;
+	const DRIFT = 0.016;
 	const DRIFT_TURNS_S = [15, 25]; // until it takes another direction
 	const TURN_MS = 3000; // about, for the curve to it
 	const DRIFT_ZOOM = 0.1; // larger and smaller than the chosen size
-	const DRIFT_ZOOM_MS = 40_000; // both ways
+	const DRIFT_ZOOM_MS = 50_000; // both ways
 	const CRAWL = 0.28; // on the way from standing still to full speed. It is about a fifth of the speed, while somebody uses the wall.
 	const FASTER_MS = 4000; // from there to the full speed
 	const SLOWER_MS = 1500; // and back
-	const REST_MS = 700; // after the last input
+	const REST_MS = 500; // after the last input
 	const LOOK_AGAIN_MS = 200; // whether a menu is still open
 	const DRIFT_LOAD_MS = 400;
 	const SLOW_MS = 24; // for a frame. Then it does without the zoom, and after that it draws every second one.
