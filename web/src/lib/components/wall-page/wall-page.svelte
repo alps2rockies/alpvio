@@ -39,6 +39,7 @@
 	const FASTER_MS = 4000; // from there to the full speed
 	const SLOWER_MS = 1500; // and back
 	const REST_MS = 500; // after the last input
+	const CURSOR_HIDE_MS = 2000; // the same as in the slideshow
 	const LOOK_AGAIN_MS = 200; // whether a menu is still open
 	const DRIFT_LOAD_MS = 400;
 	const SLOW_MS = 24; // for a frame. Then it does without the zoom, and after that it draws every second one.
@@ -329,12 +330,14 @@
 		return true;
 	}
 
+	const menuIsOpen = () => !!document.querySelector('#quick-settings, #filter-menu, #mode-list');
+
 	/** Goes on a moment after the last input, once no menu is open */
 	function goOn() {
 		window.clearTimeout(restTimer);
 		if (!resting) return;
 		const wait = restedAt + REST_MS - performance.now();
-		if (wait > 0 || document.querySelector('#quick-settings, #filter-menu, #mode-list')) {
+		if (wait > 0 || menuIsOpen()) {
 			restTimer = window.setTimeout(goOn, Math.max(LOOK_AGAIN_MS, wait));
 			return;
 		}
@@ -349,6 +352,26 @@
 	}
 
 	let restedAt = -Infinity;
+	// The cursor goes away when it doesn't move, but not in a menu or while it holds the wall
+	let cursorHidden = $state(false);
+	let cursorTimer: number | undefined;
+	let cursorAt = '';
+
+	function showCursor(event?: MouseEvent) {
+		if (event?.type === 'mousemove') {
+			// Browsers also report movement when only what is under it changes
+			const at = `${event.screenX},${event.screenY}`;
+			if (at === cursorAt) return;
+			cursorAt = at;
+		}
+		cursorHidden = false;
+		window.clearTimeout(cursorTimer);
+		cursorTimer = window.setTimeout(() => {
+			if (pointers.size || menuIsOpen()) showCursor();
+			else cursorHidden = true;
+		}, CURSOR_HIDE_MS);
+	}
+
 	let justOn = false; // the switch was just used, so what happens in the menu doesn't stop it
 	let mouseAt = '';
 	function onInput(event: Event) {
@@ -560,6 +583,9 @@
 		refresh();
 		const inputs = ['pointerdown', 'pointermove', 'pointerup', 'wheel', 'keydown'];
 		for (const name of inputs) window.addEventListener(name, onInput, { capture: true, passive: true });
+		showCursor();
+		window.addEventListener('mousemove', showCursor);
+		window.addEventListener('click', showCursor);
 		window.addEventListener('wheel', onWheel, { capture: true, passive: false });
 		window.addEventListener('keydown', onKey, true);
 		window.addEventListener('keyup', onKeyUp, true);
@@ -569,12 +595,14 @@
 			stopped = true;
 			wallPhotos.at = undefined;
 			for (const name of inputs) window.removeEventListener(name, onInput, true);
+			window.removeEventListener('mousemove', showCursor);
+			window.removeEventListener('click', showCursor);
 			window.removeEventListener('wheel', onWheel, true);
 			window.removeEventListener('keydown', onKey, true);
 			window.removeEventListener('keyup', onKeyUp, true);
 			window.removeEventListener('blur', leave);
 			cancelAnimationFrame(frameAsked);
-			for (const timer of [refreshTimer, lookTimer, sliderTimer, restTimer]) window.clearTimeout(timer);
+			for (const timer of [refreshTimer, lookTimer, sliderTimer, restTimer, cursorTimer]) window.clearTimeout(timer);
 			if (saveTimer) save();
 			images?.end();
 		};
@@ -596,6 +624,7 @@
 	<canvas
 		bind:this={canvas}
 		class:dragging
+		class:cursor-hidden={cursorHidden}
 		aria-label="A wall of photos. Drag it, or use the arrow keys."
 		onpointerdown={onDown}
 		onpointermove={onMove}
@@ -636,6 +665,9 @@
 	}
 	canvas.dragging {
 		cursor: grabbing;
+	}
+	canvas.cursor-hidden {
+		cursor: none;
 	}
 	.zoom {
 		position: absolute;

@@ -725,7 +725,7 @@
 
 <svelte:window {onresize} />
 
-<section class="fixed grid h-dvh-safe w-screen touch-none bg-frame-secondary" class:cursor-none={!cursorVisible}>
+<section data-slideshow class="fixed grid h-dvh-safe w-screen touch-none bg-frame-secondary" class:cursor-none={!cursorVisible}>
 	{#if failed}
 		<ErrorElement {authError} message={authError ? '' : 'No photos could be loaded.'} />
 	{:else}

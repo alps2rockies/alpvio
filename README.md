@@ -241,14 +241,16 @@ this order. The one of the current mode is filled. The videos only have one if t
 
 | To do this | Mouse or keyboard | Touch |
 | --- | --- | --- |
-| Next or previous photos | Click at the right or left edge, arrow keys, scroll wheel (not in the grid) | Swipe left or right |
+| Next or previous photos | Click at the right or left edge, arrow keys, two fingers on a touchpad (not in the grid) | Swipe left or right |
 | Pause and go on | Click in the middle, Space, Up or Down | Swipe up or down |
 | Fewer or more photos | Ctrl and scroll wheel, up for fewer | Pinch, apart for fewer |
-| Open a photo | Click it | Press and hold it |
+| Open a photo | Click it (not in single view) | Press and hold it (not in single view) |
+| Zoom into a photo, up to 8 times | Scroll wheel of a mouse, then drag | Open it, then pinch |
 | Open the [filter menu](#filter-menu) | Magnifying glass at the top left, or Alt | Magnifying glass |
 | Open another [mode](#modes) or the quick settings | Buttons at the top right | The same |
 
 - Tap once to show the symbols for back, pause and forward, except in the grid. A small pause symbol stays while the slideshow is paused.
+- The scroll wheel opens the photo under the mouse in the [large view](#large-view) and zooms into that spot. The slideshow waits, and goes on when you have zoomed all the way out, closed the photo, or not touched anything for 30 seconds. It stays paused if you had paused it.
 - Begin swipes away from the edge of the screen, where the swipes of the system begin.
 - In the grid, forward changes all photos at once, and back returns up to 10 pages. A large grid with an empty cache can take a while to load.
 - Pinching goes through single, split, triple and quad view, then the grid from large to small frames. A label shows what you get.
@@ -302,7 +304,7 @@ screen says so. Of the videos, only the Default video source shows. Without one,
 | To do this | Mouse or keyboard | Touch |
 | --- | --- | --- |
 | Next or previous photo of the folder, or of the favorites | Arrows at the sides, arrow keys, scroll wheel, Space for next | Swipe. Drag and keep your finger down to pass several |
-| Zoom, up to 8 times | Ctrl and scroll wheel, then drag | Pinch, or double tap a spot, then drag |
+| Zoom, up to 8 times | Ctrl and scroll wheel, and without Ctrl once zoomed in, then drag | Pinch, or double tap a spot, then drag |
 | Close | X, click, right click, Escape, or four clicks of the wheel out with Ctrl | Tap beside the photo, or on it while the buttons show. Tap with two fingers, or pinch together at normal size |
 | Mark as a [favorite](#favorites) | Symbol at the top, or F, J, P, S | Symbol at the top |
 | Show the photo's folder and the one above it | "i" at the top, or I. Hold the right button to see them until you let go | "i" at the bottom right |
@@ -362,6 +364,7 @@ each time, with the same sources, shield and filter. The wall has no end: after 
 - The size is that of the longer side of each frame. Each screen remembers it.
 - The quick settings have the picture size, frame shape, border size and fill. The last three are shared with the slideshow. Turn on Fill for a wall without empty space beside upright photos.
 - Borders get thinner together with small pictures.
+- The cursor hides after 2 seconds without movement, as in the slideshow, but not while a menu is open.
 - The first time, the server makes a tiny copy of each photo, so places can stay empty for a while. [Indexing](#index-folders) makes them before. They take about 5 KB for each photo, in `wall.db` in the cache folder, and at most a tenth of **Max cache size**.
 - **Videos** join in with **Include videos** in the [filter menu](#filter-menu), as still pictures with a play mark. Opening one plays it, and its arrows go through its folder. The shield and "Show only"
   apply to them too. The server makes their pictures after those of the photos, two at a time. They are at most 800 pixels large, so they look softer in the largest sizes.
