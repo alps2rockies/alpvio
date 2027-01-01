@@ -1121,10 +1121,18 @@
 	let others = $state(false); // there are more photos in this folder
 	let controls = $state(false);
 	const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
-	// The "i" is at the bottom right, above the bar of a phone for swiping, and the names are at its left.
+	// With a mouse, the "i" is at the top like that of a video, and the names are in the middle there, or below the
+	// buttons in a narrow window. On touch screens, the "i" is at the bottom right, above the bar of a phone for
+	// swiping, and the names are at its left.
 	const BOTTOM = 'max(0.75rem, env(safe-area-inset-bottom, 0px) + 0.25rem)';
 	const NAME_RIGHT = 3.35; // in rem
 	let pointer: Point | undefined = $state.raw(); // the mouse
+	const nameStyle = $derived.by(() => {
+		if (isTouchDevice) return `right: ${NAME_RIGHT}rem; bottom: calc(${BOTTOM} + 1.05rem); max-width: calc(100vw - ${NAME_RIGHT + 0.75}rem)`;
+		const top = 'max(0.6rem, env(safe-area-inset-top, 0px))';
+		if (width < 60 * rem) return `top: calc(${top} + 4.5rem); max-width: calc(100vw - 1.5rem)`;
+		return `top: calc(${top} + 1.375rem); max-width: calc(100vw - ${2 * (3.5 * (canDelete ? 5 : 4) + 1.5)}rem)`;
+	});
 	const middles = $derived({
 		previous: { x: 3 * rem, y: height / 2 },
 		next: { x: width - 3 * rem, y: height / 2 },
@@ -1412,7 +1420,8 @@
 			? 'opacity-60 active:opacity-100'
 			: ''}"
 		aria-label={label}
-		title={(type !== undefined || id === 'ken-burns') && !isTouchDevice ? label : undefined}
+		aria-pressed={id === 'show-folder' ? nameShown : undefined}
+		title={(type !== undefined || ['ken-burns', 'show-folder'].includes(id)) && !isTouchDevice ? label : undefined}
 		style:opacity={given ? 1 : undefined}
 		onmousedown={keepFocus}
 		onclick={(event) => use(event, action)}
@@ -1475,7 +1484,7 @@
 		{#if others && shows('next')}
 			{@render arrow('next', 'Next photo in this folder', mdiChevronRight, 'right-0')}
 		{/if}
-		{#if folder && shows('folder')}
+		{#if isTouchDevice && folder && shows('folder')}
 			<!-- A click just beside it does nothing. -->
 			<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 			<div data-control="bottom" class="absolute right-0 bottom-0 pt-6 pr-3 pl-6" style="padding-bottom: {BOTTOM}" onclick={(event) => use(event)} out:fade={leave}>
@@ -1504,18 +1513,18 @@
 				{position}
 			</p>
 		{/if}
-		{#if namesShown && folder}
-			<!-- At the left of the "i", also while that is hidden, and across the whole screen if needed -->
+		{#if namesShown && folder && (isTouchDevice || !position)}
+			<!-- Also while the "i" is hidden -->
 			<p
 				id="folder-name"
 				role="status"
-				class="pointer-events-none absolute flex w-max translate-y-1/2 items-center gap-[0.4em] rounded-md bg-frame-panel/65 px-1.5 py-0.5 whitespace-nowrap text-frame-panel-text {isTouchDevice ? 'text-[0.55rem]' : 'text-[0.733rem]'}"
-				style="right: {NAME_RIGHT}rem; bottom: calc({BOTTOM} + 1.05rem); max-width: calc(100vw - {NAME_RIGHT + 0.75}rem)"
+				class="pointer-events-none absolute flex w-max items-center gap-[0.4em] rounded-md bg-frame-panel/65 py-0.5 whitespace-nowrap text-frame-panel-text {isTouchDevice ? 'translate-y-1/2 px-1.5 text-[0.55rem]' : 'left-1/2 -translate-1/2 px-3 text-2xl'}"
+				style={nameStyle}
 				out:fade={{ duration: 500 }}
 			>
 				{#if parent}
 					<!-- Cut off first when there is no room for both -->
-					<span class="min-w-[2em] shrink-9999 truncate">{parent}</span>
+					<span class="{parent.length > 3 ? 'min-w-[2em] shrink-9999' : 'shrink-0'} truncate">{parent}</span>
 					<span>/</span>
 				{/if}
 				<span class="truncate">{folder}</span>
@@ -1534,6 +1543,11 @@
 				<div class="ken-burns" class:on={kenBurns} class:invisible={!topShown}>
 					{@render round('ken-burns', kenBurns ? 'Turn Ken Burns off' : 'Turn Ken Burns on', mdiImageMove, () => ($playKenBurnsStore = kenBurns ? 'off' : 'on'))}
 				</div>
+				{#if !isTouchDevice}
+					<div class:invisible={!topShown || !folder}>
+						{@render round('show-folder', 'Folder names', mdiInformationVariant, toggleName)}
+					</div>
+				{/if}
 				{#if mark === undefined}
 					<div class="size-11"></div>
 				{:else}

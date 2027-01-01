@@ -288,7 +288,7 @@ screen says so. Of the videos, only the Default video source shows. Without one,
 | Zoom, up to 8 times | Ctrl and scroll wheel, then drag | Pinch, or double tap a spot, then drag |
 | Close | X, click, right click, Escape, or four clicks of the wheel out with Ctrl | Tap beside the photo, or on it while the buttons show. Tap with two fingers, or pinch together at normal size |
 | Mark as a [favorite](#favorites) | Symbol at the top, or F, J, P, S | Symbol at the top |
-| Show the photo's folder and the one above it | "i" at the bottom right, or I. Hold the right button to see them until you let go | "i" |
+| Show the photo's folder and the one above it | "i" at the top, or I. Hold the right button to see them until you let go | "i" at the bottom right |
 | [Delete](#delete-photos-and-videos) | Trash can, or Delete | Trash can |
 
 - **Play,** in the middle, goes through the same photos and starts over at the end. Hold it for half a second to choose the transition (fade, slide,
@@ -336,8 +336,8 @@ If there are [video folders](#photo-and-video-folders), a clapperboard at the to
 folders can't be indexed or deleted as a whole. Each video shows its length. The slideshow never plays videos.
 
 Play and pause is in the middle. At the bottom are the bar, the sound and full screen. At the top are the "i" for the file name, the symbol for favorites, the trash can and
-close. The arrows at the sides go to the next or previous video of the folder. With a mouse, each shows when you come close to it, and all of them while the video is paused. On a
-touch screen, they show and hide together.
+close. The arrows at the sides go to the next or previous video of the folder. With a mouse, all of them show when you come close to any of them, and while the video is paused. On a
+touch screen, a tap shows them.
 
 With a mouse, there is also a volume slider, and **picture in picture** beside the "i" keeps the video in a small window above all others. That window ends when you
 close the video. In a browser that doesn't offer this to pages, the button is hidden.

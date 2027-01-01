@@ -163,18 +163,18 @@
 	}
 	const changeMark = () => setMark(nextMark(mark ?? '', $configStore.favoriteTypes));
 
-	// On touch screens, a tap shows all controls for a moment. With a mouse, each of them shows only close to it, and
-	// all of them while the video is paused.
+	// On touch screens, a tap shows all controls for a moment. With a mouse, they show while it moves close
+	// to any of them, and while the video is paused. A key shows only what it is for.
 	type Part = 'top' | 'bar' | 'play' | 'previous' | 'next';
 	let touch = $state(window.matchMedia('(hover: none) and (pointer: coarse)').matches);
 	let controls = $state(false); // all of them
 	let keyed: Part | undefined = $state(); // what a key was for
-	let near: Part[] = $state.raw([]);
+	let near = $state(false);
 	let moving = $state(false);
 	let blocked = $state(false); // the browser only plays it after a press
 	let mouseAt = '';
 	const shows = (part: Part) =>
-		!!message || controls || (touch ? paused : halted || blocked || keyed === part || (moving && near.includes(part)));
+		!!message || controls || (touch ? paused : halted || blocked || keyed === part || (moving && near));
 	$effect(() => videoControls.set(shows('top')));
 
 	function hideLater() {
@@ -198,16 +198,14 @@
 		hideLater();
 	}
 
-	function findNear({ clientX: x, clientY: y }: PointerEvent) {
+	function isNearAny({ clientX: x, clientY: y }: PointerEvent) {
 		const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
 		const { innerWidth: width, innerHeight: height } = window;
-		const parts: Part[] = [];
-		if (isNearTop(y, rem)) parts.push('top');
-		if (height - y < Math.min(9 * rem, 0.3 * height)) parts.push('bar');
-		if (isNear(x - width / 2, y - height / 2)) parts.push('play');
-		if (isNear(x - 3 * rem, y - height / 2)) parts.push('previous');
-		if (isNear(width - x - 3 * rem, y - height / 2)) parts.push('next');
-		return parts;
+		return (
+			isNearTop(y, rem) ||
+			height - y < Math.min(9 * rem, 0.3 * height) ||
+			[3 * rem, width / 2, width - 3 * rem].some((button) => isNear(x - button, y - height / 2))
+		);
 	}
 
 	function onPointer(event: PointerEvent) {
@@ -223,7 +221,7 @@
 		moving = true;
 		hideLater();
 		// The bar must not go away while something on it is dragged
-		if (!event.buttons) near = findNear(event);
+		if (!event.buttons) near = isNearAny(event);
 	}
 
 	// The wheel moves through the video: up is forward. While the browser looks for a place, what is turned meanwhile adds up to one jump.
@@ -592,8 +590,8 @@
 		</footer>
 	{/if}
 	{#if (nameShown || $namesHeld) && name}
-		<!-- At the left of the "i", also while that is hidden, and on a narrow screen below it -->
-		<p id="video-name" role="status" style:--buttons={2 + (mark === undefined ? 0 : 1) + (canDelete ? 1 : 0) + (canFloat && !touch ? 1 : 0)} transition:fade={{ duration: 150 }}>{name}</p>
+		<!-- In the middle of the top, or on touch screens at the left of the "i", also while that is hidden. On a narrow screen it is below the buttons. -->
+		<p id="video-name" class:large={!touch} role="status" style:--buttons={2 + (mark === undefined ? 0 : 1) + (canDelete ? 1 : 0) + (canFloat && !touch ? 1 : 0)} transition:fade={{ duration: 150 }}>{name}</p>
 	{/if}
 	{#if note}
 		<p id="video-note" role="status" class="pointer-events-none absolute top-20 left-1/2 w-max max-w-[90vw] -translate-x-1/2 rounded-lg bg-frame-panel px-4 py-2 text-center text-frame-panel-text">{note}</p>
@@ -665,6 +663,20 @@
 		#video-name {
 			top: calc(max(0.6rem, env(safe-area-inset-top, 0px)) + 4rem);
 			right: 0.75rem;
+			max-width: calc(100vw - 1.5rem);
+		}
+	}
+	#video-name.large {
+		right: auto;
+		left: 50%;
+		max-width: calc(100vw - 2 * (var(--buttons) * 3.5rem + 1.5rem));
+		padding: 0.125rem 0.75rem;
+		font-size: 1.5rem;
+		translate: -50% -50%;
+	}
+	@media (max-width: 60rem) {
+		#video-name.large {
+			top: calc(max(0.6rem, env(safe-area-inset-top, 0px)) + 4.5rem);
 			max-width: calc(100vw - 1.5rem);
 		}
 	}
