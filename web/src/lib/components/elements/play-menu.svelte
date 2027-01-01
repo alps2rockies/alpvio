@@ -4,10 +4,12 @@
 	interface Props {
 		transition: string;
 		delay: number; // in seconds
+		kenBurns: boolean;
 		ontransition: (transition: string) => void;
 		ondelay: (delay: number) => void;
+		onkenburns: (on: boolean) => void;
 	}
-	let { transition, delay, ontransition, ondelay }: Props = $props();
+	let { transition, delay, kenBurns, ontransition, ondelay, onkenburns }: Props = $props();
 	const keepFocus = (event: MouseEvent) => event.preventDefault();
 </script>
 
@@ -25,6 +27,11 @@
 		{#each playDelays as seconds (seconds)}
 			{@render choice(`${seconds} s`, seconds === delay, () => ondelay(seconds), `${seconds} ${seconds === 1 ? 'second' : 'seconds'}`)}
 		{/each}
+	</div>
+	<div class="row">
+		<button type="button" tabindex="-1" role="switch" aria-checked={kenBurns} aria-label="Ken Burns" onmousedown={keepFocus} onclick={() => onkenburns(!kenBurns)}>
+			Ken Burns {kenBurns ? 'on' : 'off'}
+		</button>
 	</div>
 </div>
 

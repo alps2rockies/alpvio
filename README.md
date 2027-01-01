@@ -292,8 +292,10 @@ screen says so. Of the videos, only the Default video source shows. Without one,
 | [Delete](#delete-photos-and-videos) | Trash can, or Delete | Trash can |
 
 - **Play,** in the middle, goes through the same photos and starts over at the end. Hold it for half a second to choose the transition (fade, slide,
-  flip, scale or random) and the time (1, 2 or 3 seconds). It starts with a fade and 2 seconds, and each browser remembers its choice. Zooming pauses it, and the button
+  flip, scale or random), the time (1, 2, 3 or 5 seconds) and **Ken Burns.** It starts with a fade and 2 seconds, and each browser remembers its choice. Zooming pauses it, and the button
   isn't there while zoomed in. A photo stays until the next one is ready.
+- **Ken Burns** slowly zooms and drifts each large photo, while playing and also while you look at it yourself. It is off at first. It
+  stops while you zoom, and doesn't show on a device that is set to reduce motion.
 - While zoomed in, the first two-finger tap goes back to normal size. Zooming loads your original file, so it can take a moment to get sharp.
 - The slideshow waits meanwhile. Without input, the photo closes after 30 seconds, but not while it plays.
 

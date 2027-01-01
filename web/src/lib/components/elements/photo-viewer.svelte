@@ -11,10 +11,10 @@
 	import { fade } from 'svelte/transition';
 	import { galleryState, onStep } from '$lib/hooks/galleryHistory';
 	import { isNear, isNearTop } from '$lib/constants/near';
-	import { pickPlay, PLAY_MS, playDelays, playFrames, playTransitions, type PlayKind } from '$lib/constants/play';
+	import { KEN_BURNS_MS, kenBurnsEnd, pickPlay, PLAY_MS, playDelays, playFrames, playTransitions, WHOLE, type PlayKind } from '$lib/constants/play';
 	import { isMouseWheel, MAC_NOTCH, RED_MS, TRASH_MS, wheelClicks, WHEEL_CLOSES, WHEEL_PAUSE_MS, WHEEL_ROW_MS } from '$lib/constants/pinch';
 	import { configStore } from '$lib/stores/config.store';
-	import { authSecretStore, clientIdentifierStore, playDelayStore, playTransitionStore } from '$lib/stores/persist.store';
+	import { authSecretStore, clientIdentifierStore, playDelayStore, playKenBurnsStore, playTransitionStore } from '$lib/stores/persist.store';
 	import { shieldPending } from '$lib/stores/shield.store';
 	import { galleryOpen, markChanged, inFavorites, namesHeld, playingPhotos, removedPhotos, searchOpen, videoControls, viewedPhoto, viewedVideo, wheelTaken, type ViewedPhoto } from '$lib/stores/viewer.store';
 
@@ -38,6 +38,7 @@
 	const DOUBLE_TAP_DISTANCE = 40; // in pixels
 	const DOUBLE_TAP_ZOOM = 2.5;
 	const GLIDE_MS = 220;
+	const SETTLE_SLOW_MS = 1000; // back to the whole photo after playing
 	const TWO_FINGERS_MS = 350; // the longest that a tap with two fingers can be
 	const TWO_FINGERS_MOVE = 15; // in pixels, because fingers are never quite still
 	const PAGE_STEP = 100; // how far a touchpad scrolls for one photo, in pixels
@@ -485,8 +486,89 @@
 		passing = undefined;
 	}
 
+	// Ken Burns: the photo on screen moves slowly, also when it doesn't play. It uses the CSS properties scale
+	// and translate, so that zooming by hand and the transitions, which use transform, are not affected.
+	let handled = $state(false); // by two fingers, or one that goes through the photos
+	const kenBurns = $derived($playKenBurnsStore === 'on');
+	const drifts = $derived.by(() => kenBurns && !still && zoom === 1 && !handled);
+	const plays = $derived($playingPhotos && !playMenu);
+	let drift: Animation | undefined;
+	let drifting: 'once' | 'always' | undefined; // once to the end, or back and forth
+	let driftPhoto: ViewedPhoto | undefined;
+	let grows = false; // the last one that was played became larger
+
+	$effect(() => {
+		const [photo, image, on, playing] = [$viewedPhoto, picture, drifts, plays];
+		untrack(() => {
+			if (!photo || !image) return void (driftPhoto = undefined); // it still moves while it fades out
+			if (photo !== driftPhoto) {
+				const opened = !driftPhoto;
+				driftPhoto = photo;
+				drift?.cancel();
+				drift = drifting = undefined;
+				if (on && playing && !opened) driftOnce(image);
+				else if (on) driftAlways(image, opened ? GROW_MS : 0);
+			} else if (!on) settle(image, GLIDE_MS);
+			else if (!drifting || (drifting === 'once' && !playing)) settle(image, SETTLE_SLOW_MS, () => driftAlways(image));
+		});
+	});
+
+	/** For one photo while playing, until the next one has replaced it */
+	function driftOnce(image: HTMLElement) {
+		const duration = 1000 * playDelay + 2 * PLAY_MS;
+		const way = [WHOLE, kenBurnsEnd(duration)];
+		grows = !grows;
+		drift = image.animate(grows ? way : way.reverse(), { duration, fill: 'both' });
+		drifting = 'once';
+	}
+
+	function driftAlways(image: HTMLElement, delay = 0) {
+		drift = image.animate([WHOLE, kenBurnsEnd()], {
+			duration: KEN_BURNS_MS,
+			delay,
+			easing: 'ease-in-out',
+			direction: 'alternate',
+			iterations: Infinity
+		});
+		drifting = 'always';
+	}
+
+	/** Goes back to the whole photo */
+	function settle(image: HTMLElement, duration: number, then?: () => void) {
+		const old = drift;
+		drift = drifting = undefined;
+		if (!old) return then?.();
+		const { scale, translate } = getComputedStyle(image);
+		old.cancel();
+		const back = (drift = image.animate([{ scale, translate }, WHOLE], { duration, easing: 'ease-in-out' }));
+		back.onfinish = () => {
+			if (drift !== back) return;
+			drift = undefined;
+			then?.();
+		};
+	}
+
+	/** How the photo has moved by now, in pixels */
+	function drifted() {
+		if (!drift || !picture) return { scale: 1, x: 0, y: 0 };
+		const { scale, translate } = getComputedStyle(picture);
+		const [x = 0, y = 0] = translate.split(' ').map((value, i) => {
+			const number = parseFloat(value) || 0;
+			return value.endsWith('%') ? (number * (i ? box.height : box.width)) / 100 : number;
+		});
+		return { scale: parseFloat(scale) || 1, x, y };
+	}
+
+	/** Where a point of the moving photo is once it has settled */
+	function settled(at: Point): Point {
+		const { scale, x, y } = drifted();
+		return { x: width / 2 + (at.x - width / 2 - x) / scale, y: height / 2 + (at.y - height / 2 - y) / scale };
+	}
+
 	/** Call it just before the photo changes */
 	async function pass() {
+		const leavingDrift = drift;
+		const driftedFor = drift?.currentTime;
 		const { left, top, width: w, height: h } = box;
 		const photo = {
 			src: shown?.url ?? $viewedPhoto!.src,
@@ -500,6 +582,13 @@
 		const options: KeyframeAnimationOptions = { duration: PLAY_MS, fill: 'both' };
 		moves = [leaving.animate(frames.old, options), picture.animate(frames.new, options)];
 		moves[1].onfinish = stopPassing;
+		// It goes on moving while it leaves
+		const effect = leavingDrift?.effect as KeyframeEffect | undefined;
+		if (effect) {
+			const same = leaving.animate(effect.getKeyframes() as Keyframe[], effect.getTiming() as KeyframeAnimationOptions);
+			moves.push(same);
+			same.currentTime = driftedFor ?? 0;
+		}
 	}
 
 	// The wheel goes one photo for each click, also when it turns faster than they load
@@ -537,7 +626,7 @@
 	function startScrub() {
 		const photo = $viewedPhoto;
 		if (!photo || !around || busy || invisible) return;
-		busy = true;
+		busy = handled = true;
 		const current: Scrub = { photo, offset: 0, moved: false, copies: new Map(), stop: new AbortController() };
 		scrub = current;
 		around.then(
@@ -660,7 +749,8 @@
 		const can = document.getElementById('delete-photo')?.getBoundingClientRect();
 		const trashX = can ? can.left + can.width / 2 : width - 5.6 * rem;
 		const trashY = can ? can.top + can.height / 2 : 2 * rem;
-		const from = `translate(${place.x}px, ${place.y}px) scale(${zoom})`;
+		const moved = drifted();
+		const from = `translate(${moved.x + moved.scale * place.x}px, ${moved.y + moved.scale * place.y}px) scale(${moved.scale * zoom})`;
 		const to = `translate(${trashX - left - w / 2}px, ${trashY - top - h / 2}px) scale(${30 / Math.max(w, h)})`;
 		const flight = {
 			src: still ? '' : (preview?.url ?? shown?.url ?? photo.src),
@@ -762,7 +852,7 @@
 	}
 
 	function resetZoom() {
-		gliding = false;
+		gliding = handled = false;
 		zoom = 1;
 		pan = { x: 0, y: 0 };
 		fingers.clear();
@@ -823,7 +913,7 @@
 		if (closesByWheel(Math.abs(pixels) < 50 ? pixels * 5 : pixels)) return close();
 		const step = Math.max(-0.4, Math.min(0.4, -pixels * (isMouseWheel(event) ? 0.002 : 0.01)));
 		const at = { x: event.clientX, y: event.clientY };
-		zoomTo(zoom * Math.exp(step), at, at);
+		zoomTo(zoom * Math.exp(step), settled(at), at);
 		startGesture(); // the mouse button may be down
 	}
 
@@ -857,6 +947,7 @@
 	// Each time a finger is added or taken away
 	function startGesture() {
 		start = { ...gesture(), zoom, ...place };
+		if (start.distance) start.middle = settled(start.middle);
 		zoomedIn = zoom > 1;
 	}
 
@@ -882,7 +973,7 @@
 		gliding = !still;
 		window.clearTimeout(glideTimer);
 		glideTimer = window.setTimeout(() => (gliding = false), GLIDE_MS);
-		zoomTo(value, at, at);
+		zoomTo(value, settled(at), at);
 	}
 
 	// A quick tap with two fingers goes back to the normal size, and at that it closes the photo
@@ -916,7 +1007,7 @@
 		if (event.isPrimary) {
 			fingers.clear(); // no other one is down, even if its end was missed
 			closable = true;
-			gestured = false;
+			gestured = handled = false;
 			swipe = undefined;
 			controlsAtPress = controls;
 			onControl = event.pointerType === 'touch' && !!(event.target as Element).closest('[data-control]');
@@ -938,6 +1029,7 @@
 			gestured = true;
 			swipe = undefined;
 			endScrub();
+			handled = true;
 		}
 		startGesture();
 	}
@@ -979,6 +1071,7 @@
 		startGesture();
 		const scrubbed = scrub?.moved;
 		endScrub();
+		if (!fingers.size) handled = false;
 		if (scrubbed) swipe = undefined;
 		if (!swipe || event.type === 'pointercancel') return;
 		const x = event.clientX - swipe.x;
@@ -1477,8 +1570,10 @@
 						<PlayMenu
 							transition={playTransition}
 							delay={playDelay}
+							{kenBurns}
 							ontransition={(id) => ($playTransitionStore = id)}
 							ondelay={(seconds) => ($playDelayStore = String(seconds))}
+							onkenburns={(on) => ($playKenBurnsStore = on ? 'on' : 'off')}
 						/>
 					</div>
 				{/if}

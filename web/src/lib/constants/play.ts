@@ -20,8 +20,24 @@ export function pickPlay(setting: PlayTransition, last?: PlayKind): PlayKind {
 	return others[Math.floor(Math.random() * others.length)];
 }
 
-export const playDelays = [1, 2, 3]; // in seconds
+export const playDelays = [1, 2, 3, 5]; // in seconds
 export const PLAY_MS = 500; // for the transition
+
+// Ken Burns: a large photo slowly gets larger or smaller, and drifts a little
+const ZOOM_SPEED = 0.05; // for each second while playing, so that a short delay doesn't look rushed
+const MOST_ZOOM = 0.2;
+const DRIFT = 0.6; // of what is beyond the edges. With less than 1, none of them comes into the photo's place.
+export const KEN_BURNS_MS = 8000; // each way, when it isn't playing
+
+export const WHOLE = { scale: '1', translate: '0% 0%' }; // the photo as it is without the effect
+
+/** Where the movement goes to from the whole photo, in some direction. Without a time, it goes all the way. */
+export function kenBurnsEnd(ms = Infinity) {
+	const zoom = Math.min(MOST_ZOOM, (ZOOM_SPEED * ms) / 1000);
+	const angle = 2 * Math.PI * Math.random();
+	const drift = (DRIFT * zoom * 100) / 2; // in percent of the photo
+	return { scale: `${1 + zoom}`, translate: `${drift * Math.cos(angle)}% ${drift * Math.sin(angle)}%` };
+}
 
 const FRAMES = 20;
 
