@@ -684,7 +684,7 @@
 		left: 50%;
 		max-width: calc(100vw - 2 * (var(--buttons) * 3.5rem + 1.5rem));
 		padding: 0.125rem 0.75rem;
-		font-size: 1.5rem;
+		font-size: 1rem;
 		translate: -50% -50%;
 	}
 	@media (max-width: 60rem) {

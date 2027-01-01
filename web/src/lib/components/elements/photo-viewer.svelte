@@ -1519,7 +1519,7 @@
 			<p
 				id="folder-name"
 				role="status"
-				class="pointer-events-none absolute flex w-max items-center gap-[0.4em] py-0.5 whitespace-nowrap {isTouchDevice ? 'translate-y-1/2 px-1.5 text-[0.55rem]' : 'left-1/2 -translate-1/2 px-3 text-2xl'}"
+				class="pointer-events-none absolute flex w-max items-center gap-[0.4em] py-0.5 whitespace-nowrap {isTouchDevice ? 'translate-y-1/2 px-1.5 text-[0.55rem]' : 'left-1/2 -translate-1/2 px-3 text-base'}"
 				style={nameStyle}
 				use:readable={{
 					id: $viewedPhoto.id,
