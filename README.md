@@ -277,7 +277,7 @@ The magnifying glass at the top left sets what this screen shows. A dot on it me
   - With the shield on, it only looks in the default photo source and the default video source. Each heading shows up to 5,000, and a message says how many there are.
   - The arrows of an open photo go through the photos that were found, and those of a video through the videos. You can mark both together, but not delete them together.
 - **The button left of the search box** is [the shield](#the-shield), which only shows the default source. It is red while it is off.
-- **Show only** has a switch for each type of [favorites](#favorites) in use, in the slideshow and on the favorites page. See [Filter by type](#filter-by-type).
+- **Show only** has a switch for each type of [favorites](#favorites) that something in the sources of this screen has, in the slideshow, on the picture wall and on the favorites page. See [Filter by type](#filter-by-type).
 - **Deleted media** is there if there is something to [put back](#delete-photos-and-videos).
 
 ### The shield
@@ -415,6 +415,8 @@ Before you go back to an older version, copy `favorites.json`. The first mark yo
 
 Turn on types in the [filter menu](#filter-menu) for one screen, or under "Show only" on the admin page. With all of them off, everything shows.
 
+- **The menu** only lists types that at least one photo has, or on the favorites page of the videos, one video. Photos inside of marked folders count, and with the shield on, only the default source does.
+  A type that is on without a match stays there with "None here" until you turn it off. The list is up to date each time you open the menu. The admin page always lists all types in use.
 - **The slideshow** plays the photos of these types and those inside of folders marked with them, each once before any repeats, unless a grid has more frames. Changes show at once on that screen,
   and within a minute on others. If nothing matches, all photos play, or all of the default source with the shield on.
 - **The favorites page** shows what is marked with these types. It has no switch for the type Favorite and ignores it. **Play** there starts the slideshow with these types,
