@@ -196,6 +196,7 @@ never empties that folder.
 **To delete:**
 
 - **An open photo or video:** press Delete or the trash can at the top right. There is no question, and the next one of the folder follows.
+  The picture crumples into a paper ball and flies into the trash can. Devices that can't draw that, or are too slow, show it shrink into the trash can.
 - **In the gallery:** press the trash can at the top right of a photo, video or folder. With a mouse, it shows when you point at the
   tile, and on a touch screen while the "i" is on.
 - **The folder of a photo:** with a mouse, hold the photo's trash can for 2 seconds. Letting go between half a second

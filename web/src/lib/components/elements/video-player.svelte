@@ -10,14 +10,17 @@
 	import * as api from '$lib/index';
 	import { onMount, untrack } from 'svelte';
 	import { fade } from 'svelte/transition';
-	import { mdiChevronLeft, mdiChevronRight, mdiClose, mdiFullscreen, mdiFullscreenExit, mdiInformationVariant, mdiPause, mdiPictureInPictureBottomRight, mdiPlay, mdiTrashCanOutline, mdiVolumeHigh, mdiVolumeOff } from '@mdi/js';
+	import { mdiChevronLeft, mdiChevronRight, mdiClose, mdiFullscreen, mdiFullscreenExit, mdiInformationVariant, mdiPause, mdiPictureInPictureBottomRight, mdiPlay, mdiVolumeHigh, mdiVolumeOff } from '@mdi/js';
 	import Icon from './icon.svelte';
 	import Mark from './mark.svelte';
+	import MarkFlight, { FLIGHT_MS } from './mark-flight.svelte';
+	import TrashCanIcon from './trash-can.svelte';
 	import { markLabel, nextMark, typeOfKey } from '$lib/constants/favorites';
 	import { isNear, isNearTop } from '$lib/constants/near';
 	import { canHear, canPlay, canSetVolume, lengthText, type VideoFormat } from '$lib/constants/video';
 	import { deleteVideo } from '$lib/hooks/deleteVideos';
 	import { isMouseWheel, RED_MS, wheelClicks } from '$lib/constants/pinch';
+	import { TrashCan } from '$lib/hooks/trashCan.svelte';
 	import { readable } from '$lib/hooks/readable';
 	import { galleryState, onStep } from '$lib/hooks/galleryHistory';
 	import { configStore } from '$lib/stores/config.store';
@@ -35,6 +38,9 @@
 	let around: api.PhotoAround | undefined = $state.raw();
 	let mark: string | undefined = $state();
 	let given = $state(false);
+	let flight: { mark: string; before: string } | undefined = $state.raw(); // like that of a photo
+	const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+	const trash = new TrashCan('delete-video');
 	let message = $state(''); // why it doesn't play
 	let note = $state('');
 	let paused = $state(true);
@@ -55,7 +61,8 @@
 	const isOld = (id: string) => $viewedVideo?.id !== id;
 
 	async function load({ id, at: from = 0, paused: waits = false }: ViewedVideo) {
-		format = around = mark = undefined;
+		format = around = mark = flight = undefined;
+		given = false;
 		message = note = '';
 		failedAt = -Infinity;
 		stop();
@@ -135,16 +142,28 @@
 
 	function remove() {
 		const video = $viewedVideo;
-		if (!video || !around) return; // it has just appeared
+		if (!video || !around || $videosLeaving.has(video.id)) return; // it has just appeared, or is on its way out
 		if (!canDelete) {
 			if (around.destructive) say('To delete videos, sign in at the admin page in this browser.');
 			return;
 		}
 		const next = beside('next');
+		flight = undefined;
+		const { landed } = tossFrame();
+		showPart('top');
 		stop();
 		deleteVideo(video.id);
 		if (next) $viewedVideo = { id: next, name: '' };
-		else close();
+		else landed.then(() => !isOld(video.id) && close());
+	}
+
+	/** What is on screen now becomes the paper */
+	function tossFrame() {
+		const { videoWidth: w, videoHeight: h } = video;
+		const { innerWidth, innerHeight } = window;
+		const fit = Math.min(innerWidth / w, innerHeight / h);
+		const area = { left: (innerWidth - w * fit) / 2, top: (innerHeight - h * fit) / 2, width: w * fit, height: h * fit };
+		return trash.toss(w && video.readyState > 1 ? video : undefined, area);
 	}
 
 	async function setMark(wanted: string) {
@@ -153,8 +172,9 @@
 		const before = mark;
 		mark = wanted;
 		given = !!wanted;
+		flight = given && !still ? { mark: wanted, before: flight?.before ?? before } : undefined;
 		window.clearTimeout(givenTimer);
-		givenTimer = window.setTimeout(() => (given = false), RED_MS);
+		givenTimer = window.setTimeout(() => (given = false), RED_MS + (flight ? FLIGHT_MS : 0));
 		$markChanged = { photo: video.id, mark: wanted };
 		try {
 			await api.markFavorites([], [video.id], wanted, true);
@@ -162,6 +182,7 @@
 			$markChanged = { photo: video.id, mark: before };
 			if (isOld(video.id)) return;
 			mark = before;
+			flight = undefined;
 			given = false;
 			say((err as Error).message);
 		}
@@ -418,6 +439,7 @@
 			window.removeEventListener('keydown', onKey, true);
 			stopSteps();
 			for (const timer of [controlsTimer, noteTimer, givenTimer, idleTimer]) window.clearTimeout(timer);
+			trash.clear();
 			$videoPlaying = false;
 			document.removeEventListener('fullscreenchange', onFullscreen);
 			if (document.pictureInPictureElement === video) document.exitPictureInPicture().catch(() => {});
@@ -553,12 +575,12 @@
 					onmousedown={keepFocus}
 					onclick={changeMark}
 				>
-					<Mark {mark} size="1.5rem" {given} />
+					<Mark mark={flight ? flight.before : mark} size="1.5rem" given={given && !flight} arrived={!still} />
 				</button>
 			{/if}
 			{#if canDelete}
-				<button type="button" id="delete-video" data-shown class="round small-on-phones size-11" aria-label="Delete this video" title="Delete this video" onmousedown={keepFocus} onclick={remove}>
-					<Icon path={mdiTrashCanOutline} size="1.5rem" ariaHidden />
+				<button type="button" id="delete-video" class:catching={trash.open} data-shown class="round small-on-phones size-11" aria-label="Delete this video" title="Delete this video" onmousedown={keepFocus} onclick={remove}>
+					<TrashCanIcon size="1.5rem" open={trash.open} />
 				</button>
 			{/if}
 			<button type="button" id="close-video" data-shown class="round small-on-phones size-11" aria-label="Close the video" title="Close" onmousedown={keepFocus} onclick={close}>
@@ -652,6 +674,11 @@
 		>
 			{name}
 		</p>
+	{/if}
+	{#if flight}
+		{#key flight}
+			<MarkFlight mark={flight.mark} button="favorite-video" onland={() => (flight = undefined)} />
+		{/key}
 	{/if}
 	{#if note}
 		<p id="video-note" role="status" class="pointer-events-none absolute top-20 left-1/2 w-max max-w-[90vw] -translate-x-1/2 rounded-lg bg-frame-panel px-4 py-2 text-center text-frame-panel-text">{note}</p>
