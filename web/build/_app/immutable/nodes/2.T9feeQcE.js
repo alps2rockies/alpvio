@@ -1,0 +1,1 @@
+import{o}from"../chunks/CPH9ork6.js";import{_ as l}from"../chunks/CPH9ork6.js";const r=({url:e})=>o(e),n=Object.freeze(Object.defineProperty({__proto__:null,load:r},Symbol.toStringTag,{value:"Module"}));export{l as component,n as universal};

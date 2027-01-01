@@ -363,6 +363,7 @@ each time, with the same sources, shield and filter. The wall has no end: after 
 - The size is that of the longer side of each frame. Each screen remembers it.
 - The quick settings have the picture size, frame shape, border size and fill. The last three are shared with the slideshow. Turn on Fill for a wall without empty space beside upright photos.
 - Borders get thinner together with small pictures.
+- The cursor hides after 2 seconds without movement, as in the slideshow, but not while a menu is open.
 - The first time, the server makes a tiny copy of each photo, so places can stay empty for a while. [Indexing](#index-folders) makes them before. They take about 5 KB for each photo, in `wall.db` in the cache folder, and at most a tenth of **Max cache size**.
 - **Videos** join in with **Include videos** in the [filter menu](#filter-menu), as still pictures with a play mark. Opening one plays it, and its arrows go through its folder. The shield and "Show only"
   apply to them too. The server makes their pictures after those of the photos, two at a time. They are at most 800 pixels large, so they look softer in the largest sizes.
