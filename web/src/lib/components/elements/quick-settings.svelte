@@ -13,7 +13,6 @@
 		mdiShieldCheck,
 		mdiShieldOffOutline,
 		mdiThemeLightDark,
-		mdiViewComfyOutline,
 		mdiWeatherNight,
 		mdiWhiteBalanceSunny
 	} from '@mdi/js';
@@ -22,7 +21,7 @@
 	import ColorSlider from './color-slider.svelte';
 	import StepSlider from './step-slider.svelte';
 	import { configStore } from '$lib/stores/config.store';
-	import { photoFolders } from '$lib/constants/icons';
+	import { photoFolders, pictureWall } from '$lib/constants/icons';
 	import { canMove, FRAME_SHAPES, frameShape, GRID_SIZES } from '$lib/constants/grid';
 	import { layouts } from '$lib/constants/pinch';
 	import { WALL_SIZE, wallSizes } from '$lib/constants/wall';
@@ -860,7 +859,7 @@
 			title={inWall ? 'Slideshow' : 'Picture wall'}
 			onclick={toggleWall}
 		>
-			<Icon path={inWall ? mdiPlayBoxMultipleOutline : mdiViewComfyOutline} size="1.4rem" ariaHidden />
+			<Icon path={inWall ? mdiPlayBoxMultipleOutline : pictureWall} size="1.4rem" ariaHidden />
 		</button>
 	{/if}
 

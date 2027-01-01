@@ -337,7 +337,7 @@ skipped, so you can start again. It uses at most half of **Photos processed at o
 
 ### Picture wall
 
-The button with many small pictures at the top right opens it, and the same place then goes back to the slideshow. It shows every photo that the slideshow can play, in a mixed order that is new
+The button with pictures of different shapes at the top right opens it, and the same place then goes back to the slideshow. It shows every photo that the slideshow can play, in a mixed order that is new
 each time, with the same sources, shield and filter. Videos are left out. The wall has no end: after the last photo, it starts again on the other side. A few photos therefore repeat on the screen.
 
 | To do this | Mouse or keyboard | Touch |
