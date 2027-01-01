@@ -10,8 +10,8 @@ export type Mode = 'wall' | 'slideshow' | 'gallery' | 'videos';
 const allModes: { mode: Mode; text: string; icon: string }[] = [
 	{ mode: 'wall', text: 'Picture wall', icon: pictureWall },
 	{ mode: 'slideshow', text: 'Slideshow', icon: mdiPlayBoxMultipleOutline },
-	{ mode: 'gallery', text: 'Folders', icon: photoFolders },
-	{ mode: 'videos', text: 'Videos', icon: mdiMovieOpenOutline }
+	{ mode: 'gallery', text: 'Photo Folders', icon: photoFolders },
+	{ mode: 'videos', text: 'Video Folders', icon: mdiMovieOpenOutline }
 ];
 
 /** The one on screen, also behind a large photo or video. The gallery can be open over the wall, after a search. */

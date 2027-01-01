@@ -1720,7 +1720,8 @@
 			opacity: 0;
 		}
 	}
-	.ken-burns.on :global(button) {
+	.ken-burns.on :global(button),
+	:global(#photo-viewer #show-folder[aria-pressed='true']) {
 		background: var(--primary-color);
 		color: var(--secondary-color);
 	}
