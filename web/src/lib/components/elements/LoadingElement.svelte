@@ -2,7 +2,7 @@
 	import { onDestroy, onMount } from 'svelte';
 	import Icon from './icon.svelte';
 	import { modes } from '$lib/modes';
-	import { chooseOpening, endOpening, opening, openingShown } from '$lib/opening';
+	import { chooseOpening, endOpening, holdOpening, leaveOpening, opening, openingShown } from '$lib/opening';
 	import { CANVAS_HEIGHT, CANVAS_WIDTH, drawSplash, playSplash } from '$lib/splash';
 
 	let canvas: HTMLCanvasElement;
@@ -20,6 +20,18 @@
 		return () => cancelAnimationFrame(next);
 	});
 
+	// Browsers also report a mouse that was already there, or under which something appears, so only its movement counts
+	let mouseAt = '';
+	function onMove(event: PointerEvent) {
+		if (event.pointerType === 'touch') return;
+		const at = `${event.screenX},${event.screenY}`;
+		if (at === mouseAt) return;
+		const moved = !!mouseAt;
+		mouseAt = at;
+		if (!(event.target as Element).closest('#opening-modes')) leaveOpening();
+		else if (moved) holdOpening();
+	}
+
 	onDestroy(() => {
 		// Unless another one takes over, the slideshow has started
 		window.setTimeout(() => {
@@ -29,6 +41,9 @@
 		});
 	});
 </script>
+
+<svelte:window onpointermove={onMove} />
+<svelte:document onmouseleave={leaveOpening} />
 
 <!-- The photos take the middle half of the canvas, so on phones its empty sides may stick out -->
 <div class="pointer-events-none fixed inset-0 grid place-content-center overflow-hidden" style="--width: min(160vmin, max(900px, 45vw))">

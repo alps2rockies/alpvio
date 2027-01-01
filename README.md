@@ -232,6 +232,7 @@ this order. The one of the current mode is filled. The videos only have one if t
 
 - **Phones and small windows** have a single button, which shows the current mode. Tap it for the next one, and quickly several times to skip some. Hold it for a list of all modes.
 - **While the opening picture shows,** the same buttons are at the top, on every screen. The filled one opens by itself, which **Open the app in** on the admin page sets. Press another one to go there directly.
+  Nothing opens while the mouse is on these buttons. It goes on 1 second after the mouse has left them, or after 10 seconds without movement.
 
 ### Slideshow
 
