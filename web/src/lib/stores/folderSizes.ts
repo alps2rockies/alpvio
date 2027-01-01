@@ -3,12 +3,13 @@
  * browser, because it depends on its screen.
  */
 const KEY = 'folderSizes';
+const UNUSED = ['favorites', 'videos:favorites']; // from versions in which the favorites had sizes of their own
 const MOST = 1000; // the ones that weren't opened for the longest time go first
 
 function read(): Map<string, number> {
 	try {
 		const stored = JSON.parse(localStorage.getItem(KEY) ?? '[]');
-		return new Map(stored.filter((x: unknown) => Array.isArray(x) && typeof x[0] === 'string' && Number.isInteger(x[1])));
+		return new Map(stored.filter((x: unknown) => Array.isArray(x) && typeof x[0] === 'string' && !UNUSED.includes(x[0]) && Number.isInteger(x[1])));
 	} catch {
 		return new Map();
 	}

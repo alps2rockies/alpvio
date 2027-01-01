@@ -1,3 +1,8 @@
+<script module lang="ts">
+	// The favorites have no size of their own. They begin with the one that was on screen before, also when the shield changes there.
+	let favoritesSize: number | undefined;
+</script>
+
 <script lang="ts">
 	import * as api from '$lib/index';
 	import { onMount, tick, untrack } from 'svelte';
@@ -74,6 +79,7 @@
 
 	// It starts over when this changes
 	const home = $videosOpen; // this is the gallery of the videos
+	const topName = home ? 'Video Folders' : 'Photo Folders';
 	// A search also finds folders of the other gallery, and these open here too. Their ids begin with this.
 	const OTHER = home ? 'photos:' : 'videos:';
 	const isOther = (folder: string) => folder.startsWith(OTHER);
@@ -232,7 +238,10 @@
 				chosen = new Set([...chosen].filter((x) => there.has(x)));
 			}
 			if (api.isSearch(wanted)) size = resultSize ??= sizeForTile(RESULT_TILE, width || window.innerWidth, height || window.innerHeight);
-			else if (id !== wanted || !loaded) size = sizeOf(answer.path.map((x) => sizeKey(x.id))) ?? $configStore.gallerySize ?? 8;
+			else if (id !== wanted || !loaded) {
+				const saved = () => sizeOf(answer.path.map((x) => sizeKey(x.id))) ?? $configStore.gallerySize ?? 8;
+				size = wanted === api.FAVORITES ? (favoritesSize ??= saved()) : saved();
+			}
 			id = wanted;
 			loaded = true;
 			await tick();
@@ -268,7 +277,7 @@
 
 	/** Opens a page with what it finds, one step below the folder on screen, or in place of the search before it */
 	async function search(text: string) {
-		const top = [{ id: '', name: home ? 'Videos' : 'All folders' }];
+		const top = [{ id: '', name: topName }];
 		const above = trail.length ? trail.slice(0, -1) : folder.path.length ? folder.path : top;
 		const wanted = api.searchId(text, $inFavorites || api.searchesFavorites($searchOpen));
 		const before = [...above, { id: wanted, name: `Search: ${text}` }];
@@ -341,6 +350,7 @@
 	async function toggleFavorites() {
 		if ($inFavorites) return goUp();
 		if (folder.path[1]?.id === api.FAVORITES) return goBackTo(2);
+		favoritesSize = size;
 		await goBackTo(1);
 		await push({ folder: api.FAVORITES });
 		show(api.FAVORITES, false, '', []);
@@ -813,6 +823,7 @@
 		if (wanted === step) return;
 		keepMiddle(() => (size = steps[wanted]));
 		if ($searchOpen) return void (resultSize = size);
+		if ($inFavorites) return void (favoritesSize = size);
 		setSize(sizeKey(id), size);
 		saveSoon();
 	}
@@ -1288,7 +1299,7 @@
 						<span class="crumb" aria-current="page">{name}</span>
 					{/if}
 				{:else}
-					<span class="crumb">{loaded ? 'All folders' : ''}</span>
+					<span class="crumb">{loaded ? topName : ''}</span>
 				{/each}
 			</nav>
 		</div>

@@ -152,7 +152,7 @@ admin page, so sign out on shared screens. "Sign out all", or a new `ADMIN_PASSW
 
 | Address | What it opens |
 | --- | --- |
-| `/` | What "Open the app in" on the admin page says: the slideshow, the gallery or the picture wall |
+| `/` | What "Open the app in" on the admin page says: the slideshow, Photo Folders or the picture wall |
 | `/slideshow`, `/gallery`, `/wall`, `/videos` | Always that page |
 | `/shield` | The app with [the shield](#the-shield) on. It stays on for that screen until you turn it off |
 | `/admin` | The [admin page](#admin-page) |
@@ -229,7 +229,7 @@ With a mouse, buttons show when you come close to them. On a touch screen, tap t
 
 ### Modes
 
-The buttons at the top right go to the [picture wall](#picture-wall), the slideshow, the folders of the [gallery](#gallery) and the [videos](#videos), always in
+The buttons at the top right go to the [picture wall](#picture-wall), the slideshow, [Photo Folders](#gallery) and [Video Folders](#videos), always in
 this order. The one of the current mode is filled. The videos only have one if there are [video folders](#photo-and-video-folders).
 
 - **Phones and small windows** have a single button, which shows the current mode. Tap it for the next one, and quickly several times to skip some. Hold it for a list of all modes.
@@ -289,7 +289,7 @@ screen says so. Of the videos, only the Default video source shows. Without one,
 
 | | Mouse or keyboard | Touch |
 | --- | --- | --- |
-| **Turn it on** | Right click, the mouse's back button (not in the gallery), or Escape three times. In the gallery, Escape twice at "All folders" or in the favorites | Three quick taps in one place |
+| **Turn it on** | Right click, the mouse's back button (not in the gallery), or Escape three times. In the gallery, Escape twice at the top of "Photo Folders" or "Video Folders", or in the favorites | Three quick taps in one place |
 | **Turn it off** | Hold Ctrl, Shift and the left button for 3 seconds | Hold two fingers still for 3 seconds |
 
 - The button in the filter menu does both. A double click on the opening picture turns it on, and so does the address `/shield`.
@@ -318,13 +318,14 @@ screen says so. Of the videos, only the Default video source shows. Without one,
 
 ### Gallery
 
-The button with the folders at the top right opens it, see [Modes](#modes). After 10 minutes without input, it goes back to the slideshow.
+**Photo Folders** at the top right opens it, see [Modes](#modes). After 10 minutes without input, it goes back to the slideshow.
 
 - **Order:** the top shows the first folders of all sources in one list. If two have the same name, each shows its source. Folders come first, with the
   number of photos inside, then photos by file name. Sources that are turned off, and files the app can't show, are left out.
 - **Go up a folder:** the arrow or a name in the path at the top, Back, Backspace or Escape. On a touch screen, swipe left or right until the arrow is
   full, tap with two fingers, or pinch again at the smallest size. Escape and Back first close what is open.
 - **Size:** pinch, Ctrl and scroll wheel, + and -, or the slider at the bottom right. Each screen remembers it for up to 1,000 folders, but not for search results. Other folders use the size of the one above.
+  Favorites open at the size that was on screen before. Changing it there lasts until you leave them.
 - **Names:** the "i" beside the slider, or I. On touch screens, the symbols for favorites and the trash cans go with them.
 - **Controls:** with a mouse, they hide 1.6 seconds after it stops, and the bar shows near the top. On a touch screen, the bar hides when you scroll down, and comes back when you scroll up or
   tap an empty spot. The slider and "i" show while you scroll. All of them stay while something is selected. The bar also stays while the
@@ -369,7 +370,7 @@ each time, with the same sources, shield and filter. The wall has no end: after 
 
 ### Videos
 
-If there are [video folders](#photo-and-video-folders), a clapperboard at the top right opens them in a gallery of their own. It works like the one for photos, except that
+If there are [video folders](#photo-and-video-folders), **Video Folders** at the top right, a clapperboard, opens them in a gallery of their own. It works like the one for photos, except that
 folders can't be indexed or deleted as a whole. Each video shows its length. The slideshow never plays videos.
 
 Play and pause is in the middle. At the bottom are the bar, the sound and full screen. At the top are the "i" for the file name, the symbol for favorites, the trash can and
@@ -528,8 +529,8 @@ The admin page is the easiest way to change settings. They are stored in `/confi
 
 | Setting | Default | Values |
 | --- | --- | --- |
-| `openIn` | `slideshow` | `slideshow`, `gallery` or `wall`: what the app opens in at its normal address |
-| `gallerySize` | `8` | 2 to 24, the number of photos along the longer side of the screen, at "All folders" and in folders without a size of their own. Small screens show fewer: phones at most 5 along their shorter side, others as many as are at least 98 pixels wide |
+| `openIn` | `slideshow` | `slideshow`, `gallery` or `wall`: what the app opens in at its normal address. `gallery` is Photo Folders |
+| `gallerySize` | `8` | 2 to 24, the number of photos along the longer side of the screen, at "Photo Folders" and in folders without a size of their own. Small screens show fewer: phones at most 5 along their shorter side, others as many as are at least 98 pixels wide |
 | `wallSize` | `160` | 10 to 1500, the longer side of a picture on the [picture wall](#picture-wall) in pixels |
 | `galleryNames` | `true` | Shows the names of folders and photos in the gallery |
 | `wallVideos` | `false` | Mixes the videos into the picture wall |
