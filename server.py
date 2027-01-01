@@ -555,6 +555,24 @@ class Library:
                 self.keep(self.playable_ids, (default_only, types), known)
             return known[1]
 
+    def types_there(self, default_only):
+        """The types of favorites that at least one photo has, also by being inside of a marked folder. During the first scan, all in use."""
+        if self.looking():
+            return list(self.types)
+        found = set()
+        with self.lock:
+            names = {x for x in self.visible(default_only) if self.folders_in.get(x)}
+            type_of = self.favorites.types.get
+            for key, address in self.favorites.folders.items():
+                source, _, inside = address.partition("/")
+                if type_of(key) not in found and source in names and inside in self.tree(source).counts:
+                    found.add(type_of(key))
+            for key, address in self.favorites.photos.items():
+                source = address.partition("/")[0]
+                if type_of(key) not in found and source in names and key in self.sources[source]:
+                    found.add(type_of(key))
+        return [x for x in self.types if x in found]
+
     def expects_favorites(self, default_only, types):
         """Whether the first scan may still find favorites, before which other photos shouldn't play."""
         if not self.looking() or self.playable_favorites(default_only, types):
@@ -2884,6 +2902,8 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                     return self.json({"resizing": cache.resizing})
                 if parts == ["api", "Wall"]:
                     return self.show_wall(client, query.get("known", [""])[0])
+                if parts == ["api", "Types"]:
+                    return self.json({"types": shown.types_there(self.default_only(client))})
                 if parts == ["api", "Problem"]:
                     return self.json({"problem": shown.problem(self.default_only(client), self.wanted(client)), "looking": shown.looking()})
                 if is_video:

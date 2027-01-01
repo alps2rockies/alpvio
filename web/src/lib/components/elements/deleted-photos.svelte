@@ -65,8 +65,38 @@
 	let wanted: string[] | undefined = $state.raw(); // the filter, until it is saved
 	const filter = $derived(wanted ?? $configStore.favoriteFilter ?? []);
 	const names = $derived(types.filter(({ id }) => filter.includes(id)).map(({ name }) => name).join(', '));
+
+	// Only the types that something here has are listed, and those that are on, so that they can be turned off
+	const videosHere = $derived($galleryOpen && $videosOpen);
+	const place = $derived(`${videosHere} ${shield} ${$configStore.defaultSource} ${$configStore.defaultVideoSource}`);
+	let there: { place: string; types: string[] } | undefined = $state.raw();
+	let turnedOff: string[] = $state.raw([]); // these stay until the menu closes
+	const typesThere = $derived(there?.place === place ? there.types : undefined);
+	const listedTypes = $derived(
+		typesThere ? types.filter(({ id }) => typesThere.includes(id) || filter.includes(id) || turnedOff.includes(id)) : []
+	);
+	const noneHere = $derived(!filter.some((id) => typesThere?.includes(id)));
 	const symbolVisible = $derived(symbol ?? ($menuButtonShown && ($galleryOpen || !mouseAway)));
 	let filterProblem = $state('');
+
+	// Asked for with the button already, so that the menu opens with the right list
+	$effect(() => {
+		if (types.length && (open || symbolVisible) && $shieldPending === undefined) updateTypes(place, videosHere);
+	});
+
+	let typesAsked = 0;
+	async function updateTypes(place: string, videos: boolean) {
+		const current = ++typesAsked;
+		let found: string[] | undefined;
+		try {
+			found = await api.getTypesThere(videos);
+		} catch (err) {
+			console.warn('Could not find out which types there are:', err);
+		}
+		if (current !== typesAsked) return;
+		// Without an answer, it is better to list too many
+		if (found || untrack(() => !typesThere)) there = { place, types: found ?? $configStore.favoriteTypes ?? [] };
+	}
 
 	// The box for searching. A list below it shows the first names that it finds, and the gallery all of them.
 	let text = $state('');
@@ -143,6 +173,7 @@
 	async function toggleType(type: string) {
 		onActivity();
 		filterProblem = '';
+		if (filter.includes(type)) turnedOff = [...turnedOff, type];
 		wanted = inUse.map(({ id }) => id).filter((id) => filter.includes(id) !== (id === type));
 		if (savingFilter) return;
 		savingFilter = true;
@@ -399,6 +430,7 @@
 	function toggle() {
 		if (open) return close();
 		problem = filterProblem = '';
+		turnedOff = [];
 		listOpen = false;
 		items = [];
 		text = api.searchText($searchOpen);
@@ -692,11 +724,11 @@
 				</div>
 			{/if}
 			{#if hasShield && $shieldProblem}<p role="alert" class="text-sm font-semibold">{$shieldProblem}</p>{/if}
-			{#if types.length && !compact && !listed}
+			{#if listedTypes.length && !compact && !listed}
 			<div>
 			<h2 class="text-lg font-semibold">Show only</h2>
 			<div class="mt-2 flex flex-col gap-2">
-				{#each types as { id, name, icon } (id)}
+				{#each listedTypes as { id, name, icon } (id)}
 					<button
 						type="button"
 						class="switch"
@@ -708,6 +740,7 @@
 					>
 						<Icon path={icon} size="1.6rem" class="flex-none" ariaHidden />
 						<span class="flex-auto">{name}</span>
+						{#if !typesThere?.includes(id)}<span class="text-sm opacity-75">None here</span>{/if}
 						<span class="track"></span>
 					</button>
 				{/each}
@@ -717,7 +750,7 @@
 					{$galleryOpen ? 'All are off, so everything you marked shows.' : 'All are off, so everything shows on this screen.'}
 				{:else if $galleryOpen}
 					Only what is marked with these shows here, and in the slideshow.
-				{:else if $configStore.noFavorites && !wanted}
+				{:else if noneHere}
 					No photos{shield ? ' in the default source' : ''} are marked with these yet, so {$wallOpen ? 'the picture wall shows' : 'the slideshow plays'} {shield ? 'everything in it' : 'all photos'}.
 				{:else}
 					The slideshow and the picture wall only show photos marked with these.

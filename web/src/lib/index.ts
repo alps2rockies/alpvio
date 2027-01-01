@@ -109,6 +109,12 @@ export function markFavorites(folders: string[], photos: string[], mark: string,
 	return (marking = marking.then(send, send));
 }
 
+/** The types of favorites that something in the sources of this screen has, after what was just marked is saved */
+export const getTypesThere = async (videos = false): Promise<string[]> => {
+	await marking.catch(() => undefined);
+	return (await deviceRequest(undefined, '/api/Types', kindOf(videos))).types;
+};
+
 /** Those of the photos that a slideshow with a filter still plays */
 export const stillPlaying = async (photos: string[]): Promise<Set<string>> =>
 	new Set((await deviceRequest(JSON.stringify({ photos }), '/api/Playing')).photos);
