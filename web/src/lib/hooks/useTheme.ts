@@ -43,6 +43,7 @@ export function applyTheme({ theme, background, accent = 'contrast' }: ClientSet
 	style.setProperty('--panel-accent-color', accentOn(accent, day ? '#ffffff' : '#171717'));
 	const behind = backgroundColors[data.background] ?? (day ? '#f7f5f0' : '#000000');
 	style.setProperty('--primary-color', accentOn(accent, behind));
+	style.setProperty('--video-accent-color', accentOn(accent, '#000000')); // videos are on black in each theme
 }
 
 // The base font size scales every rem-based size.

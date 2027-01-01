@@ -659,6 +659,10 @@
 </div>
 
 <style>
+	#show-video-name[aria-pressed='true'] {
+		background: var(--video-accent-color);
+		color: var(--secondary-color);
+	}
 	/* Also in day mode, like the bars of the player itself */
 	#video-player {
 		background: #000;

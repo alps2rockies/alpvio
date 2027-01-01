@@ -35,9 +35,10 @@
 	const TURN_MS = 3000; // about, for the curve to it
 	const DRIFT_ZOOM = 0.1; // larger and smaller than the chosen size
 	const DRIFT_ZOOM_MS = 40_000; // both ways
-	const DRIFT_START_MS = 1500;
-	const DRIFT_STOP_MS = 120;
-	const REST_MS = 5000; // after the last input
+	const DRIFT_EASE_MS = 2000; // until it has its full speed, or almost stands still
+	const CRAWL = 0.28; // of that time. It is about a fifth of the speed, while somebody uses the wall.
+	const REST_MS = 2000; // after the last input, the same as for the buttons
+	const LOOK_AGAIN_MS = 200; // whether a menu is still open
 	const DRIFT_LOAD_MS = 400;
 	const SLOW_MS = 24; // for a frame. Then it does without the zoom, and after that it draws every second one.
 	const FRAMES_TIMED = 120;
@@ -278,13 +279,13 @@
 
 	// ---- Moving by itself
 
-	let strength = 0; // from 0 to 1, while it starts and stops
+	let pace = 0; // from 0 to 1, while it starts and stops
 	let heading = Math.random() * 2 * Math.PI;
 	let headingTo = heading;
 	let turnIn = 0; // ms
 	let zoomed = 1; // times the chosen size
 	let zoomPhase = 0;
-	let resting = false; // somebody uses the wall
+	let resting = false; // somebody uses the wall, so it only crawls
 	let restTimer: number | undefined;
 	let tooSlow = 0;
 	let skipped = false;
@@ -293,14 +294,17 @@
 	/** The next step of it. Returns whether it moves. */
 	function drift(passed: number) {
 		const wanted = !!$configStore.wallMotion;
-		const goes = wanted && !resting && !covered && !!wall && !keys.size && !gliding && !pointers.size;
+		const free = wanted && !covered && !!wall && !keys.size && !gliding && !pointers.size;
+		const goes = free && !resting;
+		const aim = goes ? 1 : free ? CRAWL : 0;
 		if (!wanted) zoomed = 1;
-		strength += ((goes ? 1 : 0) - strength) * (1 - Math.exp(-passed / (goes ? DRIFT_START_MS : DRIFT_STOP_MS)));
-		if (!goes && strength < 0.02) {
-			strength = 0;
+		const change = passed / DRIFT_EASE_MS;
+		pace = covered ? 0 : pace < aim ? Math.min(aim, pace + change) : Math.max(aim, pace - change);
+		if (!aim && !pace) {
 			times = [];
 			return false;
 		}
+		const strength = pace * pace * (3 - 2 * pace);
 		turnIn -= passed;
 		if (turnIn <= 0) {
 			const [least, most] = DRIFT_TURNS_S;
@@ -324,29 +328,55 @@
 		return true;
 	}
 
+	/** Goes on once the buttons and menus have faded */
 	function goOn() {
+		window.clearTimeout(restTimer);
+		if (!resting) return;
+		const wait = restedAt + REST_MS - performance.now();
+		if (wait > 0 || $menuButtonShown || document.getElementById('filter-menu')) {
+			restTimer = window.setTimeout(goOn, Math.max(LOOK_AGAIN_MS, wait));
+			return;
+		}
 		resting = false;
 		start();
 	}
 
-	// What happens in the quick settings doesn't stop it, so that a change shows at once
+	function rest() {
+		resting = true;
+		restedAt = performance.now();
+		goOn();
+	}
+
+	$effect(() => {
+		if (!$menuButtonShown) untrack(goOn);
+	});
+
+	let restedAt = -Infinity;
+	let justOn = false; // the switch was just used, so what happens in the menu doesn't stop it
 	let mouseAt = '';
 	function onInput(event: Event) {
-		if (!$configStore.wallMotion || (event.target as Element | null)?.closest?.('[data-quick-settings]')) return;
+		if (!$configStore.wallMotion) return;
+		if (justOn && (event.target as Element | null)?.closest?.('[data-quick-settings]')) return;
 		if (event.type === 'pointermove') {
 			const { screenX, screenY } = event as PointerEvent;
 			const at = `${screenX},${screenY}`;
 			if (at === mouseAt) return;
 			mouseAt = at;
 		}
-		resting = true;
-		window.clearTimeout(restTimer);
-		restTimer = window.setTimeout(goOn, REST_MS);
+		justOn = false;
+		rest();
 	}
 
-	// Switched on, or what was over the wall is closed
+	let wasOn = untrack(() => !!$configStore.wallMotion);
 	$effect(() => {
-		if ($configStore.wallMotion && !covered) untrack(start);
+		const isOn = !!$configStore.wallMotion;
+		if (isOn && !wasOn) {
+			justOn = true;
+			resting = false;
+		}
+		wasOn = isOn;
+		// Also when what was over the wall is closed
+		if (isOn && !covered) untrack(start);
 	});
 
 	function stop() {
@@ -390,7 +420,7 @@
 		}
 		if (covered || (event.pointerType === 'mouse' && event.button !== 0) || (event.ctrlKey && event.shiftKey)) return;
 		stop();
-		strength = 0;
+		pace = 0;
 		goal = $wallSize = limitSize(view.size / zoomed);
 		pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
 		trail = [];
@@ -433,8 +463,8 @@
 		if (pointers.size) return (trail = []);
 		speed = dragging && event.type === 'pointerup' ? speedOf(event.timeStamp) : { x: 0, y: 0 };
 		gliding = Math.hypot(speed.x, speed.y) > SLOWEST;
-		if (gliding) start();
-		else stop();
+		if (!gliding) stop();
+		start();
 		window.setTimeout(() => (dragging = false)); // after the click
 	}
 
