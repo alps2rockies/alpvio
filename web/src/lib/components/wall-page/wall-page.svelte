@@ -35,9 +35,10 @@
 	const TURN_MS = 3000; // about, for the curve to it
 	const DRIFT_ZOOM = 0.1; // larger and smaller than the chosen size
 	const DRIFT_ZOOM_MS = 40_000; // both ways
-	const DRIFT_EASE_MS = 2000; // until it has its full speed, or almost stands still
-	const CRAWL = 0.28; // of that time. It is about a fifth of the speed, while somebody uses the wall.
-	const REST_MS = 2000; // after the last input, the same as for the buttons
+	const CRAWL = 0.28; // on the way from standing still to full speed. It is about a fifth of the speed, while somebody uses the wall.
+	const FASTER_MS = 4000; // from there to the full speed
+	const SLOWER_MS = 1500; // and back
+	const REST_MS = 700; // after the last input
 	const LOOK_AGAIN_MS = 200; // whether a menu is still open
 	const DRIFT_LOAD_MS = 400;
 	const SLOW_MS = 24; // for a frame. Then it does without the zoom, and after that it draws every second one.
@@ -298,8 +299,8 @@
 		const goes = free && !resting;
 		const aim = goes ? 1 : free ? CRAWL : 0;
 		if (!wanted) zoomed = 1;
-		const change = passed / DRIFT_EASE_MS;
-		pace = covered ? 0 : pace < aim ? Math.min(aim, pace + change) : Math.max(aim, pace - change);
+		const change = (1 - CRAWL) * passed;
+		pace = covered ? 0 : pace < aim ? Math.min(aim, pace + change / FASTER_MS) : Math.max(aim, pace - change / SLOWER_MS);
 		if (!aim && !pace) {
 			times = [];
 			return false;
@@ -328,12 +329,12 @@
 		return true;
 	}
 
-	/** Goes on once the buttons and menus have faded */
+	/** Goes on a moment after the last input, once no menu is open */
 	function goOn() {
 		window.clearTimeout(restTimer);
 		if (!resting) return;
 		const wait = restedAt + REST_MS - performance.now();
-		if (wait > 0 || $menuButtonShown || document.getElementById('filter-menu')) {
+		if (wait > 0 || document.querySelector('#quick-settings, #filter-menu, #mode-list')) {
 			restTimer = window.setTimeout(goOn, Math.max(LOOK_AGAIN_MS, wait));
 			return;
 		}
@@ -346,10 +347,6 @@
 		restedAt = performance.now();
 		goOn();
 	}
-
-	$effect(() => {
-		if (!$menuButtonShown) untrack(goOn);
-	});
 
 	let restedAt = -Infinity;
 	let justOn = false; // the switch was just used, so what happens in the menu doesn't stop it
