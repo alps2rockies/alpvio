@@ -17,6 +17,7 @@
 	import { canHear, canPlay, lengthText, type VideoFormat } from '$lib/constants/video';
 	import { deleteVideo } from '$lib/hooks/deleteVideos';
 	import { isMouseWheel, RED_MS, wheelClicks } from '$lib/constants/pinch';
+	import { readable } from '$lib/hooks/readable';
 	import { galleryState, onStep } from '$lib/hooks/galleryHistory';
 	import { configStore } from '$lib/stores/config.store';
 	import { inFavorites, leftFullscreen, markChanged, namesHeld, searchOpen, videoControls, videoPlaying, videosLeaving, viewedVideo } from '$lib/stores/viewer.store';
@@ -591,7 +592,21 @@
 	{/if}
 	{#if (nameShown || $namesHeld) && name}
 		<!-- In the middle of the top, or on touch screens at the left of the "i", also while that is hidden. On a narrow screen it is below the buttons. -->
-		<p id="video-name" class:large={!touch} role="status" style:--buttons={2 + (mark === undefined ? 0 : 1) + (canDelete ? 1 : 0) + (canFloat && !touch ? 1 : 0)} transition:fade={{ duration: 150 }}>{name}</p>
+		<p
+			id="video-name"
+			class:large={!touch}
+			role="status"
+			style:--buttons={2 + (mark === undefined ? 0 : 1) + (canDelete ? 1 : 0) + (canFloat && !touch ? 1 : 0)}
+			use:readable={{
+				id: $viewedVideo?.id,
+				picture: () => (floating ? undefined : video),
+				beside: () => 0,
+				light: () => (shows('top') ? (window.innerWidth > 960 ? 0.6 : 0.85) : 1) // behind the buttons, it is darker
+			}}
+			transition:fade={{ duration: 150 }}
+		>
+			{name}
+		</p>
 	{/if}
 	{#if note}
 		<p id="video-note" role="status" class="pointer-events-none absolute top-20 left-1/2 w-max max-w-[90vw] -translate-x-1/2 rounded-lg bg-frame-panel px-4 py-2 text-center text-frame-panel-text">{note}</p>
@@ -651,8 +666,6 @@
 		max-width: calc(100vw - var(--buttons) * 3.5rem - 4.5rem);
 		overflow: hidden;
 		padding: 0.125rem 0.375rem;
-		border-radius: 0.375rem;
-		background: rgb(0 0 0 / 65%);
 		font-size: 0.733rem;
 		text-overflow: ellipsis;
 		white-space: nowrap;

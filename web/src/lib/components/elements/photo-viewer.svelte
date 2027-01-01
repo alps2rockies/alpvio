@@ -9,6 +9,7 @@
 	import Icon from './icon.svelte';
 	import { cubicOut } from 'svelte/easing';
 	import { fade } from 'svelte/transition';
+	import { readable } from '$lib/hooks/readable';
 	import { galleryState, onStep } from '$lib/hooks/galleryHistory';
 	import { isNear, isNearTop } from '$lib/constants/near';
 	import { pickPlay, PLAY_MS, playDelays, playedMove, playFrames, playTransitions, wander, WHOLE, type PlayKind } from '$lib/constants/play';
@@ -1518,8 +1519,13 @@
 			<p
 				id="folder-name"
 				role="status"
-				class="pointer-events-none absolute flex w-max items-center gap-[0.4em] rounded-md bg-frame-panel/65 py-0.5 whitespace-nowrap text-frame-panel-text {isTouchDevice ? 'translate-y-1/2 px-1.5 text-[0.55rem]' : 'left-1/2 -translate-1/2 px-3 text-2xl'}"
+				class="pointer-events-none absolute flex w-max items-center gap-[0.4em] py-0.5 whitespace-nowrap {isTouchDevice ? 'translate-y-1/2 px-1.5 text-[0.55rem]' : 'left-1/2 -translate-1/2 px-3 text-2xl'}"
 				style={nameStyle}
+				use:readable={{
+					id: $viewedPhoto.id,
+					picture: () => (gone === $viewedPhoto ? undefined : picture),
+					beside: () => (document.querySelector('[data-theme="day"]') ? 245 : 10) // the backdrop
+				}}
 				out:fade={{ duration: 500 }}
 			>
 				{#if parent}

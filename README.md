@@ -296,6 +296,7 @@ screen says so. Of the videos, only the Default video source shows. Without one,
   isn't there while zoomed in. A photo stays until the next one is ready.
 - **Ken Burns,** the symbol beside the heart, slowly moves around each large photo and zooms a little, while playing and also while you look at it yourself. It is off at first, and each browser
   remembers it. It stops while you zoom, and doesn't show on a device that is set to reduce motion.
+- The names have no background. They are white over a dark spot of the picture and nearly black over a bright one, and follow a video or Ken Burns. The name of a video does the same.
 - While zoomed in, the first two-finger tap goes back to normal size. Zooming loads your original file, so it can take a moment to get sharp.
 - The slideshow waits meanwhile. Without input, the photo closes after 30 seconds, but not while it plays.
 
