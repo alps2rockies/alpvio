@@ -1,36 +1,73 @@
+import { openMode, type Mode } from '$lib/modes';
 import { playSplash } from '$lib/splash';
-import { galleryOpen, videosOpen } from '$lib/stores/viewer.store';
+import { galleryOpen, wallOpen } from '$lib/stores/viewer.store';
 import { get, writable } from 'svelte/store';
 
-type View = 'slideshow' | 'gallery' | 'videos';
+/** The mode that opens by itself after the opening animation. The buttons above it can choose another one until then. */
+export const opening = writable<Mode | undefined>(undefined);
 
-/** The view that a button above the opening animation offers instead, for as long as the opening picture shows */
-export const otherView = writable<View | undefined>(undefined);
+/** Whether those buttons show, so that the ones at the top right don't */
+export const openingShown = writable(false);
 
-let willOpenGallery = false;
+const LEFT_MS = 1000; // after the mouse has left the buttons, so that it can slip off them
+const STILL_MS = 10000; // the longest wait for a mouse that just lies there
 
-export function endOpening() {
-	willOpenGallery = false;
-	otherView.set(undefined);
+let held = false; // nothing opens by itself while the mouse is on the buttons
+let slideshowChosen = false;
+let releaseTimer: number | undefined;
+let waiting: (() => void)[] = [];
+
+function release() {
+	window.clearTimeout(releaseTimer);
+	held = false;
+	waiting.forEach((goOn) => goOn());
+	waiting = [];
 }
 
-/** Called once, before the page is drawn. The gallery opens after the animation, over the slideshow, which waits. */
-export function openView(view: View = 'slideshow') {
-	willOpenGallery = view !== 'slideshow';
-	otherView.set(willOpenGallery ? 'slideshow' : 'gallery');
+/** At each movement of the mouse on the buttons */
+export function holdOpening() {
+	if (!get(opening) || slideshowChosen) return;
+	held = true;
+	window.clearTimeout(releaseTimer);
+	releaseTimer = window.setTimeout(release, STILL_MS);
+}
+
+/** Once it has left them */
+export function leaveOpening() {
+	if (!held) return;
+	window.clearTimeout(releaseTimer);
+	releaseTimer = window.setTimeout(release, LEFT_MS);
+}
+
+/** Resolves when the animation has ended and the buttons above it aren't in use */
+export async function openingDone() {
+	await playSplash();
+	while (held) await new Promise<void>((resolve) => waiting.push(resolve));
+}
+
+export function endOpening() {
+	opening.set(undefined);
+	release();
+}
+
+/** Called once, before the page is drawn. All but the slideshow open after the animation, over the slideshow, which waits. */
+export function openView(view: Mode = 'slideshow') {
+	opening.set(view);
 	// However it was opened
 	galleryOpen.subscribe((open) => open && endOpening());
+	wallOpen.subscribe((open) => open && endOpening());
 	// Before the first photos, which wait for the animation too, so that none of them shows for a moment
-	if (willOpenGallery)
-		playSplash().then(() => {
-			if (!willOpenGallery) return;
-			videosOpen.set(view === 'videos');
-			galleryOpen.set(true);
+	if (view !== 'slideshow')
+		openingDone().then(() => {
+			const mode = get(opening);
+			if (mode && mode !== 'slideshow') openMode(mode);
 		});
 }
 
-export function openOtherView() {
-	const other = get(otherView);
-	endOpening();
-	if (other === 'gallery') galleryOpen.set(true);
+/** Goes directly to one of them. The slideshow starts as soon as its first photos are there. */
+export function chooseOpening(mode: Mode) {
+	if (mode !== 'slideshow') return openMode(mode);
+	opening.set(mode);
+	slideshowChosen = true;
+	release();
 }

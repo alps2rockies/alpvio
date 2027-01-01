@@ -3,6 +3,7 @@
 	let volume = 1;
 	let muted = false;
 	let nameShown = $state(false);
+	let enteredFullscreen = false; // for the videos, so closing them ends that
 </script>
 
 <script lang="ts">
@@ -14,19 +15,20 @@
 	import Mark from './mark.svelte';
 	import { markLabel, nextMark, typeOfKey } from '$lib/constants/favorites';
 	import { isNear, isNearTop } from '$lib/constants/near';
-	import { canHear, canPlay, lengthText, type VideoFormat } from '$lib/constants/video';
+	import { canHear, canPlay, canSetVolume, lengthText, type VideoFormat } from '$lib/constants/video';
 	import { deleteVideo } from '$lib/hooks/deleteVideos';
 	import { isMouseWheel, RED_MS, wheelClicks } from '$lib/constants/pinch';
 	import { readable } from '$lib/hooks/readable';
 	import { galleryState, onStep } from '$lib/hooks/galleryHistory';
 	import { configStore } from '$lib/stores/config.store';
-	import { inFavorites, leftFullscreen, markChanged, namesHeld, searchOpen, videoControls, videoPlaying, videosLeaving, viewedVideo } from '$lib/stores/viewer.store';
+	import { chosenFound, galleryOpen, inFavorites, leftFullscreen, markChanged, namesHeld, searchOpen, videoControls, videoPlace, videoPlaying, videosLeaving, viewedVideo, type ViewedVideo } from '$lib/stores/viewer.store';
 
 	const CONTROLS_MS = 2500; // without any movement of the mouse, or after a tap
 	const SKIP = 5; // seconds, with the arrow keys
 	const LOUDER = 0.1;
 	const BAR_KEYS = [' ', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'm']; // these show the bar
 	const NOTE_MS = 6000;
+	const IDLE_MS = 10 * 60000; // without any input while it is paused, the slideshow behind it goes on
 
 	let video: HTMLVideoElement;
 	let format: (VideoFormat & { url: string }) | undefined = $state.raw();
@@ -47,21 +49,22 @@
 	const close = () => ($viewedVideo = undefined);
 
 	$effect(() => {
-		const id = $viewedVideo?.id;
-		if (id) untrack(() => load(id));
+		const video = $viewedVideo;
+		if (video) untrack(() => load(video));
 	});
 	const isOld = (id: string) => $viewedVideo?.id !== id;
 
-	async function load(id: string) {
+	async function load({ id, at: from = 0, paused: waits = false }: ViewedVideo) {
 		format = around = mark = undefined;
 		message = note = '';
 		failedAt = -Infinity;
 		stop();
 		wheelTo = undefined;
-		at = length = 0;
+		at = from;
+		length = 0;
 		blocked = halted = false;
 		if (touch) showControls();
-		api.getPhotoAround(id, $searchOpen || ($inFavorites ? 'favorites' : 'folder'), true).then(
+		api.getPhotoAround(id, $chosenFound?.search || $searchOpen || ($inFavorites ? 'favorites' : 'folder'), true).then(
 			(found) => {
 				if (isOld(id)) return;
 				around = found;
@@ -69,10 +72,10 @@
 			},
 			(err) => console.warn('No other videos:', err)
 		);
-		await start(id);
+		await start(id, from, waits);
 	}
 
-	async function start(id: string, from = 0) {
+	async function start(id: string, from = 0, waits = false) {
 		try {
 			const found = await api.getVideo(id);
 			if (isOld(id)) return;
@@ -84,6 +87,7 @@
 			if (!canHear(found)) say("The sound of this video can't play on this device.");
 			video.src = found.url;
 			if (from) video.currentTime = from;
+			if (waits) return void (halted = true);
 			await video.play();
 		} catch (err) {
 			// Safari can ask for another tap on its play button first, and the next video ends the wait for this one
@@ -211,6 +215,7 @@
 
 	function onPointer(event: PointerEvent) {
 		if (event.type === 'pointerdown') onlyShows = event.pointerType === 'touch' && !(touch && shows('top'));
+		waitIdle();
 		if (event.pointerType === 'touch') {
 			touch = true;
 			return showControls();
@@ -245,9 +250,14 @@
 	let length = $state(0);
 	let silent = $state(muted);
 	let loud = $state(volume);
+	let audible = volume || 1; // the last one that wasn't 0, for turning the sound on again
 	let sliding = false; // a finger or the mouse is on a slider
+	let volumeWorks = $state(false); // not on an iPhone
+	let volumeOpen = $state(false); // above the button, on touch screens
+	$effect(() => {
+		if (!touch || !shows('bar')) volumeOpen = false;
+	});
 	let isFullscreen = $state(!!document.fullscreenElement);
-	let enteredFullscreen = false; // for this video, so closing it ends that
 	let onlyShows = false; // a tap that brings the buttons back must not press the one that appears under it
 
 	function onTap(event: MouseEvent) {
@@ -273,8 +283,19 @@
 		showPart('bar');
 	}
 
+	// On touch screens, the first tap shows the slider
+	function onSound() {
+		if (touch && volumeWorks && !volumeOpen) {
+			volumeOpen = true;
+			return;
+		}
+		video.muted = !video.muted;
+		if (!video.muted && !video.volume) video.volume = audible;
+	}
+
 	function onSlideEnd(event: PointerEvent & { currentTarget: HTMLInputElement }) {
 		sliding = false;
+		if (volume) audible = volume;
 		event.currentTarget.blur(); // or the keys would be for the slider from now on
 		showPart('bar');
 	}
@@ -341,6 +362,7 @@
 
 	// All keys are for the video, and not for the gallery or the slideshow behind it
 	function onKey(event: KeyboardEvent) {
+		waitIdle();
 		if (event.ctrlKey || event.altKey || event.metaKey) return;
 		const at = event.target as Element | null;
 		if (at?.closest?.('[data-quick-settings], [data-deleted-photos], input, select')) return;
@@ -381,6 +403,9 @@
 	onMount(() => {
 		video.volume = volume;
 		video.muted = muted;
+		canSetVolume().then((can) => (volumeWorks = can));
+		videoPlace.read = () => ({ at: video.currentTime, paused: halted });
+		waitIdle();
 		window.addEventListener('keydown', onKey, true);
 		document.addEventListener('fullscreenchange', onFullscreen);
 		video.addEventListener('enterpictureinpicture', () => (floating = true));
@@ -392,14 +417,26 @@
 		return () => {
 			window.removeEventListener('keydown', onKey, true);
 			stopSteps();
-			for (const timer of [controlsTimer, noteTimer, givenTimer]) window.clearTimeout(timer);
+			for (const timer of [controlsTimer, noteTimer, givenTimer, idleTimer]) window.clearTimeout(timer);
 			$videoPlaying = false;
 			document.removeEventListener('fullscreenchange', onFullscreen);
 			if (document.pictureInPictureElement === video) document.exitPictureInPicture().catch(() => {});
-			if (enteredFullscreen && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+			// A photo that was chosen over it stays in full screen, and so does this one when it comes back
+			if (!$chosenFound) {
+				if (enteredFullscreen && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+				enteredFullscreen = false;
+			}
+			videoPlace.read = undefined;
 			stop();
 		};
 	});
+
+	// The gallery has a time like this of its own
+	let idleTimer: number | undefined;
+	function waitIdle() {
+		window.clearTimeout(idleTimer);
+		if (!$galleryOpen) idleTimer = window.setTimeout(() => ($videoPlaying ? waitIdle() : close()), IDLE_MS);
+	}
 
 	const keepFocus = (event: MouseEvent) => event.preventDefault();
 </script>
@@ -415,8 +452,24 @@
 		onclick={() => go(way)}
 		transition:fade={{ duration: 150 }}
 	>
-		<span class="round size-14 group-hover:bg-frame-secondary/80"><Icon {path} size="2.2rem" ariaHidden /></span>
+		<span class="round small-on-phones size-14 group-hover:bg-frame-secondary/80"><Icon {path} size="2.2rem" ariaHidden /></span>
 	</button>
+{/snippet}
+
+{#snippet volumeSlider()}
+	<input
+		type="range"
+		id="video-volume"
+		aria-label="Volume"
+		min="0"
+		max="1"
+		step="any"
+		value={silent ? 0 : loud}
+		onpointerdown={() => (sliding = true)}
+		onpointerup={onSlideEnd}
+		onpointercancel={onSlideEnd}
+		oninput={onLoudness}
+	/>
 {/snippet}
 
 <svelte:window onpointermove={onPointer} onpointerdown={onPointer} />
@@ -457,7 +510,7 @@
 		ondblclick={onVideoDoubleClick}
 	></video>
 	{#if message}
-		<p id="video-problem" role="alert" class="absolute inset-x-24 top-1/2 -translate-y-1/2 text-center text-lg">{message}</p>
+		<p id="video-problem" role="alert" class="absolute inset-x-24 top-1/2 -translate-y-1/2 text-center [@media(hover:none)_and_(pointer:coarse)]:text-lg">{message}</p>
 	{/if}
 	{#if shows('top')}
 		<header transition:fade={{ duration: 150 }}>
@@ -466,7 +519,7 @@
 					type="button"
 					id="float-video"
 					data-shown
-					class="round size-11"
+					class="round small-on-phones size-11"
 					aria-label="Picture in picture"
 					title="Picture in picture"
 					aria-pressed={floating}
@@ -480,7 +533,7 @@
 				type="button"
 				id="show-video-name"
 				data-shown
-				class="round size-11"
+				class="round small-on-phones size-11"
 				aria-label="File name"
 				title="File name"
 				aria-pressed={nameShown}
@@ -494,7 +547,7 @@
 					type="button"
 					id="favorite-video"
 					data-shown
-					class="round size-11"
+					class="round small-on-phones size-11"
 					aria-label={markLabel(mark, $configStore.favoriteTypes)}
 					title={markLabel(mark, $configStore.favoriteTypes)}
 					onmousedown={keepFocus}
@@ -504,11 +557,11 @@
 				</button>
 			{/if}
 			{#if canDelete}
-				<button type="button" id="delete-video" data-shown class="round size-11" aria-label="Delete this video" title="Delete this video" onmousedown={keepFocus} onclick={remove}>
+				<button type="button" id="delete-video" data-shown class="round small-on-phones size-11" aria-label="Delete this video" title="Delete this video" onmousedown={keepFocus} onclick={remove}>
 					<Icon path={mdiTrashCanOutline} size="1.5rem" ariaHidden />
 				</button>
 			{/if}
-			<button type="button" id="close-video" data-shown class="round size-11" aria-label="Close the video" title="Close" onmousedown={keepFocus} onclick={close}>
+			<button type="button" id="close-video" data-shown class="round small-on-phones size-11" aria-label="Close the video" title="Close" onmousedown={keepFocus} onclick={close}>
 				<Icon path={mdiClose} size="1.5rem" ariaHidden />
 			</button>
 		</header>
@@ -528,7 +581,7 @@
 			onclick={togglePlay}
 			transition:fade={{ duration: 150 }}
 		>
-			<span class="round size-14 group-hover:bg-frame-secondary/80"><Icon path={paused ? mdiPlay : mdiPause} size="2.2rem" ariaHidden /></span>
+			<span class="round small-on-phones size-14 group-hover:bg-frame-secondary/80"><Icon path={paused ? mdiPlay : mdiPause} size="2.2rem" ariaHidden /></span>
 		</button>
 	{/if}
 	{#if !message && shows('bar')}
@@ -549,38 +602,30 @@
 				oninput={onSlide}
 			/>
 			<span class="time">{length ? lengthText(length) : ''}</span>
-			<button
-				type="button"
-				id="video-sound"
-				data-shown
-				class="round size-11"
-				aria-label="Sound"
-				aria-pressed={!silent}
-				onmousedown={keepFocus}
-				onclick={() => (video.muted = !video.muted)}
-			>
-				<Icon path={silent ? mdiVolumeOff : mdiVolumeHigh} size="1.5rem" ariaHidden />
-			</button>
-			{#if !touch}
-				<input
-					type="range"
-					id="video-volume"
-					aria-label="Volume"
-					min="0"
-					max="1"
-					step="any"
-					value={silent ? 0 : loud}
-					onpointerdown={() => (sliding = true)}
-					onpointerup={onSlideEnd}
-					onpointercancel={onSlideEnd}
-					oninput={onLoudness}
-				/>
-			{/if}
+			<div class="relative flex-none">
+				<button
+					type="button"
+					id="video-sound"
+					data-shown
+					class="round small-on-phones size-11"
+					aria-label="Sound"
+					aria-pressed={!silent}
+					aria-expanded={touch && volumeWorks ? volumeOpen : undefined}
+					onmousedown={keepFocus}
+					onclick={onSound}
+				>
+					<Icon path={silent ? mdiVolumeOff : mdiVolumeHigh} size="1.5rem" ariaHidden />
+				</button>
+				{#if touch && volumeOpen}
+					<div class="upright" transition:fade={{ duration: 150 }}>{@render volumeSlider()}</div>
+				{/if}
+			</div>
+			{#if !touch}{@render volumeSlider()}{/if}
 			<button
 				type="button"
 				id="video-fullscreen"
 				data-shown
-				class="round size-11"
+				class="round small-on-phones size-11"
 				aria-label="Full screen"
 				aria-pressed={isFullscreen}
 				onmousedown={keepFocus}
@@ -654,6 +699,27 @@
 	}
 	footer #video-volume {
 		flex: 0 1 6rem;
+	}
+	.upright {
+		--length: min(10rem, 40vh);
+		position: absolute;
+		bottom: calc(100% + 0.5rem);
+		left: 50%;
+		width: 2.75rem;
+		height: calc(var(--length) + 1.5rem);
+		border-radius: 1.375rem;
+		background: rgb(0 0 0 / 65%);
+		box-shadow: inset 0 0 0 2px rgb(255 255 255 / 50%);
+		translate: -50% 0;
+	}
+	/* Turned, because older browsers have no upright sliders */
+	.upright #video-volume {
+		position: absolute;
+		top: 50%;
+		left: 50%;
+		width: var(--length);
+		margin: 0;
+		transform: translate(-50%, -50%) rotate(-90deg);
 	}
 	.time {
 		font-size: 0.8rem;

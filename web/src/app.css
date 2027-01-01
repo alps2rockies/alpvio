@@ -87,8 +87,35 @@
 	--panel-field-color: #262626;
 	--backdrop-filter: blur(40px) brightness(0.5);
 	--frame-halo: none;
+	/* The bar at the top of the gallery, and with a mouse also the messages there and about the cache */
+	--bar-text: 0.85rem;
+	/* From one of the buttons at the top right to the next */
+	--button-step: 3rem;
 	font-family: 'Overpass', sans-serif;
 	/* Used by layouts to ensure proper spacing between navbar and content */
+}
+
+/* All of them have to fit beside the path of the gallery */
+@media (max-width: 640px) {
+	:root {
+		--button-step: 2.6rem;
+	}
+}
+
+/*
+  The round buttons over photos and videos, which phones show smaller, upright and sideways. The area to
+  touch stays as large as before: an invisible edge makes up for it, unless the symbol is in a larger button.
+*/
+@media (pointer: coarse) and (max-width: 599px), (pointer: coarse) and (max-height: 599px) {
+	.small-on-phones {
+		--phone-size: 0.3333; /* of the usual size */
+		transform: scale(var(--phone-size));
+	}
+	button.small-on-phones::before {
+		content: '';
+		position: absolute;
+		inset: calc(50% - (50% + var(--touch-edge, 0rem)) / var(--phone-size));
+	}
 }
 
 :root[data-theme='day'] {

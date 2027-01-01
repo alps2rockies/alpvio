@@ -1,12 +1,13 @@
 import { pushState, replaceState } from '$app/navigation';
 import { page } from '$app/state';
-import { galleryOpen, videosOpen, viewedPhoto, viewedVideo } from '$lib/stores/viewer.store';
+import { chosenFound, galleryOpen, videosOpen, viewedPhoto, viewedVideo, wallOpen } from '$lib/stores/viewer.store';
 import { derived, get } from 'svelte/store';
 
 /*
  * Each folder of the gallery on the way to the one that is open has an entry in the history of the
  * browser, and so does a photo that is open there. So all ways to go back lead one step up: the button
  * of the browser, the one on a mouse, and the gesture on Android. At the top, they stay there.
+ * What was chosen from the list of names has an entry over the slideshow too, and so does a photo of the picture wall.
  */
 export interface Step {
 	id: string;
@@ -66,24 +67,36 @@ export function onStep(action: () => void) {
 	return () => window.removeEventListener('popstate', listener);
 }
 
+const isViewing = () => !!(get(viewedPhoto) ?? get(viewedVideo));
+
+/** When something that was chosen from the list of names is closed, what was open before comes back */
+function returnFromFound() {
+	const chosen = get(chosenFound);
+	if (!chosen || isViewing()) return;
+	chosenFound.set(undefined);
+	chosen.back();
+}
+
+function keepPhotoEntry() {
+	const { folder, start, trail, photo, gallery = 0 } = galleryState();
+	const needed = isViewing() && (get(galleryOpen) || get(wallOpen) || !!get(chosenFound));
+	if (needed && !photo) pushState('', { gallery: gallery + 1, folder, start, trail, photo: true } as App.PageState);
+	else if (photo && !needed) return pop(1);
+}
+
 /** Keeps the history right however the gallery or a photo in it was opened or closed */
 export function followGallery() {
 	let wasOpen = false;
-	let hadPhoto = false;
 	const stops = [
 		galleryOpen.subscribe((open) => {
 			if (!open) goBackTo(0);
 			if (!open && wasOpen) videosOpen.set(false); // it opens with the photos again
 			wasOpen = open;
 		}),
-		derived([viewedPhoto, viewedVideo], ([photo, video]) => photo ?? video).subscribe((photo) => {
-			if (!!photo === hadPhoto) return;
-			hadPhoto = !!photo;
-			if (photo && get(galleryOpen)) {
-				const { folder, start, trail } = galleryState();
-				push({ folder, start, trail, photo: true });
-			}
-			else if (!photo) inTurn(() => (galleryState().photo ? pop(1) : undefined));
+		derived([viewedPhoto, viewedVideo], (viewed) => viewed).subscribe(() => {
+			// Once one has made way for another one. Both of them have the same entry then.
+			queueMicrotask(returnFromFound);
+			inTurn(keepPhotoEntry);
 		})
 	];
 	return () => stops.forEach((stop) => stop());

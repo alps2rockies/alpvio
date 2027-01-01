@@ -1,16 +1,17 @@
 <script lang="ts">
 	import * as api from '$lib/index';
-	import { onMount, tick, untrack } from 'svelte';
+	import { flushSync, onMount, tick, untrack } from 'svelte';
 	import { fade } from 'svelte/transition';
 	import { mdiChevronDown, mdiChevronUp, mdiClose, mdiMagnify, mdiShieldCheck, mdiShieldOutline } from '@mdi/js';
 	import Icon from './icon.svelte';
 	import SearchList from './search-list.svelte';
 	import { favoriteTypes, pageFilter } from '$lib/constants/favorites';
 	import { isNear } from '$lib/constants/near';
+	import { goBackTo, settled } from '$lib/hooks/galleryHistory';
 	import { watchMouse } from '$lib/hooks/mouseOver';
 	import { configStore } from '$lib/stores/config.store';
 	import { shieldPending, shieldPressed, shieldProblem } from '$lib/stores/shield.store';
-	import { deleteProblem, deletingMany, fileJobRunning, galleryOpen, inFavorites, menuButtonShown, photoDeleted, removedPhotos, searchOpen, searchWanted, type Found, undoLineShown, videosLeaving, viewedPhoto, viewedVideo } from '$lib/stores/viewer.store';
+	import { chosenFound, deleteProblem, deletingMany, fileJobRunning, fileWanted, folderWanted, galleryOpen, inFavorites, menuButtonShown, photoDeleted, removedPhotos, searchOpen, searchWanted, type Found, undoLineShown, videosLeaving, videosOpen, viewedPhoto, viewedVideo, wallOpen } from '$lib/stores/viewer.store';
 	import { forgetWaiting } from '$lib/hooks/deleteVideos';
 
 	interface Props {
@@ -29,7 +30,7 @@
 	const ERROR_MS = 6000;
 	const COUNT_MS = 5000; // the number is asked for at most this often
 	const FADE_AFTER_MS = 3000; // like the quick menu
-	const LIST_FADE_MS = 30000; // with a list of names to read
+	const LIST_FADE_MS = 30000; // with a list of names to read, or the box waiting for a text
 	const FADE_MS = 2250; // the same as in the style below
 
 	// The line with Undo
@@ -64,17 +65,47 @@
 	let wanted: string[] | undefined = $state.raw(); // the filter, until it is saved
 	const filter = $derived(wanted ?? $configStore.favoriteFilter ?? []);
 	const names = $derived(types.filter(({ id }) => filter.includes(id)).map(({ name }) => name).join(', '));
+
+	// Only the types that something here has are listed, and those that are on, so that they can be turned off
+	const videosHere = $derived($galleryOpen && $videosOpen);
+	const place = $derived(`${videosHere} ${shield} ${$configStore.defaultSource} ${$configStore.defaultVideoSource}`);
+	let there: { place: string; types: string[] } | undefined = $state.raw();
+	let turnedOff: string[] = $state.raw([]); // these stay until the menu closes
+	const typesThere = $derived(there?.place === place ? there.types : undefined);
+	const listedTypes = $derived(
+		typesThere ? types.filter(({ id }) => typesThere.includes(id) || filter.includes(id) || turnedOff.includes(id)) : []
+	);
+	const noneHere = $derived(!filter.some((id) => typesThere?.includes(id)));
 	const symbolVisible = $derived(symbol ?? ($menuButtonShown && ($galleryOpen || !mouseAway)));
 	let filterProblem = $state('');
 
-	// The box for searching. What it finds shows in the gallery.
+	// Asked for with the button already, so that the menu opens with the right list
+	$effect(() => {
+		if (types.length && (open || symbolVisible) && $shieldPending === undefined) updateTypes(place, videosHere);
+	});
+
+	let typesAsked = 0;
+	async function updateTypes(place: string, videos: boolean) {
+		const current = ++typesAsked;
+		let found: string[] | undefined;
+		try {
+			found = await api.getTypesThere(videos);
+		} catch (err) {
+			console.warn('Could not find out which types there are:', err);
+		}
+		if (current !== typesAsked) return;
+		// Without an answer, it is better to list too many
+		if (found || untrack(() => !typesThere)) there = { place, types: found ?? $configStore.favoriteTypes ?? [] };
+	}
+
+	// The box for searching. A list below it shows the first names that it finds, and the gallery all of them.
 	let text = $state('');
 	const searchLabel = $derived(amongFavorites ? 'Search favorites' : $configStore.hasVideos ? 'Search photos and videos' : 'Search photos and folders');
-	let typing = $state(false); // the menu doesn't fade meanwhile
-	const LIVE_FROM = 3; // characters, from which on the results show while typing
+	let focused = false;
+	let typing = $state(false); // something was typed, and the menu doesn't fade until the box is left
+	const LIVE_FROM = 3; // characters, from which on the list shows while typing
 	const LIVE_MS = 200; // after the last key
-	let live = false; // results are on screen that change with the text
-	let listed = $state(''); // the text that the list of names is for, where the gallery would cover what is on screen
+	let listed = $state(''); // the text that the list is for
 	let liveTimer: number | undefined;
 	// On a phone, there is only room for the box and the results beside the keyboard
 	const compact = $derived((typing || !!listed) && isTouchDevice);
@@ -89,6 +120,7 @@
 	});
 
 	function onText() {
+		typing = true;
 		onActivity();
 		window.clearTimeout(liveTimer);
 		liveTimer = window.setTimeout(searchLive, LIVE_MS);
@@ -96,34 +128,33 @@
 
 	function searchLive() {
 		const wanted = text.trim();
-		const isLong = wanted.length >= LIVE_FROM;
-		// A few letters must not close what is on screen
-		const onScreen = $viewedPhoto || $viewedVideo || !$galleryOpen;
-		listed = isLong && onScreen ? wanted : '';
-		if (onScreen) return;
-		if (isLong) {
-			live = true;
-			find(wanted);
-		} else if (live) {
-			live = false;
-			$searchWanted = { text: '' };
-		}
+		listed = wanted.length >= LIVE_FROM ? wanted : '';
 	}
 
-	/** Opens the gallery with all results, and then the one that was chosen */
-	function showFound(wanted: string, choice?: Found) {
+	/** A photo or video opens over what is on screen, and a folder in the gallery, at its real place */
+	async function choose(found: Found) {
+		const search = api.searchId(listed, amongFavorites);
 		close();
-		$viewedPhoto = $viewedVideo = undefined;
-		find(wanted, choice);
+		if (!found.folder) return ($fileWanted = { found, search });
+		await closeViewed();
+		if ($galleryOpen && $videosOpen !== found.video) await goBackTo(1);
+		$videosOpen = found.video;
+		$folderWanted = { id: found.id, video: found.video };
+		$galleryOpen = true;
 	}
 
-	let asked = ''; // what the results on screen are for, or will be
-
-	function find(wanted: string, choice?: Found) {
-		if (!choice && $galleryOpen && asked === wanted && api.searchText($searchOpen) === wanted) return;
-		asked = wanted;
-		$searchWanted = { text: wanted, open: choice };
+	/** Opens the gallery with all results */
+	async function showFound(wanted: string) {
+		close();
+		await closeViewed();
+		$searchWanted = wanted;
 		$galleryOpen = true;
+	}
+
+	/** Without going back to what was open before. Its entry in the history has to be gone before the gallery opens. */
+	async function closeViewed() {
+		$chosenFound = $fileWanted = $viewedPhoto = $viewedVideo = undefined;
+		await settled();
 	}
 
 	function onSearch(event: SubmitEvent) {
@@ -132,8 +163,9 @@
 		if (wanted) showFound(wanted);
 	}
 
-	function onTyping(event: FocusEvent) {
-		typing = event.type === 'focus';
+	function onFocus(event: FocusEvent) {
+		focused = event.type === 'focus';
+		if (!focused) typing = false;
 		onActivity();
 	}
 	let savingFilter = false;
@@ -141,6 +173,7 @@
 	async function toggleType(type: string) {
 		onActivity();
 		filterProblem = '';
+		if (filter.includes(type)) turnedOff = [...turnedOff, type];
 		wanted = inUse.map(({ id }) => id).filter((id) => filter.includes(id) !== (id === type));
 		if (savingFilter) return;
 		savingFilter = true;
@@ -397,13 +430,18 @@
 	function toggle() {
 		if (open) return close();
 		problem = filterProblem = '';
+		turnedOff = [];
 		listOpen = false;
 		items = [];
 		text = api.searchText($searchOpen);
 		// Over a photo or a video, a new search begins
 		if ($viewedPhoto || $viewedVideo) text = '';
-		live = !!text;
+		focusBefore = document.activeElement;
 		open = true;
+		flushSync(); // an iPhone only shows its keyboard if the box gets the focus during the tap
+		const box = root.querySelector<HTMLInputElement>('#search-text');
+		box?.focus({ preventScroll: true });
+		box?.select();
 		onActivity();
 	}
 
@@ -417,8 +455,12 @@
 		root.querySelector('#deleted-list')?.scrollIntoView({ block: 'nearest' });
 	}
 
+	let focusBefore: Element | null = null;
+
 	function close() {
-		open = fading = typing = live = false;
+		// So that the keys scroll the gallery again
+		if (open && root.contains(document.activeElement)) (focusBefore as HTMLElement | null)?.focus?.({ preventScroll: true });
+		open = fading = focused = typing = false;
 		listed = '';
 		window.clearTimeout(liveTimer);
 		window.clearTimeout(fadeTimer);
@@ -431,7 +473,7 @@
 		fadeTimer = window.setTimeout(() => {
 			fading = true;
 			fadeTimer = window.setTimeout(close, FADE_MS);
-		}, listed ? LIST_FADE_MS : FADE_AFTER_MS);
+		}, listed || focused ? LIST_FADE_MS : FADE_AFTER_MS);
 	}
 
 	// The list stays while the mouse is on it or on its button
@@ -485,7 +527,6 @@
 		if (untrack(() => line) !== 'job') hideLine();
 		items = [];
 		text = listed = '';
-		live = false;
 		window.clearTimeout(liveTimer);
 		count = 0;
 		countedAt = -Infinity;
@@ -498,8 +539,7 @@
 		ignoreClick = false;
 		if (!open || event.button) return;
 		if (!root.contains(event.target as Node)) {
-			// Except on the results, which can be opened at once
-			ignoreClick = !(live && $searchOpen && (event.target as Element).closest('#gallery-list'));
+			ignoreClick = true;
 			close();
 		} else if (fading) {
 			ignoreClick = true;
@@ -633,6 +673,7 @@
 			tabindex="-1"
 			class:fading
 			class:compact
+			style:max-height={isTouchDevice && !compact ? `calc(${visibleHeight}px - 5rem)` : undefined}
 			class="fixed top-16 left-3 z-1150 max-h-[calc(100dvh-5rem)] flex w-96 max-w-[calc(100vw-1.5rem)] flex-col gap-4 overflow-y-auto overscroll-contain rounded-xl bg-frame-panel/75 backdrop-blur-[10px] p-4 text-frame-panel-text shadow-2xl"
 			onpointermove={onPointerMove}
 			onscroll={onActivity}
@@ -668,8 +709,8 @@
 					enterkeyhint="search"
 					aria-label={searchLabel}
 					placeholder={searchLabel}
-					onfocus={onTyping}
-					onblur={onTyping}
+					onfocus={onFocus}
+					onblur={onFocus}
 					oninput={onText}
 				/>
 				<button type="submit" aria-label="Search" title="Search" disabled={!text.trim()} onmousedown={keepFocus}>
@@ -679,15 +720,15 @@
 			</div>
 			{#if listed}
 				<div id="found" class="overflow-y-auto overscroll-contain" style="max-height: calc({visibleHeight}px - {compact ? 4.5 : 10.5}rem)" onscroll={onActivity}>
-					<SearchList search={api.searchId(listed, amongFavorites)} onchoose={(found) => showFound(listed, found)} onall={() => showFound(listed)} />
+					<SearchList search={api.searchId(listed, amongFavorites)} onchoose={choose} onall={() => showFound(listed)} />
 				</div>
 			{/if}
 			{#if hasShield && $shieldProblem}<p role="alert" class="text-sm font-semibold">{$shieldProblem}</p>{/if}
-			{#if types.length && !compact && !listed}
+			{#if listedTypes.length && !compact && !listed}
 			<div>
 			<h2 class="text-lg font-semibold">Show only</h2>
 			<div class="mt-2 flex flex-col gap-2">
-				{#each types as { id, name, icon } (id)}
+				{#each listedTypes as { id, name, icon } (id)}
 					<button
 						type="button"
 						class="switch"
@@ -699,6 +740,7 @@
 					>
 						<Icon path={icon} size="1.6rem" class="flex-none" ariaHidden />
 						<span class="flex-auto">{name}</span>
+						{#if !typesThere?.includes(id)}<span class="text-sm opacity-75">None here</span>{/if}
 						<span class="track"></span>
 					</button>
 				{/each}
@@ -708,10 +750,10 @@
 					{$galleryOpen ? 'All are off, so everything you marked shows.' : 'All are off, so everything shows on this screen.'}
 				{:else if $galleryOpen}
 					Only what is marked with these shows here, and in the slideshow.
-				{:else if $configStore.noFavorites && !wanted}
-					No photos{shield ? ' in the default source' : ''} are marked with these yet, so the slideshow plays {shield ? 'everything in it' : 'all photos'}.
+				{:else if noneHere}
+					No photos{shield ? ' in the default source' : ''} are marked with these yet, so {$wallOpen ? 'the picture wall shows' : 'the slideshow plays'} {shield ? 'everything in it' : 'all photos'}.
 				{:else}
-					The slideshow plays only photos marked with these.
+					The slideshow and the picture wall only show photos marked with these.
 				{/if}
 			</p>
 			{#if filterProblem}<p role="alert" class="mt-2 text-sm font-semibold">{filterProblem}</p>{/if}

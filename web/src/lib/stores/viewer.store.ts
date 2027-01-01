@@ -14,17 +14,39 @@ export const viewedPhoto = writable<ViewedPhoto | undefined>(undefined);
 // The play button on the large photo was pressed, so it goes on to the next one by itself
 export const playingPhotos = writable(false);
 
+// Whether the picture wall is open over the slideshow. The gallery can open over both.
+export const wallOpen = writable(false);
+
+// The size of its pictures, as in constants/wall. It is saved a moment later. 0 is before it is known.
+export const wallSize = writable(0);
+
+// Finds the photo of the wall at a point, while it is open. It is one large image, so the page has no places for them.
+export const wallPhotos: { at?: (x: number, y: number) => ViewedPhoto | undefined } = {};
+
 // Whether the gallery is open over the slideshow
 export const galleryOpen = writable(false);
-
-export const slideshowWaits = derived([viewedPhoto, galleryOpen], ([photo, gallery]) => !!photo || gallery);
 
 // Whether it shows the videos, which have folders of their own
 export const videosOpen = writable(false);
 
-// The video that is open over the gallery, and whether it plays at the moment
-export const viewedVideo = writable<{ id: string; name: string } | undefined>(undefined);
+export interface ViewedVideo {
+	id: string;
+	name: string;
+	at?: number; // where it goes on, in seconds
+	paused?: boolean; // it only shows that place
+}
+
+// The video that is open over the gallery or the slideshow, and whether it plays at the moment
+export const viewedVideo = writable<ViewedVideo | undefined>(undefined);
 export const videoPlaying = writable(false);
+
+// Where that video is at the moment, while one is open
+export const videoPlace: { read?: () => Pick<ViewedVideo, 'at' | 'paused'> } = {};
+
+export const slideshowWaits = derived(
+	[viewedPhoto, viewedVideo, galleryOpen, wallOpen],
+	([photo, video, gallery, wall]) => !!photo || !!video || gallery || wall
+);
 
 // Whether the controls over that video show. On touch screens, the symbol for the filter menu shows with them.
 export const videoControls = writable(false);
@@ -46,12 +68,18 @@ export interface Found {
 	folder: boolean;
 }
 
-// A text from the box in the filter menu, which the gallery then looks for, and what it opens from the results.
-// An empty text ends the search.
-export const searchWanted = writable<{ text: string; open?: Found } | undefined>(undefined);
+// A text from the box in the filter menu, which the gallery then looks for
+export const searchWanted = writable('');
 
-// The id of a photo that the large view then opens, without a place on screen that it comes from
-export const photoWanted = writable('');
+// The id of a folder that was chosen from the list of names, which the gallery of its kind then opens
+export const folderWanted = writable<{ id: string; video: boolean } | undefined>(undefined);
+
+// A photo or video that was chosen from that list. It opens over what is on screen.
+export const fileWanted = writable<{ found: Found; search: string } | undefined>(undefined);
+
+// While one of these is open: the id of the search, whose results the large view goes through, and what
+// returns to the photo or video that was open before it. The gallery or the slideshow behind it just stays.
+export const chosenFound = writable<{ search: string; back: () => void } | undefined>(undefined);
 
 // A photo that was made another type of favorite in the large view, or none
 export const markChanged = writable<{ photo: string; mark: string } | undefined>(undefined);

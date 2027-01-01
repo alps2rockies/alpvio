@@ -7,9 +7,7 @@
 		mdiCog,
 		mdiFullscreen,
 		mdiFullscreenExit,
-		mdiImageMultipleOutline,
 		mdiMenu,
-		mdiMovieOpenOutline,
 		mdiShieldCheck,
 		mdiShieldOffOutline,
 		mdiThemeLightDark,
@@ -17,21 +15,23 @@
 		mdiWhiteBalanceSunny
 	} from '@mdi/js';
 	import Icon from './icon.svelte';
+	import ModeButtons from './mode-buttons.svelte';
 	import Pinch from './pinch.svelte';
 	import ColorSlider from './color-slider.svelte';
 	import StepSlider from './step-slider.svelte';
 	import { configStore } from '$lib/stores/config.store';
-	import { pictureFrame } from '$lib/constants/icons';
 	import { canMove, FRAME_SHAPES, frameShape, GRID_SIZES } from '$lib/constants/grid';
 	import { layouts } from '$lib/constants/pinch';
+	import { WALL_SIZE, wallSizes } from '$lib/constants/wall';
 	import { transitions } from '$lib/constants/transitions';
 	import { gridSpeeds, gridTiming, photoTime, slideFade } from '$lib/constants/timing';
 	import { shieldPending, shieldPressed, shieldProblem } from '$lib/stores/shield.store';
 	import { gridPhotoCount } from '$lib/stores/grid.store';
-	import { colorsTried, favoritesAgain, galleryAtTop, galleryBars, galleryOpen, holdingShield, inFavorites, leftFullscreen, menuButtonShown, namesHeld, videosOpen, viewedPhoto, viewedVideo } from '$lib/stores/viewer.store';
-	import { goBackTo } from '$lib/hooks/galleryHistory';
+	import { colorsTried, favoritesAgain, galleryAtTop, galleryBars, galleryOpen, holdingShield, inFavorites, leftFullscreen, menuButtonShown, namesHeld, viewedPhoto, viewedVideo, wallSize } from '$lib/stores/viewer.store';
 	import { accentColors, accentNames } from '$lib/hooks/accent';
 	import { backgroundColors, backgrounds, inGallery } from '$lib/hooks/useTheme';
+	import { currentMode } from '$lib/modes';
+	import { opening, openingShown } from '$lib/opening';
 	import { watchMouse } from '$lib/hooks/mouseOver';
 
 	const SAVE_DELAY_MS = 300;
@@ -74,7 +74,8 @@
 	let panel: HTMLElement | undefined = $state();
 	let open = $state(false);
 	let buttonVisible = $state(false);
-	const buttonsShown = $derived(open || ($galleryOpen ? $galleryBars : buttonVisible));
+	let modeListOpen = $state(false);
+	const buttonsShown = $derived(open || modeListOpen || ($galleryOpen ? $galleryBars : buttonVisible));
 	$effect(() => menuButtonShown.set(buttonsShown));
 	let screenName = $state('');
 	let message = $state('');
@@ -111,6 +112,7 @@
 		return `${speed < chosen ? `at most ${speed}` : chosen}, ${formatSeconds(fade)} transition`;
 	});
 
+	const wallText = $derived(`${Math.round($wallSize || WALL_SIZE)} px`);
 	const photosText = $derived(`${$gridPhotoCount} ${$gridPhotoCount === 1 ? 'photo' : 'photos'}`);
 
 	// Safari on iPhone has no full screen for web pages, so the button is left out there
@@ -390,7 +392,7 @@
 
 	function countEscape() {
 		const now = performance.now();
-		if ($galleryOpen && (!$galleryAtTop || $viewedPhoto || open || document.getElementById('filter-menu'))) {
+		if ($galleryOpen && (!$galleryAtTop || $viewedPhoto || open || modeListOpen || document.getElementById('filter-menu'))) {
 			escapes = 0;
 			return;
 		}
@@ -470,7 +472,7 @@
 	function onMouseDown(event: MouseEvent) {
 		if (event.button !== 0 || byTouch) return;
 		if (offPress) return event.preventDefault(); // or Shift would select text
-		if (event.detail === 1) onSplash = !!document.getElementById('logo') && !(event.target as Element).closest('#open-other');
+		if (event.detail === 1) onSplash = !!document.getElementById('logo') && !(event.target as Element).closest('#opening-modes');
 		if (event.detail !== 2 || !onSplash || !shieldReady()) return;
 		onSplash = false;
 		if ((event.target as Element).closest('[data-quick-settings], input')) return;
@@ -624,22 +626,6 @@
 		ignoreClick = false;
 	}
 
-	function toggleGallery() {
-		close();
-		$galleryOpen = !$galleryOpen;
-	}
-
-	const inVideos = $derived($galleryOpen && $videosOpen);
-	const videosButton = $derived(!!$configStore.hasVideos || inVideos);
-
-	/** From the slideshow or the photos to the videos, and from the videos to the photos. The gallery starts at its top. */
-	async function toggleVideos() {
-		close();
-		if ($galleryOpen) await goBackTo(1);
-		$videosOpen = !inVideos;
-		$galleryOpen = true;
-	}
-
 	async function openAdmin(event: MouseEvent) {
 		event.preventDefault();
 		await save();
@@ -738,6 +724,35 @@
 	</label>
 {/snippet}
 
+{#snippet frameShapes()}
+	<label class="block">
+		<span class="flex justify-between">Frame shape<output>{frameShape(values).text}</output></span>
+		<input
+			class="w-full"
+			type="range"
+			min="0"
+			max={FRAME_SHAPES.length - 1}
+			value={FRAME_SHAPES.indexOf(frameShape(values))}
+			aria-valuetext={frameShape(values).text}
+			oninput={(event) => change({ gridShape: FRAME_SHAPES[event.currentTarget.valueAsNumber].value })}
+		/>
+	</label>
+{/snippet}
+
+{#snippet borderSizes()}
+	<label class="block">
+		<span class="flex justify-between">Border size<output>{values.borderSize}</output></span>
+		<input
+			class="w-full"
+			type="range"
+			min="0"
+			max="40"
+			value={values.borderSize}
+			oninput={(event) => change({ borderSize: event.currentTarget.valueAsNumber })}
+		/>
+	</label>
+{/snippet}
+
 {#if unlocking || shieldFlash === 'off'}
 	<div
 		id="shield-ring"
@@ -766,7 +781,7 @@
 {:else if message && $shieldPending && !open}
 	<p
 		id="shield-message"
-		class="pointer-events-none fixed top-1/2 left-1/2 z-200 w-max max-w-[90vw] -translate-1/2 text-center text-xl text-frame-primary"
+		class="pointer-events-none fixed top-1/2 left-1/2 z-200 w-max max-w-[90vw] -translate-1/2 text-center [@media(hover:none)_and_(pointer:coarse)]:text-xl text-frame-primary"
 	>
 		{message}
 	</p>
@@ -786,29 +801,14 @@
 		>
 			<Icon path={open ? mdiClose : mdiMenu} size="1.4rem" ariaHidden />
 		</button>
-		<button
-			id="gallery-button"
-			class:fading={fading && !$galleryOpen}
-			class="fixed top-3 right-[3.75rem] z-200 grid size-[2.1rem] cursor-pointer place-items-center rounded-lg bg-frame-secondary/50 text-frame-primary before:absolute before:-inset-[0.45rem] hover:bg-frame-secondary/80"
-			aria-label={$galleryOpen ? 'Slideshow' : 'Gallery'}
-			title={$galleryOpen ? 'Slideshow' : 'Gallery'}
-			onclick={toggleGallery}
-		>
-			<Icon path={$galleryOpen ? pictureFrame : mdiImageMultipleOutline} size="1.4rem" ariaHidden />
-		</button>
-		{#if videosButton}
-			<button
-				id="videos-button"
-				class:fading={fading && !$galleryOpen}
-				class="fixed top-3 right-[6.75rem] z-200 grid size-[2.1rem] cursor-pointer place-items-center rounded-lg bg-frame-secondary/50 text-frame-primary before:absolute before:-inset-[0.45rem] hover:bg-frame-secondary/80"
-				aria-label={inVideos ? 'Photo gallery' : 'Videos'}
-				title={inVideos ? 'Photo gallery' : 'Videos'}
-				onclick={toggleVideos}
-			>
-				<Icon path={inVideos ? mdiImageMultipleOutline : mdiMovieOpenOutline} size="1.4rem" ariaHidden />
-			</button>
-		{/if}
 	{/if}
+	<!-- While the opening picture shows, they are above it -->
+	<ModeButtons
+		shown={buttonsShown && !($opening && $openingShown)}
+		fading={fading && !$galleryOpen}
+		bind:listOpen={modeListOpen}
+		onpress={close}
+	/>
 
 	{#if open}
 		<div
@@ -885,8 +885,25 @@
 				/>
 			</div>
 
-			<!-- The rest is only about the slideshow -->
-			{#if !$galleryOpen}
+			<!-- The rest is only about the slideshow, and some of it about the picture wall too -->
+			{#if $currentMode === 'wall'}
+				<StepSlider
+					id="wall-size"
+					name="Picture size"
+					steps={wallSizes}
+					value={$wallSize || WALL_SIZE}
+					valueText={wallText}
+					onchange={(size) => {
+						onActivity();
+						$wallSize = size;
+					}}
+				>
+					<span class="flex justify-between">Picture size<output>{wallText}</output></span>
+				</StepSlider>
+				{@render frameShapes()}
+				{@render borderSizes()}
+				<div>{@render checkbox('imageFill', 'Fill')}</div>
+			{:else if !$galleryOpen}
 			<label class="row">
 				Layout
 				<select
@@ -950,20 +967,7 @@
 					/>
 				</label>
 			{/if}
-			{#if isGrid}
-				<label class="block">
-					<span class="flex justify-between">Frame shape<output>{frameShape(values).text}</output></span>
-					<input
-						class="w-full"
-						type="range"
-						min="0"
-						max={FRAME_SHAPES.length - 1}
-						value={FRAME_SHAPES.indexOf(frameShape(values))}
-						aria-valuetext={frameShape(values).text}
-						oninput={(event) => change({ gridShape: FRAME_SHAPES[event.currentTarget.valueAsNumber].value })}
-					/>
-				</label>
-			{/if}
+			{#if isGrid}{@render frameShapes()}{/if}
 			<label class="row">
 				Transition
 				<select
@@ -976,21 +980,7 @@
 					{/each}
 				</select>
 			</label>
-			{#if values.layout !== 'single'}
-				<label class="block">
-					<span class="flex justify-between">Border size<output>{values.borderSize}</output></span>
-					<input
-						class="w-full"
-						type="range"
-						min="0"
-						max="40"
-						value={values.borderSize}
-						oninput={(event) => change({ borderSize: event.currentTarget.valueAsNumber })}
-					/>
-				</label>
-			{/if}
-			{/if}
-			{#if !$galleryOpen}
+			{#if values.layout !== 'single'}{@render borderSizes()}{/if}
 			<div>
 				<div class="flex flex-wrap justify-between gap-3">
 					{@render checkbox('imageZoom', 'Zoom', !canMove(values))}

@@ -12,7 +12,7 @@
 	import { applyBaseFontSize } from '$lib/hooks/useTheme';
 	import ErrorElement from '../elements/error-element.svelte';
 	import LoadingElement from '../elements/LoadingElement.svelte';
-	import { playSplash } from '$lib/splash';
+	import { openingDone } from '$lib/opening';
 	import CacheMessage from '../elements/cache-message.svelte';
 	import Swipes from '../elements/swipes.svelte';
 	import ClickControls from '../elements/click-controls.svelte';
@@ -320,7 +320,8 @@
 			picked = await pickAssets(displayingAssets);
 		}
 		splashEnding = true;
-		await playSplash();
+		clearTimeout(watchdogTimer); // nothing hangs, however long this takes
+		await openingDone();
 		splashEnding = false;
 		if (epoch === transitionEpoch) assetsState = picked; // otherwise the watchdog has moved on
 	}

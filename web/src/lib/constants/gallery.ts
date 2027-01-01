@@ -32,6 +32,16 @@ export function stepOf(size: number, steps: number[], width: number, height: num
 	return Math.max(0, steps.findLastIndex((step) => columnsFor(step, width, height) <= columns));
 }
 
+/** The size for tiles that are at most this wide, or as close to it as there is a step for */
+export function sizeForTile(pixels: number, width: number, height: number) {
+	const steps = sizeSteps(width, height);
+	const fits = (size: number) => {
+		const columns = columnsFor(size, width, height);
+		return (width - GAP * (columns - 1)) / columns <= pixels;
+	};
+	return steps.find(fits) ?? steps[steps.length - 1];
+}
+
 export interface Section {
 	top: number;
 	columns: number;

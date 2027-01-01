@@ -104,7 +104,7 @@
 		onclick={() => use(place, action)}
 	>
 		<span
-			class="grid size-14 place-items-center rounded-full bg-frame-secondary/50 text-frame-primary transition group-hover:bg-frame-secondary/80 {reminder
+			class="small-on-phones grid size-14 place-items-center rounded-full bg-frame-secondary/50 text-frame-primary transition group-hover:bg-frame-secondary/80 {reminder
 				? ''
 				: 'inset-ring-2 inset-ring-frame-primary/50'} {visible
 				? ''

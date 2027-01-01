@@ -56,7 +56,7 @@
 		id="pause-shown"
 		role="status"
 		aria-label={$pauseShown === 'pause' ? 'Paused' : 'Playing'}
-		class="pointer-events-none fixed top-1/2 left-1/2 z-90 grid size-14 -translate-1/2 place-items-center rounded-full bg-frame-secondary/50 text-frame-primary inset-ring-2 inset-ring-frame-primary/50"
+		class="pointer-events-none fixed top-1/2 left-1/2 z-90 small-on-phones grid size-14 -translate-1/2 place-items-center rounded-full bg-frame-secondary/50 text-frame-primary inset-ring-2 inset-ring-frame-primary/50"
 		out:fade={{ duration: 200 }}
 	>
 		<Icon path={$pauseShown === 'pause' ? mdiPause : mdiPlay} size="2.2rem" ariaHidden />
@@ -67,7 +67,7 @@
 	<div
 		id="swipe-arrow"
 		aria-hidden="true"
-		class="pointer-events-none fixed top-1/2 z-90 grid size-14 -translate-y-1/2 place-items-center rounded-full bg-frame-secondary/50 text-frame-primary inset-ring-2 inset-ring-frame-primary/50 {arrow === 'left'
+		class="pointer-events-none fixed top-1/2 z-90 small-on-phones grid size-14 -translate-y-1/2 place-items-center rounded-full bg-frame-secondary/50 text-frame-primary inset-ring-2 inset-ring-frame-primary/50 {arrow === 'left'
 			? 'left-5'
 			: 'right-5'}"
 		out:fade={{ duration: 200 }}

@@ -15,7 +15,7 @@
 	import KeyboardShortcuts from '../elements/keyboard-shortcuts.svelte';
 	import ErrorElement from '../elements/error-element.svelte';
 	import LoadingElement from '../elements/LoadingElement.svelte';
-	import { playSplash } from '$lib/splash';
+	import { openingDone } from '$lib/opening';
 	import CacheMessage from '../elements/cache-message.svelte';
 	import GridControls from './grid-controls.svelte';
 	import { ProgressBarStatus } from '../elements/progress-bar.types';
@@ -543,7 +543,7 @@
 	async function start() {
 		const before = version;
 		if (!splashEnded) {
-			const showing = playSplash().then(() => {
+			const showing = openingDone().then(() => {
 				splashEnded = true;
 				if (!stopped) fillEmptyCells(MAX_WAITING);
 			});

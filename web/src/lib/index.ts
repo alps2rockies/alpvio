@@ -109,6 +109,12 @@ export function markFavorites(folders: string[], photos: string[], mark: string,
 	return (marking = marking.then(send, send));
 }
 
+/** The types of favorites that something in the sources of this screen has, after what was just marked is saved */
+export const getTypesThere = async (videos = false): Promise<string[]> => {
+	await marking.catch(() => undefined);
+	return (await deviceRequest(undefined, '/api/Types', kindOf(videos))).types;
+};
+
 /** Those of the photos that a slideshow with a filter still plays */
 export const stillPlaying = async (photos: string[]): Promise<Set<string>> =>
 	new Set((await deviceRequest(JSON.stringify({ photos }), '/api/Playing')).photos);
@@ -120,6 +126,27 @@ export const getGalleryFolder = (id: string, videos = false, limit?: number): Pr
 /** Its formats, and an address that needs no token, which ends after a few hours */
 export const getVideo = (id: string): Promise<VideoFormat & { url: string }> =>
 	deviceRequest(undefined, `/api/Video/${encodeURIComponent(id)}/Info`);
+
+/** The ids of all photos for the picture wall, or nothing if they are still those of this version */
+export async function getWall(known = ''): Promise<{ version: string; ids: string[] } | undefined> {
+	const query = new URLSearchParams({ clientIdentifier: get(clientIdentifierStore), known });
+	const res = await fetch(`/api/Wall?${query}`, { headers: { Authorization: 'Bearer ' + get(authSecretStore) } });
+	if (res.status === 401) throw new TokenNeeded('This screen needs the access token.');
+	if (!res.ok) throw new Error(await res.text());
+	const bytes = new Uint8Array(await res.arrayBuffer());
+	const hex = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, '0'));
+	const text = (from: number, to: number) => {
+		let all = '';
+		for (let i = from; i < to; i++) all += hex[bytes[i]];
+		return all;
+	};
+	const version = text(0, 4);
+	if (version === known) return;
+	const ids: string[] = [];
+	for (let at = 4; at < bytes.length; at += 16)
+		ids.push([[0, 4], [4, 6], [6, 8], [8, 10], [10, 16]].map(([from, to]) => text(at + from, at + to)).join('-'));
+	return { version, ids };
+}
 
 // Saves settings for this screen only. Returns the settings it should now use.
 export const saveDeviceSettings = (changes: ClientSettingsDto): Promise<ClientSettingsDto> =>

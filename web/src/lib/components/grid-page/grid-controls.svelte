@@ -27,7 +27,7 @@
 		id="grid-paused"
 		role="img"
 		aria-label="Paused"
-		class="pointer-events-none fixed top-1/2 left-1/2 z-90 grid size-14 -translate-1/2 scale-75 place-items-center rounded-full bg-frame-secondary/50 text-frame-primary opacity-50"
+		class="pointer-events-none fixed top-1/2 left-1/2 z-90 small-on-phones grid size-14 -translate-1/2 scale-75 place-items-center rounded-full bg-frame-secondary/50 text-frame-primary opacity-50"
 	>
 		<Icon path={mdiPause} size="2.2rem" ariaHidden />
 	</div>

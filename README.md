@@ -19,6 +19,7 @@ It is originally based on the [ImmichFrame](https://github.com/immichFrame/Immic
 
 - **Five layouts:** one photo, two, three or four side by side, or a grid of up to about 288 frames with its own size, shape and speed.
 - **Gallery:** browse, select, index and delete photos and folders.
+- **Picture wall:** one endless wall of all photos, from 10 to 1500 pixels each, to drag in every direction.
 - **Videos:** a page like the gallery, which plays them with sound and full screen.
 - **Favorites:** mark photos, videos and folders with up to 7 of 13 types, and filter the slideshow by them.
 - **Shield:** show only one photo source on a screen, at once.
@@ -151,8 +152,8 @@ admin page, so sign out on shared screens. "Sign out all", or a new `ADMIN_PASSW
 
 | Address | What it opens |
 | --- | --- |
-| `/` | What "Open the app in" on the admin page says: the slideshow or the gallery |
-| `/slideshow`, `/gallery`, `/videos` | Always that page |
+| `/` | What "Open the app in" on the admin page says: the slideshow, the gallery or the picture wall |
+| `/slideshow`, `/gallery`, `/wall`, `/videos` | Always that page |
 | `/shield` | The app with [the shield](#the-shield) on. It stays on for that screen until you turn it off |
 | `/admin` | The [admin page](#admin-page) |
 | `/?authsecret=YOUR_TOKEN&client=kitchen` | A screen with a fixed name. Use it for kiosks that clear their storage, so that they keep their settings |
@@ -167,6 +168,8 @@ Other browsers get a name such as "Screen 3F2A" when they first open the slidesh
   Otherwise, set the device itself to stay on.
 
 Both can be turned off on the admin page. Computers and TVs ignore them.
+
+Phones show the round buttons over photos and videos at a third of their size. The area to touch is as large as on a tablet.
 
 **Install it on Android** to open it in full screen without the address bar and without a tap:
 
@@ -224,6 +227,15 @@ A question comes first for folders and selections. If a folder has files that th
 
 With a mouse, buttons show when you come close to them. On a touch screen, tap to show them.
 
+### Modes
+
+The buttons at the top right go to the [picture wall](#picture-wall), the slideshow, the folders of the [gallery](#gallery) and the [videos](#videos), always in
+this order. The one of the current mode is filled. The videos only have one if there are [video folders](#photo-and-video-folders).
+
+- **Phones and small windows** have a single button, which shows the current mode. Tap it for the next one, and quickly several times to skip some. Hold it for a list of all modes.
+- **While the opening picture shows,** the same buttons are at the top, on every screen. The filled one opens by itself, which **Open the app in** on the admin page sets. Press another one to go there directly.
+  Nothing opens while the mouse is on these buttons. It goes on 1 second after the mouse has left them, or after 10 seconds without movement.
+
 ### Slideshow
 
 | To do this | Mouse or keyboard | Touch |
@@ -233,7 +245,7 @@ With a mouse, buttons show when you come close to them. On a touch screen, tap t
 | Fewer or more photos | Ctrl and scroll wheel, up for fewer | Pinch, apart for fewer |
 | Open a photo | Click it | Press and hold it |
 | Open the [filter menu](#filter-menu) | Magnifying glass at the top left, or Alt | Magnifying glass |
-| Open the gallery, videos or quick settings | Buttons at the top right | The same |
+| Open another [mode](#modes) or the quick settings | Buttons at the top right | The same |
 
 - Tap once to show the symbols for back, pause and forward, except in the grid. A small pause symbol stays while the slideshow is paused.
 - Begin swipes away from the edge of the screen, where the swipes of the system begin.
@@ -244,7 +256,7 @@ With a mouse, buttons show when you come close to them. On a touch screen, tap t
 
 The menu at the top right changes the layout, timing or grid, transition, background, accent color, border size, zoom, pan, fill
 and Day / Night mode, for that screen only. The buttons beside the screen's name are Full screen (in browsers that allow it), Day / Night mode, and
-Settings, which opens the admin page.
+Settings, which opens the admin page. In the gallery and on the picture wall, it only has what applies there.
 
 ![The quick settings menu over a grid of photos](docs/quick-settings.jpg)
 
@@ -255,15 +267,17 @@ It needs the access token but not the admin password.
 
 The magnifying glass at the top left sets what this screen shows. A dot on it means that a filter is on where you are.
 
-- **Search:** type part of a name. From the third character on, the results show while you type. Enter closes the menu, and also finds shorter names. The results open in the gallery, under the headings Photo Folders, Video Folders, Photos and Videos. Back returns to where you were.
+- **Search:** the box is ready to type in as soon as the menu opens. From the third character on, a list shows up to 7 names for each of Photo Folders, Video Folders, Photos and Videos, while what is on screen goes on. Without typing, the menu closes after 30 seconds.
+  - **A photo or video** opens over what is on screen. Closing it goes back there, however far you went with the arrows or how often you searched again: the slideshow goes on, a photo comes back, and a video goes on at the same second.
+  - **A folder** opens in the gallery at its real place, and Back goes up from there.
+  - **Enter or "Show all results"** opens all of them in the gallery, and also finds names shorter than 3 characters. Its tiles begin at up to 165 pixels wide at each search, whatever the size is elsewhere.
   - It looks through all photo and video sources that are on, wherever you start it. On the favorites page, it only looks through favorites, there also with "Show only".
-  - In the slideshow and on an open photo or video, it lists up to 7 names under each heading instead, while everything goes on. Choose one to open it, or press Enter or "Show all results" for the gallery.
   - Capitals and accents make no difference. With several words, all of them have to be in the name.
   - The name of a [favorite](#favorites) type in use, such as Travel, also finds everything marked with it.
   - With the shield on, it only looks in the default photo source and the default video source. Each heading shows up to 5,000, and a message says how many there are.
   - The arrows of an open photo go through the photos that were found, and those of a video through the videos. You can mark both together, but not delete them together.
 - **The button left of the search box** is [the shield](#the-shield), which only shows the default source. It is red while it is off.
-- **Show only** has a switch for each type of [favorites](#favorites) in use, in the slideshow and on the favorites page. See [Filter by type](#filter-by-type).
+- **Show only** has a switch for each type of [favorites](#favorites) that something in the sources of this screen has, in the slideshow, on the picture wall and on the favorites page. See [Filter by type](#filter-by-type).
 - **Deleted media** is there if there is something to [put back](#delete-photos-and-videos).
 
 ### The shield
@@ -303,14 +317,13 @@ screen says so. Of the videos, only the Default video source shows. Without one,
 
 ### Gallery
 
-The gallery button is left of the menu button. The picture frame in the same place, or 10 minutes without input, goes back to the
-slideshow. While the opening picture shows, a button at the top opens the other one instead.
+The button with the folders at the top right opens it, see [Modes](#modes). After 10 minutes without input, it goes back to the slideshow.
 
 - **Order:** the top shows the first folders of all sources in one list. If two have the same name, each shows its source. Folders come first, with the
   number of photos inside, then photos by file name. Sources that are turned off, and files the app can't show, are left out.
 - **Go up a folder:** the arrow or a name in the path at the top, Back, Backspace or Escape. On a touch screen, swipe left or right until the arrow is
   full, tap with two fingers, or pinch again at the smallest size. Escape and Back first close what is open.
-- **Size:** pinch, Ctrl and scroll wheel, + and -, or the slider at the bottom right. Each screen remembers it for up to 1,000 folders. Other folders use the size of the one above.
+- **Size:** pinch, Ctrl and scroll wheel, + and -, or the slider at the bottom right. Each screen remembers it for up to 1,000 folders, but not for search results. Other folders use the size of the one above.
 - **Names:** the "i" beside the slider, or I. On touch screens, the symbols for favorites and the trash cans go with them.
 - **Controls:** with a mouse, they hide 1.6 seconds after it stops, and the bar shows near the top. On a touch screen, the bar hides when you scroll down, and comes back when you scroll up or
   tap an empty spot. The slider and "i" show while you scroll. All of them stay while something is selected. The bar also stays while the
@@ -326,11 +339,28 @@ tick the first, then hold Shift and click the last, or press and hold the last o
 The first visit to a folder is slower, because its small copies are made then. To make them before, in a browser that is signed in to the admin page,
 select photos or folders, press **Index** at the top right, and choose:
 
-- **Small copies** for the gallery and grids, about 0.1 to 0.2 MB for each photo.
+- **Small copies** for the gallery, grids and picture wall, about 0.1 to 0.2 MB for each photo.
 - **Small and large copies** also for the slideshow and large view, roughly 0.4 to 1 MB for each, depending on **Max image size**.
 
 Folders include everything further inside. It goes on if you close the page, but not if the container restarts. Copies that are there are
 skipped, so you can start again. It uses at most half of **Photos processed at once**, and stops when the cache is full.
+
+### Picture wall
+
+The button with pictures of different shapes at the top right opens it, see [Modes](#modes). It shows every photo that the slideshow can play, in a mixed order that is new
+each time, with the same sources, shield and filter. Videos are left out. The wall has no end: after the last photo, it starts again on the other side. A few photos therefore repeat on the screen.
+
+| To do this | Mouse or keyboard | Touch |
+| --- | --- | --- |
+| Move | Drag, arrow keys, or two fingers on a touchpad | Drag with one finger |
+| Change the size, 10 to 1500 pixels | Scroll wheel, + and -, or the slider at the bottom right | Pinch, or the slider after a tap |
+| Open a photo | Click it | Press and hold it |
+
+- The size is that of the longer side of each frame. Each screen remembers it.
+- The quick settings have the picture size, frame shape, border size and fill. The last three are shared with the slideshow. Turn on Fill for a wall without empty space beside upright photos.
+- Borders get thinner together with small pictures.
+- The first time, the server makes a tiny copy of each photo, so places can stay empty for a while. [Indexing](#index-folders) makes them before. They take about 5 KB for each photo, in `wall.db` in the cache folder, and at most a tenth of **Max cache size**.
+- New photos take empty or repeated places within a few minutes, without moving the others.
 
 ### Videos
 
@@ -341,7 +371,10 @@ Play and pause is in the middle. At the bottom are the bar, the sound and full s
 close. The arrows at the sides go to the next or previous video of the folder. With a mouse, all of them show when you come close to any of them, and while the video is paused. On a
 touch screen, a tap shows them.
 
-With a mouse, there is also a volume slider, and **picture in picture** beside the "i" keeps the video in a small window above all others. That window ends when you
+**Volume:** with a mouse, the slider is beside the sound button. On a touch screen, tap the sound button to show the slider above it, and tap the button again to turn the sound off or on.
+An iPhone doesn't let pages change the volume, so there the button only turns the sound off or on, and the buttons at its side set the volume. Some iPads may do the same.
+
+With a mouse, **picture in picture** beside the "i" keeps the video in a small window above all others. That window ends when you
 close the video. In a browser that doesn't offer this to pages, the button is hidden.
 
 | Input | What it does |
@@ -382,6 +415,8 @@ Before you go back to an older version, copy `favorites.json`. The first mark yo
 
 Turn on types in the [filter menu](#filter-menu) for one screen, or under "Show only" on the admin page. With all of them off, everything shows.
 
+- **The menu** only lists types that at least one photo has, or on the favorites page of the videos, one video. Photos inside of marked folders count, and with the shield on, only the default source does.
+  A type that is on without a match stays there with "None here" until you turn it off. The list is up to date each time you open the menu. The admin page always lists all types in use.
 - **The slideshow** plays the photos of these types and those inside of folders marked with them, each once before any repeats, unless a grid has more frames. Changes show at once on that screen,
   and within a minute on others. If nothing matches, all photos play, or all of the default source with the shield on.
 - **The favorites page** shows what is marked with these types. It has no switch for the type Favorite and ignores it. **Play** there starts the slideshow with these types,
@@ -488,8 +523,9 @@ The admin page is the easiest way to change settings. They are stored in `/confi
 
 | Setting | Default | Values |
 | --- | --- | --- |
-| `openIn` | `slideshow` | `slideshow` or `gallery`: what the app opens in at its normal address |
+| `openIn` | `slideshow` | `slideshow`, `gallery` or `wall`: what the app opens in at its normal address |
 | `gallerySize` | `8` | 2 to 24, the number of photos along the longer side of the screen, at "All folders" and in folders without a size of their own. Small screens show fewer: phones at most 5 along their shorter side, others as many as are at least 98 pixels wide |
+| `wallSize` | `160` | 10 to 1500, the longer side of a picture on the [picture wall](#picture-wall) in pixels |
 | `galleryNames` | `true` | Shows the names of folders and photos in the gallery |
 | `favoritesFlat` | `false` | Shows all photos in the [favorites](#favorites), without their folders |
 | `favoriteTypes` | `["favorite", "jewelry", "landscape", "transportation"]` | The one to seven [types of favorites](#favorites) in use, also `architecture`, `animals`, `events`, `food`, `macro`, `party`, `portraits`, `travel` and `shoes` (Fashion) |

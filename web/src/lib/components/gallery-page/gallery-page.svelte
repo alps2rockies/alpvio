@@ -1,6 +1,7 @@
 <script lang="ts">
 	import * as api from '$lib/index';
 	import { onMount, tick, untrack } from 'svelte';
+	import { MediaQuery } from 'svelte/reactivity';
 	import {
 		mdiArrowLeft,
 		mdiArrowUp,
@@ -19,24 +20,26 @@
 	import MarkMenu from './mark-menu.svelte';
 	import { favoriteType, favoriteTypes, markLabel, nextMark, pageFilter } from '$lib/constants/favorites';
 	import Icon from '../elements/icon.svelte';
-	import VideoPlayer from '../elements/video-player.svelte';
 	import { deleteVideo } from '$lib/hooks/deleteVideos';
 	import { canPlay, lengthText } from '$lib/constants/video';
 	import DeleteQuestion from './delete-question.svelte';
 	import IndexLine from './index-line.svelte';
 	import IndexQuestion from './index-question.svelte';
-	import { galleryLayout, sizeSteps, stepOf, tilesBetween } from '$lib/constants/gallery';
+	import { galleryLayout, sizeForTile, sizeSteps, stepOf, tilesBetween } from '$lib/constants/gallery';
+	import { ONE_BUTTON } from '$lib/constants/modeButtons';
+	import { modes } from '$lib/modes';
 	import { galleryState, goBackTo, onStep, push, putAt, settled, stayInGallery, type Step } from '$lib/hooks/galleryHistory';
 	import { MAC_NOTCH, RED_MS, TRASH_MS } from '$lib/constants/pinch';
 	import { configStore } from '$lib/stores/config.store';
 	import { saveSizes, setSize, sizeOf } from '$lib/stores/folderSizes';
-	import { deletingMany, favoritesAgain, galleryAtTop, galleryBars, galleryOpen, markChanged, holdingShield, inFavorites, photoDeleted, photoWanted, playingPhotos, removedPhotos, searchOpen, searchWanted, type Found, undoLineShown, videoPlaying, videosLeaving, videosOpen, viewedPhoto, viewedVideo, wheelTaken } from '$lib/stores/viewer.store';
+	import { chosenFound, deletingMany, favoritesAgain, folderWanted, galleryAtTop, galleryBars, galleryOpen, markChanged, holdingShield, inFavorites, photoDeleted, playingPhotos, removedPhotos, searchOpen, searchWanted, undoLineShown, videoPlaying, videosLeaving, videosOpen, viewedPhoto, viewedVideo, wheelTaken } from '$lib/stores/viewer.store';
 	import { Thumbnails } from './thumbnails';
 
 	const IDLE_MS = 10 * 60000; // without any input, the slideshow goes on
 	const RETRY_MS = 3000; // while the server is still looking for photos
 	const SAVE_MS = 500;
 	const MIN_NAMED = 60; // smaller photos have no room for their name, in pixels
+	const RESULT_TILE = 165; // the width of the tiles that a search begins with, in pixels
 	const MIN_FOLDER_ICON = 90;
 	const BARS_MS = 1600; // without any movement of the mouse, the controls go away
 	const TOP_AREA = 5.5; // where the mouse shows the bar at the top, in rem
@@ -81,7 +84,7 @@
 	const viewing = $derived(!!($viewedPhoto || $viewedVideo));
 	const thumbnails = new Thumbnails();
 	// Their folders have sizes of their own
-	const sizeKey = (folder: string) => (api.isSearch(folder) ? 'search' : (isOther(folder) !== home ? 'videos:' : '') + bare(folder));
+	const sizeKey = (folder: string) => (isOther(folder) !== home ? 'videos:' : '') + bare(folder);
 
 	let list: HTMLElement;
 	let crumbs: HTMLElement;
@@ -92,16 +95,19 @@
 	let chosen: ReadonlySet<string> = $state.raw(new Set());
 	const chosenCount = $derived(chosen.size);
 	let size = $state($configStore.gallerySize ?? 8); // of this folder
+	let resultSize: number | undefined; // of the results, which begin with the same size at each search
 	const steps = $derived(sizeSteps(width, height));
 	const step = $derived(stepOf(size, steps, width, height));
 	// The controls are over the photos. On a phone, a selection adds a second row to the bar at the top.
 	const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
 	const isNarrow = $derived(width <= 640);
 	const secondRow = $derived(isNarrow && (chosenCount > 0 || $inFavorites));
-	const hasButton = $derived(home || $configStore.hasVideos === true); // for the videos, see the quick settings
+	const oneButton = new MediaQuery(ONE_BUTTON);
+	const buttons = $derived((oneButton.current ? 1 : $modes.length) + 1); // at the top right, with the one of the menu
 	// The text about the cache is in the middle, unless the buttons at the right reach that far, in rem
-	const taken = $derived((hasButton ? 3 : 0) + (isNarrow ? 9 : 13.2 + ($inFavorites ? 11.4 : 0) + (chosenCount ? 20.8 : 0)));
-	const crowded = $derived(isNarrow || width / 2 + 8.8 * rem > width - taken * rem);
+	const taken = $derived(0.6 + buttons * (isNarrow ? 2.6 : 3) + (isNarrow ? 2.4 : 6.6 + ($inFavorites ? 11.4 : 0) + (chosenCount ? 20.8 : 0)));
+	const halfNotice = window.matchMedia('(hover: none) and (pointer: coarse)').matches ? 8.8 : 11.6; // half the width of that text
+	const crowded = $derived(isNarrow || width / 2 + halfNotice * rem > width - taken * rem);
 	const above = $derived(((secondRow ? 2.8 : 0) + 3.6) * rem);
 	const below = 5 * rem;
 	let flat = $state($configStore.favoritesFlat === true); // all favorite photos, without the folders
@@ -225,7 +231,8 @@
 				const there = new Set([...answer.folders, ...answer.photos].map((x) => x.id));
 				chosen = new Set([...chosen].filter((x) => there.has(x)));
 			}
-			if (id !== wanted || !loaded) size = sizeOf(answer.path.map((x) => sizeKey(x.id))) ?? $configStore.gallerySize ?? 8;
+			if (api.isSearch(wanted)) size = resultSize ??= sizeForTile(RESULT_TILE, width || window.innerWidth, height || window.innerHeight);
+			else if (id !== wanted || !loaded) size = sizeOf(answer.path.map((x) => sizeKey(x.id))) ?? $configStore.gallerySize ?? 8;
 			id = wanted;
 			loaded = true;
 			await tick();
@@ -260,40 +267,48 @@
 		(api.searchesFavorites(search) && filter.length ? ' The filter at the top left is on.' : '');
 
 	/** Opens a page with what it finds, one step below the folder on screen, or in place of the search before it */
-	async function search(text: string, choice?: Found) {
+	async function search(text: string) {
 		const top = [{ id: '', name: home ? 'Videos' : 'All folders' }];
 		const above = trail.length ? trail.slice(0, -1) : folder.path.length ? folder.path : top;
 		const wanted = api.searchId(text, $inFavorites || api.searchesFavorites($searchOpen));
 		const before = [...above, { id: wanted, name: `Search: ${text}` }];
-		if (!choice || $searchOpen !== wanted) {
-			places.delete(wanted);
-			await putAt(above.length + 1, { folder: wanted, trail: before });
-			await show(wanted, false, '', before);
-		}
-		await settled(); // or the step back from what was open would close this one
-		if (!choice || stopped || $searchOpen !== wanted || viewing) return;
-		const { id: found, name, video } = choice;
-		if (choice.folder) open(video === home ? found : OTHER + found);
-		else if (video) $viewedVideo = { id: found, name };
-		else $photoWanted = found;
+		places.delete(wanted);
+		await putAt(above.length + 1, { folder: wanted, trail: before });
+		resultSize = undefined;
+		await show(wanted, false, '', before);
 	}
 
-	/** Back to the folder where it was started. Its results may not have arrived yet, and don't count anymore then. */
-	async function endSearch() {
-		await goBackTo(trail.length ? trail.length - 1 : folder.path.length || 1);
-		const { folder: wanted = '', start: from = '', trail: before = [] } = galleryState();
-		await show(wanted, wanted === id, from, before);
+	/** Opens a folder that a search has found at its real place, as if each one on the way to it had been opened */
+	async function openPlace(wanted: string) {
+		try {
+			const { path } = await api.getGalleryFolder(wanted, home);
+			if (stopped) return;
+			await goBackTo(1);
+			for (const { id } of path.slice(1)) push({ folder: id });
+			await settled();
+			if (stopped) return;
+			places.delete(wanted);
+			await show(wanted, false, '', []);
+		} catch (err) {
+			if (stopped) return;
+			say((err as Error).message);
+			if (!loaded) show('');
+		}
+	}
+
+	function openWanted() {
+		const [place, text] = [$folderWanted, $searchWanted];
+		if (place && place.video !== home) return; // the other gallery opens next
+		$folderWanted = undefined;
+		$searchWanted = '';
+		if (place) openPlace(place.id);
+		else search(text);
 	}
 
 	let ready = false; // the gallery has its first entry in the history
 	$effect(() => {
-		const asked = $searchWanted;
-		if (!asked || !ready) return;
-		untrack(() => {
-			$searchWanted = undefined;
-			if (asked.text) search(asked.text, asked.open);
-			else endSearch();
-		});
+		if (!($folderWanted || $searchWanted) || !ready) return;
+		untrack(openWanted);
 	});
 	const goUp = () => folder.path.length > 1 && goBackTo(folder.path.length - 1);
 	let leaving = false; // a folder that was deleted, and those above it with nothing else in them
@@ -797,6 +812,7 @@
 		const wanted = Math.max(0, Math.min(steps.length - 1, from + change));
 		if (wanted === step) return;
 		keepMiddle(() => (size = steps[wanted]));
+		if ($searchOpen) return void (resultSize = size);
 		setSize(sizeKey(id), size);
 		saveSoon();
 	}
@@ -1037,9 +1053,7 @@
 		else push({ folder: '' });
 		if (again) push({ folder: api.FAVORITES });
 		ready = true;
-		const asked = $searchWanted;
-		$searchWanted = undefined;
-		if (asked?.text) search(asked.text, asked.open);
+		if ($folderWanted || $searchWanted) openWanted();
 		else show(favorites || again ? api.FAVORITES : '');
 		watchCache();
 		api.getRights().then((rights) => {
@@ -1052,7 +1066,7 @@
 			stopped = true;
 			$inFavorites = $galleryAtTop = false;
 			$searchOpen = '';
-			$viewedVideo = undefined;
+			$chosenFound = $viewedVideo = undefined;
 			stopSteps();
 			for (const name of inputs) window.removeEventListener(name, onInput, true);
 			window.removeEventListener('keydown', onKey, true);
@@ -1111,7 +1125,7 @@
 	id="gallery"
 	class="fixed inset-0 z-150 bg-frame-secondary text-frame-primary"
 	class:undo-line={$undoLineShown}
-	class:videos-button={hasButton}
+	style:--button-count={buttons}
 	class:index-line={indexLineShown}
 	aria-label="Gallery"
 >
@@ -1258,7 +1272,7 @@
 		</div>
 	{/if}
 	<!-- The symbol for the filter menu, the way back to the slideshow and the menu button are over its corners -->
-	<header class:away={!topShown} class:for-path={crowded && (notice || caching)} class:in-middle={!crowded && (notice || caching)}>
+	<header style:--half-notice="{halfNotice}rem" class:away={!topShown} class:for-path={crowded && (notice || caching)} class:in-middle={!crowded && (notice || caching)}>
 		<div class="way" data-bar>
 			{#if folder.path.length > 1}
 				<button type="button" id="gallery-up" class="tool" aria-label="One folder up" title="One folder up" onmousedown={keepFocus} onclick={goUp}>
@@ -1345,7 +1359,7 @@
 			onclick={toggleFavorites}
 		>
 			<Icon path={$inFavorites ? mdiHeart : mdiHeartOutline} size="1.4rem" ariaHidden />
-			{#if !isNarrow}<span>Favorites</span>{/if}
+			{#if !isNarrow && !(chosenCount && width <= 900)}<span>Favorites</span>{/if}
 		</button>
 	</header>
 	{#if notice || caching}
@@ -1389,19 +1403,13 @@
 		<DeleteQuestion title={asking.title} plan={asking.plan} problem={asking.problem} word={wordFor(asking.video)} oncancel={() => (asking = undefined)} ondelete={deletePlanned} />
 	{/if}
 </section>
-{#if $viewedVideo}
-	<VideoPlayer />
-{/if}
 
 <style>
 	#gallery {
 		--row: 3.6rem;
-		--buttons: 6.6rem; /* the room for those at the top right */
+		--buttons: calc(0.6rem + var(--button-count) * var(--button-step)); /* the room for those at the top right */
 		--undo-line: 0rem;
 		--index-line: calc(1.5rem + var(--undo-line));
-	}
-	#gallery.videos-button {
-		--buttons: 9.6rem;
 	}
 	#gallery.undo-line {
 		--undo-line: 3.6rem;
@@ -1494,7 +1502,7 @@
 	.chosen,
 	.flat,
 	.tool.labeled {
-		font-size: 0.85rem;
+		font-size: var(--bar-text);
 	}
 	.tool.labeled {
 		display: flex;
@@ -1540,6 +1548,12 @@
 		line-height: 1.3;
 		text-shadow: 0 0 3px var(--panel-color);
 	}
+	/* As large as the titles in the bar, except on touch screens */
+	@media not all and (hover: none) and (pointer: coarse) {
+		#gallery-notice span {
+			font-size: var(--bar-text);
+		}
+	}
 	#gallery-notice.for-path {
 		left: 5.7rem;
 		justify-content: flex-start;
@@ -1548,7 +1562,7 @@
 		visibility: hidden;
 	}
 	.in-middle nav {
-		max-width: calc(50vw - 16rem);
+		max-width: calc(50vw - 7.2rem - var(--half-notice));
 	}
 	nav {
 		display: flex;
