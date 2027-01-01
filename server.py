@@ -39,7 +39,7 @@ FIXED = {"showClock": False, "showImageDesc": False, "showPeopleDesc": False,
 
 class Library:
     """The photos of all sources. Each source is a folder tree with a name, and can be turned off."""
-    WORD, EXTENSIONS, TOP = "photo", EXTENSIONS, "All folders"  # TOP is the name of the first page of the gallery
+    WORD, EXTENSIONS, TOP = "photo", EXTENSIONS, "Photo Folders"  # TOP is the name of the first page of the gallery
     TRASH = ""  # where they go in the folder for deleted media
 
     def __init__(self, folders, parent, rescan_seconds, off, default, trash, favorites=None):
@@ -972,7 +972,7 @@ class Library:
 
 class Videos(Library):
     """The videos of their own sources. They are only in the gallery. Their folders can't be deleted."""
-    WORD, EXTENSIONS, TOP = "video", VIDEO_EXTENSIONS, "Videos"
+    WORD, EXTENSIONS, TOP = "video", VIDEO_EXTENSIONS, "Video Folders"
     TRASH = "Videos"
 
     def __init__(self, parent, rescan_seconds, off, default, photos, favorites):
