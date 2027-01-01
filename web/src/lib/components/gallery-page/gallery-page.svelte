@@ -26,11 +26,11 @@
 	import IndexLine from './index-line.svelte';
 	import IndexQuestion from './index-question.svelte';
 	import { galleryLayout, sizeSteps, stepOf, tilesBetween } from '$lib/constants/gallery';
-	import { galleryState, goBackTo, onStep, push, putAt, stayInGallery, type Step } from '$lib/hooks/galleryHistory';
+	import { galleryState, goBackTo, onStep, push, putAt, settled, stayInGallery, type Step } from '$lib/hooks/galleryHistory';
 	import { MAC_NOTCH, RED_MS, TRASH_MS } from '$lib/constants/pinch';
 	import { configStore } from '$lib/stores/config.store';
 	import { saveSizes, setSize, sizeOf } from '$lib/stores/folderSizes';
-	import { deletingMany, favoritesAgain, galleryAtTop, galleryBars, galleryOpen, markChanged, holdingShield, inFavorites, photoDeleted, playingPhotos, removedPhotos, searchOpen, searchWanted, undoLineShown, videoPlaying, videosLeaving, videosOpen, viewedPhoto, viewedVideo, wheelTaken } from '$lib/stores/viewer.store';
+	import { deletingMany, favoritesAgain, galleryAtTop, galleryBars, galleryOpen, markChanged, holdingShield, inFavorites, photoDeleted, photoWanted, playingPhotos, removedPhotos, searchOpen, searchWanted, type Found, undoLineShown, videoPlaying, videosLeaving, videosOpen, viewedPhoto, viewedVideo, wheelTaken } from '$lib/stores/viewer.store';
 	import { Thumbnails } from './thumbnails';
 
 	const IDLE_MS = 10 * 60000; // without any input, the slideshow goes on
@@ -260,14 +260,22 @@
 		(api.searchesFavorites(search) && filter.length ? ' The filter at the top left is on.' : '');
 
 	/** Opens a page with what it finds, one step below the folder on screen, or in place of the search before it */
-	async function search(text: string) {
+	async function search(text: string, choice?: Found) {
 		const top = [{ id: '', name: home ? 'Videos' : 'All folders' }];
 		const above = trail.length ? trail.slice(0, -1) : folder.path.length ? folder.path : top;
 		const wanted = api.searchId(text, $inFavorites || api.searchesFavorites($searchOpen));
 		const before = [...above, { id: wanted, name: `Search: ${text}` }];
-		places.delete(wanted);
-		await putAt(above.length + 1, { folder: wanted, trail: before });
-		await show(wanted, false, '', before);
+		if (!choice || $searchOpen !== wanted) {
+			places.delete(wanted);
+			await putAt(above.length + 1, { folder: wanted, trail: before });
+			await show(wanted, false, '', before);
+		}
+		await settled(); // or the step back from what was open would close this one
+		if (!choice || stopped || $searchOpen !== wanted || viewing) return;
+		const { id: found, name, video } = choice;
+		if (choice.folder) open(video === home ? found : OTHER + found);
+		else if (video) $viewedVideo = { id: found, name };
+		else $photoWanted = found;
 	}
 
 	/** Back to the folder where it was started. Its results may not have arrived yet, and don't count anymore then. */
@@ -279,11 +287,11 @@
 
 	let ready = false; // the gallery has its first entry in the history
 	$effect(() => {
-		const text = $searchWanted;
-		if (text === undefined || !ready) return;
+		const asked = $searchWanted;
+		if (!asked || !ready) return;
 		untrack(() => {
 			$searchWanted = undefined;
-			if (text) search(text);
+			if (asked.text) search(asked.text, asked.open);
 			else endSearch();
 		});
 	});
@@ -1029,9 +1037,9 @@
 		else push({ folder: '' });
 		if (again) push({ folder: api.FAVORITES });
 		ready = true;
-		const text = $searchWanted;
+		const asked = $searchWanted;
 		$searchWanted = undefined;
-		if (text) search(text);
+		if (asked?.text) search(asked.text, asked.open);
 		else show(favorites || again ? api.FAVORITES : '');
 		watchCache();
 		api.getRights().then((rights) => {

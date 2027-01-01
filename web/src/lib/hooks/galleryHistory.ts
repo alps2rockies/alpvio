@@ -41,6 +41,9 @@ function travel(entries: number) {
 	});
 }
 
+/** Once all steps so far are done, such as the one back from a video that was closed */
+export const settled = () => inTurn(() => {});
+
 /** Makes this the entry with that number, in place of the one that has it and those after it */
 export const putAt = (entry: number, state: GalleryState) =>
 	inTurn(async () => {

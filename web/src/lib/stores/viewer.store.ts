@@ -38,8 +38,20 @@ export const inFavorites = writable(false);
 // The id of the search whose results the gallery shows, or empty. The large view goes through those then.
 export const searchOpen = writable('');
 
-// A text from the box in the filter menu, which the gallery then looks for. An empty one ends the search.
-export const searchWanted = writable<string | undefined>(undefined);
+// One of the names that a search has found
+export interface Found {
+	id: string;
+	name: string;
+	video: boolean; // or a folder of videos
+	folder: boolean;
+}
+
+// A text from the box in the filter menu, which the gallery then looks for, and what it opens from the results.
+// An empty text ends the search.
+export const searchWanted = writable<{ text: string; open?: Found } | undefined>(undefined);
+
+// The id of a photo that the large view then opens, without a place on screen that it comes from
+export const photoWanted = writable('');
 
 // A photo that was made another type of favorite in the large view, or none
 export const markChanged = writable<{ photo: string; mark: string } | undefined>(undefined);

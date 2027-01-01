@@ -4,12 +4,13 @@
 	import { fade } from 'svelte/transition';
 	import { mdiChevronDown, mdiChevronUp, mdiClose, mdiMagnify, mdiShieldCheck, mdiShieldOutline } from '@mdi/js';
 	import Icon from './icon.svelte';
+	import SearchList from './search-list.svelte';
 	import { favoriteTypes, pageFilter } from '$lib/constants/favorites';
 	import { isNear } from '$lib/constants/near';
 	import { watchMouse } from '$lib/hooks/mouseOver';
 	import { configStore } from '$lib/stores/config.store';
 	import { shieldPending, shieldPressed, shieldProblem } from '$lib/stores/shield.store';
-	import { deleteProblem, deletingMany, fileJobRunning, galleryOpen, inFavorites, menuButtonShown, photoDeleted, removedPhotos, searchOpen, searchWanted, undoLineShown, videosLeaving, viewedPhoto, viewedVideo } from '$lib/stores/viewer.store';
+	import { deleteProblem, deletingMany, fileJobRunning, galleryOpen, inFavorites, menuButtonShown, photoDeleted, removedPhotos, searchOpen, searchWanted, type Found, undoLineShown, videosLeaving, viewedPhoto, viewedVideo } from '$lib/stores/viewer.store';
 	import { forgetWaiting } from '$lib/hooks/deleteVideos';
 
 	interface Props {
@@ -28,6 +29,7 @@
 	const ERROR_MS = 6000;
 	const COUNT_MS = 5000; // the number is asked for at most this often
 	const FADE_AFTER_MS = 3000; // like the quick menu
+	const LIST_FADE_MS = 30000; // with a list of names to read
 	const FADE_MS = 2250; // the same as in the style below
 
 	// The line with Undo
@@ -72,10 +74,19 @@
 	const LIVE_FROM = 3; // characters, from which on the results show while typing
 	const LIVE_MS = 200; // after the last key
 	let live = false; // results are on screen that change with the text
-	let fromSlideshow = false; // which shows again when the text is removed
+	let listed = $state(''); // the text that the list of names is for, where the gallery would cover what is on screen
 	let liveTimer: number | undefined;
 	// On a phone, there is only room for the box and the results beside the keyboard
-	const compact = $derived(typing && isTouchDevice);
+	const compact = $derived((typing || !!listed) && isTouchDevice);
+	let visibleHeight = $state(window.innerHeight); // above the keyboard
+
+	onMount(() => {
+		const view = window.visualViewport;
+		const measure = () => (visibleHeight = view?.height ?? window.innerHeight);
+		measure();
+		view?.addEventListener('resize', measure);
+		return () => view?.removeEventListener('resize', measure);
+	});
 
 	function onText() {
 		onActivity();
@@ -84,35 +95,41 @@
 	}
 
 	function searchLive() {
-		if ($viewedPhoto || $viewedVideo) return; // a few letters must not close it
 		const wanted = text.trim();
-		if (wanted.length >= LIVE_FROM) {
-			if (!live) fromSlideshow = !$galleryOpen;
+		const isLong = wanted.length >= LIVE_FROM;
+		// A few letters must not close what is on screen
+		const onScreen = $viewedPhoto || $viewedVideo || !$galleryOpen;
+		listed = isLong && onScreen ? wanted : '';
+		if (onScreen) return;
+		if (isLong) {
 			live = true;
 			find(wanted);
 		} else if (live) {
 			live = false;
-			if (fromSlideshow) $galleryOpen = false;
-			else if ($galleryOpen) $searchWanted = '';
+			$searchWanted = { text: '' };
 		}
+	}
+
+	/** Opens the gallery with all results, and then the one that was chosen */
+	function showFound(wanted: string, choice?: Found) {
+		close();
+		$viewedPhoto = $viewedVideo = undefined;
+		find(wanted, choice);
 	}
 
 	let asked = ''; // what the results on screen are for, or will be
 
-	function find(wanted: string) {
-		if ($galleryOpen && asked === wanted && api.searchText($searchOpen) === wanted) return;
+	function find(wanted: string, choice?: Found) {
+		if (!choice && $galleryOpen && asked === wanted && api.searchText($searchOpen) === wanted) return;
 		asked = wanted;
-		$searchWanted = wanted;
+		$searchWanted = { text: wanted, open: choice };
 		$galleryOpen = true;
 	}
 
 	function onSearch(event: SubmitEvent) {
 		event.preventDefault();
 		const wanted = text.trim();
-		if (!wanted) return;
-		close();
-		$viewedPhoto = $viewedVideo = undefined;
-		find(wanted);
+		if (wanted) showFound(wanted);
 	}
 
 	function onTyping(event: FocusEvent) {
@@ -383,8 +400,9 @@
 		listOpen = false;
 		items = [];
 		text = api.searchText($searchOpen);
+		// Over a photo or a video, a new search begins
+		if ($viewedPhoto || $viewedVideo) text = '';
 		live = !!text;
-		fromSlideshow = false;
 		open = true;
 		onActivity();
 	}
@@ -401,6 +419,7 @@
 
 	function close() {
 		open = fading = typing = live = false;
+		listed = '';
 		window.clearTimeout(liveTimer);
 		window.clearTimeout(fadeTimer);
 	}
@@ -412,7 +431,7 @@
 		fadeTimer = window.setTimeout(() => {
 			fading = true;
 			fadeTimer = window.setTimeout(close, FADE_MS);
-		}, FADE_AFTER_MS);
+		}, listed ? LIST_FADE_MS : FADE_AFTER_MS);
 	}
 
 	// The list stays while the mouse is on it or on its button
@@ -465,7 +484,7 @@
 		shieldChanges++;
 		if (untrack(() => line) !== 'job') hideLine();
 		items = [];
-		text = '';
+		text = listed = '';
 		live = false;
 		window.clearTimeout(liveTimer);
 		count = 0;
@@ -658,8 +677,13 @@
 				</button>
 			</form>
 			</div>
+			{#if listed}
+				<div id="found" class="overflow-y-auto overscroll-contain" style="max-height: calc({visibleHeight}px - {compact ? 4.5 : 10.5}rem)" onscroll={onActivity}>
+					<SearchList search={api.searchId(listed, amongFavorites)} onchoose={(found) => showFound(listed, found)} onall={() => showFound(listed)} />
+				</div>
+			{/if}
 			{#if hasShield && $shieldProblem}<p role="alert" class="text-sm font-semibold">{$shieldProblem}</p>{/if}
-			{#if types.length && !compact}
+			{#if types.length && !compact && !listed}
 			<div>
 			<h2 class="text-lg font-semibold">Show only</h2>
 			<div class="mt-2 flex flex-col gap-2">
@@ -693,7 +717,7 @@
 			{#if filterProblem}<p role="alert" class="mt-2 text-sm font-semibold">{filterProblem}</p>{/if}
 			</div>
 			{/if}
-			{#if (canPutBack || (listOpen && problem)) && !compact}
+			{#if (canPutBack || (listOpen && problem)) && !compact && !listed}
 			<div id="deleted-photos">
 			<button type="button" class="switch" aria-expanded={listOpen} onmousedown={keepFocus} onclick={toggleList}>
 				<span class="flex-auto">Deleted media ({count.toLocaleString()})</span>

@@ -394,19 +394,20 @@ class Library:
                               "where": readable(source + path[len(str(self.roots[source])):].replace(os.sep, "/"))})
         return tiles
 
-    def browse_found(self, page, text, default_only, flat=None, wanted=()):
+    def browse_found(self, page, text, default_only, flat=None, wanted=(), limit=None):
         """The folders and photos whose name has all words of the text, and those of a type of favorite that is
         called that. Shaped like a folder of the gallery, with `page` as its id.
 
         It looks through everything that this screen may show, or with `flat`, which is whether their folders are
         taken apart, only through the favorites, there only those of the types in `wanted` if there are any.
         """
+        limit = limit or FOUND_SHOWN
         places, ids, total = self.find_named(text, default_only, flat, wanted)
         with self.lock:
             names = [x for x in self.visible(default_only) if self.folders_in.get(x)]
             folders = [{**self.folder_tile(source, self.tree(source), inside), "where": readable(f"{source}/{inside}".strip("/"))}
-                       for source, inside in places[:FOUND_SHOWN] if source in names and inside in self.tree(source).counts]
-            photos = self.photo_tiles(ids, names)
+                       for source, inside in places[:limit] if source in names and inside in self.tree(source).counts]
+            photos = self.photo_tiles(ids[:limit], names)
         return {"path": [{"id": "", "name": self.TOP}, {"id": page, "name": f"Search: {text}"}], "folders": folders, "photos": photos,
                 "total": total, "totalFolders": len(places)}
 
@@ -2665,7 +2666,9 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                             return self.json(shown.browse_favorites(shielded, self.config_for(client)["favoritesFlat"], self.wanted_on_page(client)))
                         if search := self.search_in(folder, client):
                             text, flat, wanted = search
-                            return self.json(shown.browse_found(folder, text, shielded, flat, wanted))
+                            limit = query.get("limit", [""])[0]  # the list in the filter menu only shows a few
+                            limit = min(int(limit), FOUND_SHOWN) if limit.isdecimal() else FOUND_SHOWN
+                            return self.json(shown.browse_found(folder, text, shielded, flat, wanted, limit))
                         return self.json(shown.browse(folder, shielded))
                     except ValueError as error:
                         return self.send(str(error).encode(), "text/plain", 404)

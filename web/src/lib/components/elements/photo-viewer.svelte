@@ -17,7 +17,7 @@
 	import { configStore } from '$lib/stores/config.store';
 	import { authSecretStore, clientIdentifierStore, playDelayStore, playKenBurnsStore, playTransitionStore } from '$lib/stores/persist.store';
 	import { shieldPending } from '$lib/stores/shield.store';
-	import { galleryOpen, markChanged, inFavorites, namesHeld, playingPhotos, removedPhotos, searchOpen, videoControls, viewedPhoto, viewedVideo, wheelTaken, type ViewedPhoto } from '$lib/stores/viewer.store';
+	import { deleteProblem, galleryOpen, markChanged, inFavorites, namesHeld, photoWanted, playingPhotos, removedPhotos, searchOpen, videoControls, viewedPhoto, viewedVideo, wheelTaken, type ViewedPhoto } from '$lib/stores/viewer.store';
 
 	const LONG_PRESS_MS = 500;
 	const LONG_PRESS_MOVE = 10; // in pixels. More is not a press but a swipe.
@@ -222,7 +222,32 @@
 		});
 	}
 
+	// One that was chosen by its name grows from the middle
+	$effect(() => {
+		const id = $photoWanted;
+		if (id) untrack(() => openWanted(id));
+	});
+
+	async function openWanted(id: string) {
+		$photoWanted = '';
+		const list = $searchOpen;
+		try {
+			const { url, ratio } = await loadCopy(id, '&size=800');
+			if ($viewedPhoto || $viewedVideo || $searchOpen !== list) return URL.revokeObjectURL(url);
+			const [w, h] = [window.innerWidth / 3, window.innerHeight / 3];
+			const from = { left: w, top: h, width: w, height: h };
+			open({ id, src: url, ratio, from });
+			wantedCopy = url;
+		} catch (err) {
+			$deleteProblem = (err as Error).message;
+		}
+	}
+	let wantedCopy = ''; // is freed when the photo closes
+
 	function close() {
+		const copy = wantedCopy;
+		wantedCopy = '';
+		if (copy) window.setTimeout(() => URL.revokeObjectURL(copy), 1000); // it still fades out
 		$playingPhotos = playMenu = false;
 		stopPassing();
 		window.clearTimeout(holdTimer);

@@ -113,9 +113,9 @@ export function markFavorites(folders: string[], photos: string[], mark: string,
 export const stillPlaying = async (photos: string[]): Promise<Set<string>> =>
 	new Set((await deviceRequest(JSON.stringify({ photos }), '/api/Playing')).photos);
 
-/** Without an id, it is the top of the gallery */
-export const getGalleryFolder = (id: string, videos = false): Promise<GalleryFolder> =>
-	deviceRequest(undefined, '/api/Gallery', { folder: id, ...kindOf(videos) });
+/** Without an id, it is the top of the gallery. The limit is for a search, for its folders and its photos each. */
+export const getGalleryFolder = (id: string, videos = false, limit?: number): Promise<GalleryFolder> =>
+	deviceRequest(undefined, '/api/Gallery', { folder: id, ...kindOf(videos), ...(limit ? { limit: `${limit}` } : {}) });
 
 /** Its formats, and an address that needs no token, which ends after a few hours */
 export const getVideo = (id: string): Promise<VideoFormat & { url: string }> =>
