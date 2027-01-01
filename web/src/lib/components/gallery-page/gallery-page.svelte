@@ -102,7 +102,8 @@
 	const hasButton = $derived(home || $configStore.hasVideos === true); // for the videos, see the quick settings
 	// The text about the cache is in the middle, unless the buttons at the right reach that far, in rem
 	const taken = $derived((hasButton ? 3 : 0) + (isNarrow ? 9 : 13.2 + ($inFavorites ? 11.4 : 0) + (chosenCount ? 20.8 : 0)));
-	const crowded = $derived(isNarrow || width / 2 + 8.8 * rem > width - taken * rem);
+	const halfNotice = window.matchMedia('(hover: none) and (pointer: coarse)').matches ? 8.8 : 11.6; // half the width of that text
+	const crowded = $derived(isNarrow || width / 2 + halfNotice * rem > width - taken * rem);
 	const above = $derived(((secondRow ? 2.8 : 0) + 3.6) * rem);
 	const below = 5 * rem;
 	let flat = $state($configStore.favoritesFlat === true); // all favorite photos, without the folders
@@ -1267,7 +1268,7 @@
 		</div>
 	{/if}
 	<!-- The symbol for the filter menu, the way back to the slideshow and the menu button are over its corners -->
-	<header class:away={!topShown} class:for-path={crowded && (notice || caching)} class:in-middle={!crowded && (notice || caching)}>
+	<header style:--half-notice="{halfNotice}rem" class:away={!topShown} class:for-path={crowded && (notice || caching)} class:in-middle={!crowded && (notice || caching)}>
 		<div class="way" data-bar>
 			{#if folder.path.length > 1}
 				<button type="button" id="gallery-up" class="tool" aria-label="One folder up" title="One folder up" onmousedown={keepFocus} onclick={goUp}>
@@ -1500,7 +1501,7 @@
 	.chosen,
 	.flat,
 	.tool.labeled {
-		font-size: 0.85rem;
+		font-size: var(--bar-text);
 	}
 	.tool.labeled {
 		display: flex;
@@ -1546,6 +1547,12 @@
 		line-height: 1.3;
 		text-shadow: 0 0 3px var(--panel-color);
 	}
+	/* As large as the titles in the bar, except on touch screens */
+	@media not all and (hover: none) and (pointer: coarse) {
+		#gallery-notice span {
+			font-size: var(--bar-text);
+		}
+	}
 	#gallery-notice.for-path {
 		left: 5.7rem;
 		justify-content: flex-start;
@@ -1554,7 +1561,7 @@
 		visibility: hidden;
 	}
 	.in-middle nav {
-		max-width: calc(50vw - 16rem);
+		max-width: calc(50vw - 7.2rem - var(--half-notice));
 	}
 	nav {
 		display: flex;

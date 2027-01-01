@@ -476,7 +476,7 @@
 		ondblclick={onVideoDoubleClick}
 	></video>
 	{#if message}
-		<p id="video-problem" role="alert" class="absolute inset-x-24 top-1/2 -translate-y-1/2 text-center text-lg">{message}</p>
+		<p id="video-problem" role="alert" class="absolute inset-x-24 top-1/2 -translate-y-1/2 text-center [@media(hover:none)_and_(pointer:coarse)]:text-lg">{message}</p>
 	{/if}
 	{#if shows('top')}
 		<header transition:fade={{ duration: 150 }}>

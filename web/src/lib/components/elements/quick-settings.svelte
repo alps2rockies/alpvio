@@ -766,7 +766,7 @@
 {:else if message && $shieldPending && !open}
 	<p
 		id="shield-message"
-		class="pointer-events-none fixed top-1/2 left-1/2 z-200 w-max max-w-[90vw] -translate-1/2 text-center text-xl text-frame-primary"
+		class="pointer-events-none fixed top-1/2 left-1/2 z-200 w-max max-w-[90vw] -translate-1/2 text-center [@media(hover:none)_and_(pointer:coarse)]:text-xl text-frame-primary"
 	>
 		{message}
 	</p>

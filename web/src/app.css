@@ -87,6 +87,8 @@
 	--panel-field-color: #262626;
 	--backdrop-filter: blur(40px) brightness(0.5);
 	--frame-halo: none;
+	/* The bar at the top of the gallery, and with a mouse also the messages there and about the cache */
+	--bar-text: 0.85rem;
 	font-family: 'Overpass', sans-serif;
 	/* Used by layouts to ensure proper spacing between navbar and content */
 }
