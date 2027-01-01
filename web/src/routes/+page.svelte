@@ -34,6 +34,8 @@
 		'gallerySize',
 		'galleryNames',
 		'wallSize',
+		'wallVideos',
+		'wallMotion',
 		'hasVideos',
 		'defaultVideoSource',
 		'favoritesFlat',
@@ -122,7 +124,7 @@
 {/if}
 {#if $wallOpen && $shieldPending === undefined}
 	<!-- Another choice of photos makes another wall -->
-	{#key `${$configStore.defaultOnly} ${$configStore.defaultSource} ${$configStore.favoriteFilter}`}
+	{#key `${$configStore.defaultOnly} ${$configStore.defaultSource} ${$configStore.favoriteFilter} ${$configStore.wallVideos}`}
 		<WallPage />
 	{/key}
 {/if}

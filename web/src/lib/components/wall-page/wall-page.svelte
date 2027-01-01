@@ -6,7 +6,7 @@
 	import { isMouseWheel, wheelClicks } from '$lib/constants/pinch';
 	import { limitSize, placeOfSize, sizeAtPlace, Wall, WALL_SIZE, wallFrame, wrap } from '$lib/constants/wall';
 	import { configStore } from '$lib/stores/config.store';
-	import { galleryOpen, holdingShield, menuButtonShown, removedPhotos, viewedPhoto, viewedVideo, wallPhotos, wallSize, wheelTaken, type ViewedPhoto } from '$lib/stores/viewer.store';
+	import { galleryOpen, holdingShield, menuButtonShown, removedPhotos, videosLeaving, viewedPhoto, viewedVideo, wallPhotos, wallSize, wheelTaken, type ViewedPhoto } from '$lib/stores/viewer.store';
 	import { WallImages, type View } from './wall-images';
 
 	const WHEEL_STEP = 1.2; // how much larger for each click of the wheel
@@ -29,6 +29,18 @@
 	const LOOKING_MS = 5000; // while there are none, or the server still looks for them
 	const SHARPEST = 2; // pixels of the screen in one of the page. More would only be slower.
 	const isTouchDevice = window.matchMedia('(hover: none) and (pointer: coarse)').matches;
+	// It moves slowly by itself: how far in a second, in parts of the longer side of the screen
+	const DRIFT = 0.02;
+	const DRIFT_TURNS_S = [15, 25]; // until it takes another direction
+	const TURN_MS = 3000; // about, for the curve to it
+	const DRIFT_ZOOM = 0.1; // larger and smaller than the chosen size
+	const DRIFT_ZOOM_MS = 40_000; // both ways
+	const DRIFT_START_MS = 1500;
+	const DRIFT_STOP_MS = 120;
+	const REST_MS = 5000; // after the last input
+	const DRIFT_LOAD_MS = 400;
+	const SLOW_MS = 24; // for a frame. Then it does without the zoom, and after that it draws every second one.
+	const FRAMES_TIMED = 120;
 	const BUDGET = (isTouchDevice ? 180 : 360) * 1e6; // bytes of pictures in memory
 
 	let canvas: HTMLCanvasElement;
@@ -36,6 +48,7 @@
 	let wall: Wall | undefined;
 	let images: WallImages | undefined;
 	let version = '';
+	let found: { ids: string[]; videos: Set<string> } = { ids: [], videos: new Set() };
 	let message = $state('');
 	let waiting = $state(false); // some pictures on the screen aren't there yet
 	let stopped = false;
@@ -59,11 +72,12 @@
 		window.clearTimeout(refreshTimer);
 		let wait = REFRESH_MS;
 		try {
-			const found = await api.getWall(version);
+			const now = await api.getWall(version);
 			if (stopped) return;
-			if (found) {
-				version = found.version;
-				show(found.ids);
+			if (now) {
+				version = now.version;
+				found = now;
+				show();
 			}
 			if (!wall || wall.cells.length < 2000) {
 				const { problem, looking } = await api.getProblem();
@@ -82,19 +96,21 @@
 		}
 	}
 
-	function show(ids: string[]) {
+	function show() {
+		const { videos } = found;
+		const ids = $videosLeaving.size ? found.ids.filter((id) => !$videosLeaving.has(id)) : found.ids;
 		if (!ids.length) {
 			images?.end();
 			wall = images = undefined;
 			return changed();
 		}
 		const change = wall?.update(ids);
-		if (wall && images && change) images.setWall(wall, change);
+		if (wall && images && change) images.setWall(wall, videos, change);
 		else {
 			const { ratio } = frameShape($configStore);
 			wall = new Wall(ids, view.width / view.height / ratio);
-			if (images) images.setWall(wall);
-			else images = new WallImages(wall, $state.snapshot($configStore), view.density, BUDGET, draw);
+			if (images) images.setWall(wall, videos);
+			else images = new WallImages(wall, videos, $state.snapshot($configStore), view.density, BUDGET, draw);
 		}
 		changed();
 	}
@@ -106,6 +122,11 @@
 		if (now.every((x, i) => x === before[i])) return;
 		before = now;
 		untrack(refresh);
+	});
+
+	$effect(() => {
+		if (!$videosLeaving.size && !found.videos.size) return;
+		untrack(show);
 	});
 
 	$effect(() => {
@@ -191,10 +212,10 @@
 	}
 
 	/** Something moves, so other pictures may be needed */
-	function changed() {
+	function changed(wait = LOAD_MS) {
 		draw();
 		if (lookTimer) return;
-		lookTimer = window.setTimeout(look, Math.max(0, lookedAt + LOAD_MS - performance.now()));
+		lookTimer = window.setTimeout(look, Math.max(0, lookedAt + wait - performance.now()));
 	}
 
 	function look() {
@@ -222,12 +243,16 @@
 		const passed = Math.min(50, now - lastFrame);
 		lastFrame = now;
 		let moving = false;
+		const drifting = drift(passed);
+		if (drifting && tooSlow >= 2 && (skipped = !skipped)) return draw();
 
-		if (view.size !== goal) {
-			const left = Math.log(goal / view.size) * Math.exp(-passed / ZOOM_MS);
-			setSize(Math.abs(left) < 0.002 ? goal : goal / Math.exp(left), around);
-			moving = true;
+		const size = goal * zoomed;
+		if (view.size !== size) {
+			const left = Math.log(size / view.size) * Math.exp(-passed / ZOOM_MS);
+			setSize(Math.abs(left) < 0.0001 ? size : size / Math.exp(left), drifting ? { x: 0, y: 0 } : around);
+			moving = !drifting;
 		}
+		view.detail = zoomed === 1 ? undefined : view.size / zoomed;
 		if (keys.size) {
 			const to = { x: Number(keys.has('ArrowRight')) - Number(keys.has('ArrowLeft')), y: Number(keys.has('ArrowDown')) - Number(keys.has('ArrowUp')) };
 			const part = 1 - Math.exp(-passed / KEY_START_MS);
@@ -246,10 +271,83 @@
 			view.x = wrap(view.x, wall.columns);
 			view.y = wrap(view.y, wall.rows);
 		}
-		if (images) waiting = !images.draw(ctx, view);
+		if (images) waiting = !images.draw(ctx, view, drifting, drifting && tooSlow > 0);
 		else ctx.clearRect(0, 0, canvas.width, canvas.height);
-		if (moving) changed();
+		if (moving || drifting) changed(moving ? LOAD_MS : DRIFT_LOAD_MS);
 	}
+
+	// ---- Moving by itself
+
+	let strength = 0; // from 0 to 1, while it starts and stops
+	let heading = Math.random() * 2 * Math.PI;
+	let headingTo = heading;
+	let turnIn = 0; // ms
+	let zoomed = 1; // times the chosen size
+	let zoomPhase = 0;
+	let resting = false; // somebody uses the wall
+	let restTimer: number | undefined;
+	let tooSlow = 0;
+	let skipped = false;
+	let times: number[] = [];
+
+	/** The next step of it. Returns whether it moves. */
+	function drift(passed: number) {
+		const wanted = !!$configStore.wallMotion;
+		const goes = wanted && !resting && !covered && !!wall && !keys.size && !gliding && !pointers.size;
+		if (!wanted) zoomed = 1;
+		strength += ((goes ? 1 : 0) - strength) * (1 - Math.exp(-passed / (goes ? DRIFT_START_MS : DRIFT_STOP_MS)));
+		if (!goes && strength < 0.02) {
+			strength = 0;
+			times = [];
+			return false;
+		}
+		turnIn -= passed;
+		if (turnIn <= 0) {
+			const [least, most] = DRIFT_TURNS_S;
+			turnIn = 1000 * (least + Math.random() * (most - least));
+			headingTo = heading + (Math.random() < 0.5 ? -1 : 1) * Math.PI * (1 / 3 + Math.random() / 2);
+		}
+		heading += (headingTo - heading) * (1 - Math.exp(-passed / TURN_MS));
+		const way = (strength * passed * DRIFT * Math.max(view.width, view.height)) / 1000;
+		moveBy(way * Math.cos(heading), way * Math.sin(heading));
+		if (wanted && !tooSlow) {
+			zoomPhase += (strength * passed * 2 * Math.PI) / DRIFT_ZOOM_MS;
+			zoomed = (1 + DRIFT_ZOOM) ** Math.sin(zoomPhase);
+		}
+		if (goes && tooSlow < 2) {
+			times.push(passed);
+			if (times.length >= FRAMES_TIMED) {
+				if (times.sort((a, b) => a - b)[FRAMES_TIMED / 2] > SLOW_MS) tooSlow++;
+				times = [];
+			}
+		}
+		return true;
+	}
+
+	function goOn() {
+		resting = false;
+		start();
+	}
+
+	// What happens in the quick settings doesn't stop it, so that a change shows at once
+	let mouseAt = '';
+	function onInput(event: Event) {
+		if (!$configStore.wallMotion || (event.target as Element | null)?.closest?.('[data-quick-settings]')) return;
+		if (event.type === 'pointermove') {
+			const { screenX, screenY } = event as PointerEvent;
+			const at = `${screenX},${screenY}`;
+			if (at === mouseAt) return;
+			mouseAt = at;
+		}
+		resting = true;
+		window.clearTimeout(restTimer);
+		restTimer = window.setTimeout(goOn, REST_MS);
+	}
+
+	// Switched on, or what was over the wall is closed
+	$effect(() => {
+		if ($configStore.wallMotion && !covered) untrack(start);
+	});
 
 	function stop() {
 		gliding = false;
@@ -292,7 +390,8 @@
 		}
 		if (covered || (event.pointerType === 'mouse' && event.button !== 0) || (event.ctrlKey && event.shiftKey)) return;
 		stop();
-		goal = $wallSize = view.size;
+		strength = 0;
+		goal = $wallSize = limitSize(view.size / zoomed);
 		pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
 		trail = [];
 		canvas.setPointerCapture(event.pointerId);
@@ -312,8 +411,8 @@
 		const now = fingers();
 		moveBy(old.middle.x - now.middle.x, old.middle.y - now.middle.y);
 		if (old.distance && now.distance !== old.distance) {
-			setSize(limitSize((view.size * now.distance) / old.distance), fromMiddle(now.middle));
-			goal = $wallSize = view.size;
+			goal = $wallSize = limitSize(((view.size / zoomed) * now.distance) / old.distance);
+			setSize(goal * zoomed, fromMiddle(now.middle));
 		}
 		const time = event.timeStamp;
 		trail = [...trail.filter((x) => time - x.time < SPEED_OVER_MS), { ...now.middle, time }];
@@ -403,15 +502,15 @@
 		const { width, height, across, down } = pitch();
 		const at = fromMiddle({ x: clientX, y: clientY });
 		const [column, row] = [Math.floor(view.x + at.x / across), Math.floor(view.y + at.y / down)];
-		const found = images.pick(column, row);
-		if (!found) return;
-		const { id, src, ratio } = found;
+		const picked = images.pick(column, row);
+		if (!picked) return;
+		const { id, src, ratio } = picked;
 		const fits = (ratio > width / height) !== !!$configStore.imageFill;
 		const [w, h] = fits ? [width, width / ratio] : [height * ratio, height];
 		const left = view.width / 2 + (column - view.x) * across + (width - w) / 2;
 		const top = view.height / 2 + (row - view.y) * down + (height - h) / 2;
 		pointers.clear(); // or a finger that is still down would go on moving it
-		return { id, src, ratio, from: { left, top, width: w, height: h } };
+		return { id, src, ratio, from: { left, top, width: w, height: h }, video: found.videos.has(id) };
 	}
 
 	function resizing(node: HTMLElement) {
@@ -432,6 +531,8 @@
 		ctx = canvas.getContext('2d')!;
 		wallPhotos.at = photoAt;
 		refresh();
+		const inputs = ['pointerdown', 'pointermove', 'pointerup', 'wheel', 'keydown'];
+		for (const name of inputs) window.addEventListener(name, onInput, { capture: true, passive: true });
 		window.addEventListener('wheel', onWheel, { capture: true, passive: false });
 		window.addEventListener('keydown', onKey, true);
 		window.addEventListener('keyup', onKeyUp, true);
@@ -440,12 +541,13 @@
 		return () => {
 			stopped = true;
 			wallPhotos.at = undefined;
+			for (const name of inputs) window.removeEventListener(name, onInput, true);
 			window.removeEventListener('wheel', onWheel, true);
 			window.removeEventListener('keydown', onKey, true);
 			window.removeEventListener('keyup', onKeyUp, true);
 			window.removeEventListener('blur', leave);
 			cancelAnimationFrame(frameAsked);
-			for (const timer of [refreshTimer, lookTimer, sliderTimer]) window.clearTimeout(timer);
+			for (const timer of [refreshTimer, lookTimer, sliderTimer, restTimer]) window.clearTimeout(timer);
 			if (saveTimer) save();
 			images?.end();
 		};

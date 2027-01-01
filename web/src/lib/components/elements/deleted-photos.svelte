@@ -2,7 +2,7 @@
 	import * as api from '$lib/index';
 	import { flushSync, onMount, tick, untrack } from 'svelte';
 	import { fade } from 'svelte/transition';
-	import { mdiChevronDown, mdiChevronUp, mdiClose, mdiMagnify, mdiShieldCheck, mdiShieldOutline } from '@mdi/js';
+	import { mdiChevronDown, mdiChevronUp, mdiClose, mdiMagnify, mdiMovieOpenOutline, mdiShieldCheck, mdiShieldOutline } from '@mdi/js';
 	import Icon from './icon.svelte';
 	import SearchList from './search-list.svelte';
 	import { favoriteTypes, pageFilter } from '$lib/constants/favorites';
@@ -66,9 +66,13 @@
 	const filter = $derived(wanted ?? $configStore.favoriteFilter ?? []);
 	const names = $derived(types.filter(({ id }) => filter.includes(id)).map(({ name }) => name).join(', '));
 
+	const forWall = $derived($wallOpen && !$galleryOpen && !!$configStore.hasVideos);
+	let videosWanted: boolean | undefined = $state(); // the switch for its videos, until it is saved
+
 	// Only the types that something here has are listed, and those that are on, so that they can be turned off
 	const videosHere = $derived($galleryOpen && $videosOpen);
-	const place = $derived(`${videosHere} ${shield} ${$configStore.defaultSource} ${$configStore.defaultVideoSource}`);
+	const bothHere = $derived(forWall && (videosWanted ?? !!$configStore.wallVideos)); // on the picture wall
+	const place = $derived(`${videosHere} ${bothHere} ${shield} ${$configStore.defaultSource} ${$configStore.defaultVideoSource}`);
 	let there: { place: string; types: string[] } | undefined = $state.raw();
 	let turnedOff: string[] = $state.raw([]); // these stay until the menu closes
 	const typesThere = $derived(there?.place === place ? there.types : undefined);
@@ -78,18 +82,19 @@
 	const noneHere = $derived(!filter.some((id) => typesThere?.includes(id)));
 	const symbolVisible = $derived(symbol ?? ($menuButtonShown && ($galleryOpen || !mouseAway)));
 	let filterProblem = $state('');
+	let videosProblem = $state('');
 
 	// Asked for with the button already, so that the menu opens with the right list
 	$effect(() => {
-		if (types.length && (open || symbolVisible) && $shieldPending === undefined) updateTypes(place, videosHere);
+		if (types.length && (open || symbolVisible) && $shieldPending === undefined) updateTypes(place, bothHere ? [false, true] : [videosHere]);
 	});
 
 	let typesAsked = 0;
-	async function updateTypes(place: string, videos: boolean) {
+	async function updateTypes(place: string, kinds: boolean[]) {
 		const current = ++typesAsked;
 		let found: string[] | undefined;
 		try {
-			found = await api.getTypesThere(videos);
+			found = (await Promise.all(kinds.map(api.getTypesThere))).flat();
 		} catch (err) {
 			console.warn('Could not find out which types there are:', err);
 		}
@@ -169,6 +174,18 @@
 		onActivity();
 	}
 	let savingFilter = false;
+
+	async function toggleVideos() {
+		onActivity();
+		videosProblem = '';
+		videosWanted = !(videosWanted ?? $configStore.wallVideos);
+		try {
+			configStore.ps(await api.saveDeviceSettings({ wallVideos: videosWanted }));
+		} catch (err) {
+			videosProblem = `Not saved. ${(err as Error).message}`;
+		}
+		videosWanted = undefined;
+	}
 
 	async function toggleType(type: string) {
 		onActivity();
@@ -724,6 +741,24 @@
 				</div>
 			{/if}
 			{#if hasShield && $shieldProblem}<p role="alert" class="text-sm font-semibold">{$shieldProblem}</p>{/if}
+			{#if forWall && !compact && !listed}
+			<div>
+				<button
+					type="button"
+					id="wall-videos"
+					class="switch"
+					role="switch"
+					aria-checked={videosWanted ?? !!$configStore.wallVideos}
+					onmousedown={keepFocus}
+					onclick={toggleVideos}
+				>
+					<Icon path={mdiMovieOpenOutline} size="1.6rem" class="flex-none" ariaHidden />
+					<span class="flex-auto">Include videos</span>
+					<span class="track"></span>
+				</button>
+				{#if videosProblem}<p role="alert" class="mt-2 text-sm font-semibold">{videosProblem}</p>{/if}
+			</div>
+			{/if}
 			{#if listedTypes.length && !compact && !listed}
 			<div>
 			<h2 class="text-lg font-semibold">Show only</h2>
@@ -751,9 +786,9 @@
 				{:else if $galleryOpen}
 					Only what is marked with these shows here, and in the slideshow.
 				{:else if noneHere}
-					No photos{shield ? ' in the default source' : ''} are marked with these yet, so {$wallOpen ? 'the picture wall shows' : 'the slideshow plays'} {shield ? 'everything in it' : 'all photos'}.
+					{bothHere ? 'No photos or videos' : 'No photos'}{shield ? ` in the default source${bothHere ? 's' : ''}` : ''} are marked with these yet, so {$wallOpen ? 'the picture wall shows' : 'the slideshow plays'} {shield ? `everything in ${bothHere ? 'them' : 'it'}` : bothHere ? 'everything' : 'all photos'}.
 				{:else}
-					The slideshow and the picture wall only show photos marked with these.
+					{bothHere ? 'The picture wall only shows photos and videos marked with these, and the slideshow only such photos.' : 'The slideshow and the picture wall only show photos marked with these.'}
 				{/if}
 			</p>
 			{#if filterProblem}<p role="alert" class="mt-2 text-sm font-semibold">{filterProblem}</p>{/if}

@@ -6,6 +6,7 @@ export interface ViewedPhoto {
 	src: string; // the copy that is already on screen
 	ratio: number; // width divided by height
 	from: { left: number; top: number; width: number; height: number }; // where it is on screen
+	video?: boolean; // one of the picture wall, which the player opens
 }
 
 // The photo that is open over the slideshow, which waits meanwhile

@@ -190,6 +190,7 @@
 	let messageTimer: number | undefined;
 
 	function open(photo: ViewedPhoto) {
+		if (photo.video) return void ($viewedVideo = { id: photo.id, name: '' });
 		pages = 0;
 		flash = undefined;
 		closable = false;
