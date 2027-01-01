@@ -101,7 +101,7 @@
 	const secondRow = $derived(isNarrow && (chosenCount > 0 || $inFavorites));
 	const hasButton = $derived(home || $configStore.hasVideos === true); // for the videos, see the quick settings
 	// The text about the cache is in the middle, unless the buttons at the right reach that far, in rem
-	const taken = $derived((hasButton ? 3 : 0) + (isNarrow ? 9 : 13.2 + ($inFavorites ? 11.4 : 0) + (chosenCount ? 20.8 : 0)));
+	const taken = $derived((isNarrow ? (hasButton ? 13.4 : 10.8) : (hasButton ? 6 : 3) + 13.2 + ($inFavorites ? 11.4 : 0) + (chosenCount ? 20.8 : 0)));
 	const halfNotice = window.matchMedia('(hover: none) and (pointer: coarse)').matches ? 8.8 : 11.6; // half the width of that text
 	const crowded = $derived(isNarrow || width / 2 + halfNotice * rem > width - taken * rem);
 	const above = $derived(((secondRow ? 2.8 : 0) + 3.6) * rem);
@@ -1403,12 +1403,12 @@
 <style>
 	#gallery {
 		--row: 3.6rem;
-		--buttons: 6.6rem; /* the room for those at the top right */
+		--buttons: calc(0.6rem + 3 * var(--button-step)); /* the room for those at the top right */
 		--undo-line: 0rem;
 		--index-line: calc(1.5rem + var(--undo-line));
 	}
 	#gallery.videos-button {
-		--buttons: 9.6rem;
+		--buttons: calc(0.6rem + 4 * var(--button-step));
 	}
 	#gallery.undo-line {
 		--undo-line: 3.6rem;

@@ -19,6 +19,7 @@ It is originally based on the [ImmichFrame](https://github.com/immichFrame/Immic
 
 - **Five layouts:** one photo, two, three or four side by side, or a grid of up to about 288 frames with its own size, shape and speed.
 - **Gallery:** browse, select, index and delete photos and folders.
+- **Picture wall:** one endless wall of all photos, from 10 to 1500 pixels each, to drag in every direction.
 - **Videos:** a page like the gallery, which plays them with sound and full screen.
 - **Favorites:** mark photos, videos and folders with up to 7 of 13 types, and filter the slideshow by them.
 - **Shield:** show only one photo source on a screen, at once.
@@ -151,8 +152,8 @@ admin page, so sign out on shared screens. "Sign out all", or a new `ADMIN_PASSW
 
 | Address | What it opens |
 | --- | --- |
-| `/` | What "Open the app in" on the admin page says: the slideshow or the gallery |
-| `/slideshow`, `/gallery`, `/videos` | Always that page |
+| `/` | What "Open the app in" on the admin page says: the slideshow, the gallery or the picture wall |
+| `/slideshow`, `/gallery`, `/wall`, `/videos` | Always that page |
 | `/shield` | The app with [the shield](#the-shield) on. It stays on for that screen until you turn it off |
 | `/admin` | The [admin page](#admin-page) |
 | `/?authsecret=YOUR_TOKEN&client=kitchen` | A screen with a fixed name. Use it for kiosks that clear their storage, so that they keep their settings |
@@ -233,7 +234,7 @@ With a mouse, buttons show when you come close to them. On a touch screen, tap t
 | Fewer or more photos | Ctrl and scroll wheel, up for fewer | Pinch, apart for fewer |
 | Open a photo | Click it | Press and hold it |
 | Open the [filter menu](#filter-menu) | Magnifying glass at the top left, or Alt | Magnifying glass |
-| Open the gallery, videos or quick settings | Buttons at the top right | The same |
+| Open the gallery, videos, [picture wall](#picture-wall) or quick settings | Buttons at the top right | The same |
 
 - Tap once to show the symbols for back, pause and forward, except in the grid. A small pause symbol stays while the slideshow is paused.
 - Begin swipes away from the edge of the screen, where the swipes of the system begin.
@@ -244,7 +245,7 @@ With a mouse, buttons show when you come close to them. On a touch screen, tap t
 
 The menu at the top right changes the layout, timing or grid, transition, background, accent color, border size, zoom, pan, fill
 and Day / Night mode, for that screen only. The buttons beside the screen's name are Full screen (in browsers that allow it), Day / Night mode, and
-Settings, which opens the admin page.
+Settings, which opens the admin page. In the gallery and on the picture wall, it only has what applies there.
 
 ![The quick settings menu over a grid of photos](docs/quick-settings.jpg)
 
@@ -328,11 +329,28 @@ tick the first, then hold Shift and click the last, or press and hold the last o
 The first visit to a folder is slower, because its small copies are made then. To make them before, in a browser that is signed in to the admin page,
 select photos or folders, press **Index** at the top right, and choose:
 
-- **Small copies** for the gallery and grids, about 0.1 to 0.2 MB for each photo.
+- **Small copies** for the gallery, grids and picture wall, about 0.1 to 0.2 MB for each photo.
 - **Small and large copies** also for the slideshow and large view, roughly 0.4 to 1 MB for each, depending on **Max image size**.
 
 Folders include everything further inside. It goes on if you close the page, but not if the container restarts. Copies that are there are
 skipped, so you can start again. It uses at most half of **Photos processed at once**, and stops when the cache is full.
+
+### Picture wall
+
+The button with many small pictures at the top right opens it, and the same place then goes back to the slideshow. It shows every photo that the slideshow can play, in a mixed order that is new
+each time, with the same sources, shield and filter. Videos are left out. The wall has no end: after the last photo, it starts again on the other side. A few photos therefore repeat on the screen.
+
+| To do this | Mouse or keyboard | Touch |
+| --- | --- | --- |
+| Move | Drag, arrow keys, or two fingers on a touchpad | Drag with one finger |
+| Change the size, 10 to 1500 pixels | Scroll wheel, + and -, or the slider at the bottom right | Pinch, or the slider after a tap |
+| Open a photo | Click it | Press and hold it |
+
+- The size is that of the longer side of each frame. Each screen remembers it.
+- The quick settings have the picture size, frame shape, border size and fill. The last three are shared with the slideshow. Turn on Fill for a wall without empty space beside upright photos.
+- Borders get thinner together with small pictures.
+- The first time, the server makes a tiny copy of each photo, so places can stay empty for a while. [Indexing](#index-folders) makes them before. They take about 5 KB for each photo, in `wall.db` in the cache folder, and at most a tenth of **Max cache size**.
+- New photos take empty or repeated places within a few minutes, without moving the others.
 
 ### Videos
 
@@ -490,8 +508,9 @@ The admin page is the easiest way to change settings. They are stored in `/confi
 
 | Setting | Default | Values |
 | --- | --- | --- |
-| `openIn` | `slideshow` | `slideshow` or `gallery`: what the app opens in at its normal address |
+| `openIn` | `slideshow` | `slideshow`, `gallery` or `wall`: what the app opens in at its normal address |
 | `gallerySize` | `8` | 2 to 24, the number of photos along the longer side of the screen, at "All folders" and in folders without a size of their own. Small screens show fewer: phones at most 5 along their shorter side, others as many as are at least 98 pixels wide |
+| `wallSize` | `160` | 10 to 1500, the longer side of a picture on the [picture wall](#picture-wall) in pixels |
 | `galleryNames` | `true` | Shows the names of folders and photos in the gallery |
 | `favoritesFlat` | `false` | Shows all photos in the [favorites](#favorites), without their folders |
 | `favoriteTypes` | `["favorite", "jewelry", "landscape", "transportation"]` | The one to seven [types of favorites](#favorites) in use, also `architecture`, `animals`, `events`, `food`, `macro`, `party`, `portraits`, `travel` and `shoes` (Fashion) |

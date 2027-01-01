@@ -14,6 +14,15 @@ export const viewedPhoto = writable<ViewedPhoto | undefined>(undefined);
 // The play button on the large photo was pressed, so it goes on to the next one by itself
 export const playingPhotos = writable(false);
 
+// Whether the picture wall is open over the slideshow. The gallery can open over both.
+export const wallOpen = writable(false);
+
+// The size of its pictures, as in constants/wall. It is saved a moment later. 0 is before it is known.
+export const wallSize = writable(0);
+
+// Finds the photo of the wall at a point, while it is open. It is one large image, so the page has no places for them.
+export const wallPhotos: { at?: (x: number, y: number) => ViewedPhoto | undefined } = {};
+
 // Whether the gallery is open over the slideshow
 export const galleryOpen = writable(false);
 
@@ -35,8 +44,8 @@ export const videoPlaying = writable(false);
 export const videoPlace: { read?: () => Pick<ViewedVideo, 'at' | 'paused'> } = {};
 
 export const slideshowWaits = derived(
-	[viewedPhoto, viewedVideo, galleryOpen],
-	([photo, video, gallery]) => !!photo || !!video || gallery
+	[viewedPhoto, viewedVideo, galleryOpen, wallOpen],
+	([photo, video, gallery, wall]) => !!photo || !!video || gallery || wall
 );
 
 // Whether the controls over that video show. On touch screens, the symbol for the filter menu shows with them.

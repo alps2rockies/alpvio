@@ -1,13 +1,13 @@
 import { pushState, replaceState } from '$app/navigation';
 import { page } from '$app/state';
-import { chosenFound, galleryOpen, videosOpen, viewedPhoto, viewedVideo } from '$lib/stores/viewer.store';
+import { chosenFound, galleryOpen, videosOpen, viewedPhoto, viewedVideo, wallOpen } from '$lib/stores/viewer.store';
 import { derived, get } from 'svelte/store';
 
 /*
  * Each folder of the gallery on the way to the one that is open has an entry in the history of the
  * browser, and so does a photo that is open there. So all ways to go back lead one step up: the button
  * of the browser, the one on a mouse, and the gesture on Android. At the top, they stay there.
- * What was chosen from the list of names has an entry over the slideshow too.
+ * What was chosen from the list of names has an entry over the slideshow too, and so does a photo of the picture wall.
  */
 export interface Step {
 	id: string;
@@ -79,7 +79,7 @@ function returnFromFound() {
 
 function keepPhotoEntry() {
 	const { folder, start, trail, photo, gallery = 0 } = galleryState();
-	const needed = isViewing() && (get(galleryOpen) || !!get(chosenFound));
+	const needed = isViewing() && (get(galleryOpen) || get(wallOpen) || !!get(chosenFound));
 	if (needed && !photo) pushState('', { gallery: gallery + 1, folder, start, trail, photo: true } as App.PageState);
 	else if (photo && !needed) return pop(1);
 }

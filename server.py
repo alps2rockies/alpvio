@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Alpvio: serves the ImmichFrame slideshow UI from a folder tree (GPL-3.0)."""
-import argparse, errno, hashlib, hmac, io, json, math, mimetypes, os, random, re, secrets, shutil, stat, subprocess, sys, threading, time, unicodedata, uuid
+import argparse, errno, hashlib, hmac, io, json, math, mimetypes, os, random, re, secrets, shutil, sqlite3, stat, struct, subprocess, sys, threading, time, unicodedata, uuid, zlib
 from collections import Counter, OrderedDict
 from contextlib import contextmanager
 from datetime import datetime
@@ -26,7 +26,7 @@ DEFAULTS = {
     "showAlbumName": False, "style": "none", "language": "en",
     "baseFontSize": None, "theme": "night", "background": "blur", "borderSize": 2,
     "gridWideCells": True, "accent": "contrast",
-    "fullscreenOnTap": True, "keepAwake": True, "openIn": "slideshow", "gallerySize": 8, "galleryNames": True, "favoritesFlat": False,
+    "fullscreenOnTap": True, "keepAwake": True, "openIn": "slideshow", "gallerySize": 8, "galleryNames": True, "wallSize": 160, "favoritesFlat": False,
     "favoriteTypes": ["favorite", "jewelry", "landscape", "transportation"], "favoriteOrder": [], "favoriteFilter": [],
     "cacheLimit": 0, "maxImageSize": 2560, "rescanSeconds": 300, "photosProcessed": 4,
     "sourcesOff": [], "defaultSource": "", "destructive": False,
@@ -907,9 +907,7 @@ class Library:
 
         With `types`, only these types of favorites play, or everything if there are none. The default source stays the only one then too.
         """
-        if not (self.default_ids if default_only else self.ids) or time.time() - self.scanned > self.rescan:
-            self.scan_soon()
-        if types and self.expects_favorites(default_only, types):
+        if not self.refresh_and_check(default_only, types):
             return []
         favorites = self.playable_favorites(default_only, types) if types else None
         with self.lock:
@@ -925,6 +923,20 @@ class Library:
                 picked = self.pick(ids, shown)
             shown.update(picked)
             return [(k, self.file(k)) for k in picked]
+
+    def refresh_and_check(self, default_only, types):
+        """Scans again if it is time for that. Returns whether photos can play already."""
+        if not (self.default_ids if default_only else self.ids) or time.time() - self.scanned > self.rescan:
+            self.scan_soon()
+        return not (types and self.expects_favorites(default_only, types))
+
+    def playing(self, default_only, types):
+        """The ids of all photos that the slideshow plays, for the picture wall."""
+        if not self.refresh_and_check(default_only, types):
+            return []
+        favorites = self.playable_favorites(default_only, types) if types else None
+        with self.lock:
+            return list(favorites or (self.default_ids if default_only else self.ids))
 
     @staticmethod
     def pick(ids, shown):
@@ -1628,6 +1640,7 @@ class Cache:
         self.folder, self.limit = folder, limit
         self.items, self.size = OrderedDict(), 0  # name: (bytes, time of last use on disk)
         self.resizing = 0  # copies being made now, for the message on the screens
+        self.tiles = 0  # bytes that the tiny copies for the picture wall take of the limit
         self.lock = threading.Lock()
         folder.mkdir(parents=True, exist_ok=True)
         for file in folder.glob("*.tmp"):  # left by an interrupted write
@@ -1657,7 +1670,7 @@ class Cache:
         self.size -= self.items.pop(name, (0, 0))[0]
 
     def trim(self):
-        while self.limit and self.size > self.limit * 1e9 and self.items:
+        while self.limit and self.size + self.tiles > self.limit * 1e9 and self.items:
             name = next(iter(self.items))
             try:
                 (self.folder / name).unlink(missing_ok=True)
@@ -1692,7 +1705,7 @@ class Cache:
     def is_full(self):
         """Whether the next copies would push out older ones"""
         with self.lock:
-            return bool(self.limit) and self.size + self.ROOM > self.limit * 1e9
+            return bool(self.limit) and self.size + self.tiles + self.ROOM > self.limit * 1e9
 
     def write(self, name, data):
         self.folder.mkdir(parents=True, exist_ok=True)
@@ -1737,7 +1750,7 @@ class Cache:
     def usage(self):
         with self.lock:
             self.sync()
-            return {"bytes": self.size, "files": len(self.items)}
+            return {"bytes": self.size + self.tiles, "files": len(self.items)}
 
 
 def copy_name(path, version, max_size):
@@ -1799,6 +1812,198 @@ def make_copies(path, sizes, cache, slots):
                     cache.write(names[size], as_jpeg(out))
                 except OSError as error:
                     raise NoSpace(f"The image cache can't be written: {error.strerror}")
+
+
+class Tiles:
+    """Tiny copies of photos for the picture wall, which shows thousands at once. They are all in one file, and a
+    screen gets many of them as one image. Those made longest ago are deleted first."""
+    SIZE, SMALLEST = 128, 16  # longest edge of the copies that are kept. The others are made from the larger one.
+    SIZES = (SMALLEST, 32, 64, SIZE)
+    MOST = 256  # in one image
+    SHARE = 0.1  # of the Max cache size
+    WAIT = 0.5  # seconds that a screen waits for those that are missing, before it gets the others
+    FORGET = 30  # seconds after which a photo isn't made that no screen asked for again
+    AGAIN = 600  # seconds until one that couldn't be read is tried again
+    BROKEN = -1.0  # instead of its width divided by its height. 0 is for one that isn't there yet.
+
+    def __init__(self, cache, slots):
+        self.cache, self.slots = cache, slots
+        self.lock = threading.Lock()  # for the file
+        self.changed = threading.Condition()  # for the rest
+        self.wanted = OrderedDict()  # key: [path, when it was last asked for]
+        self.making, self.failed = set(), {}  # failed: key: when
+        self.workers = 0
+        self.open()
+
+    def open(self):
+        file = self.cache.folder / "wall.db"
+        for place in (file, file, ":memory:"):
+            try:
+                self.db = sqlite3.connect(place, check_same_thread=False, isolation_level=None)
+                self.db.execute("PRAGMA journal_mode=TRUNCATE")
+                self.db.execute("PRAGMA synchronous=OFF")  # it is only a cache
+                for table in ("tiles", "smallest"):
+                    self.db.execute(f"CREATE TABLE IF NOT EXISTS {table} (key BLOB PRIMARY KEY, ratio REAL, data BLOB)")
+                return self.measure()
+            except sqlite3.Error as error:
+                print(f"Can't use {place}: {error}")
+                try:
+                    self.db.close()
+                    file.unlink(missing_ok=True)
+                except (OSError, AttributeError):
+                    pass
+
+    def run(self, action):
+        """Uses the file, and starts a new one if it is damaged or gone"""
+        with self.lock:
+            try:
+                return action(self.db)
+            except sqlite3.Error as error:
+                print(f"Starting the tiny copies again: {error}")
+                self.db.close()
+                self.open()
+                return action(self.db)
+
+    def measure(self):
+        pages, free, size = (self.db.execute(f"PRAGMA {x}").fetchone()[0] for x in ("page_count", "freelist_count", "page_size"))
+        self.cache.tiles = (pages - free) * size
+
+    @staticmethod
+    def key(path, version):
+        return hashlib.sha256(copy_name(path, version, "wall").encode()).digest()[:16]
+
+    def read(self, keys, smallest):
+        """{key: (ratio, data)} for those that are there"""
+        marks = ",".join("?" * len(keys))
+        query = f"SELECT key, ratio, data FROM {'smallest' if smallest else 'tiles'} WHERE key IN ({marks})"
+        return {key: (ratio, data) for key, ratio, data in self.run(lambda db: db.execute(query, keys).fetchall())}
+
+    def write(self, key, ratio, data, smallest):
+        def action(db):
+            db.execute("BEGIN")
+            db.execute("INSERT OR REPLACE INTO tiles VALUES (?, ?, ?)", (key, ratio, data))
+            db.execute("INSERT OR REPLACE INTO smallest VALUES (?, ?, ?)", (key, ratio, smallest))
+            db.execute("COMMIT")
+            self.measure()
+            if self.cache.limit and self.cache.tiles > self.SHARE * self.cache.limit * 1e9:
+                for table in ("tiles", "smallest"):
+                    db.execute(f"DELETE FROM {table} WHERE rowid IN (SELECT rowid FROM {table} ORDER BY rowid LIMIT 500)")
+                self.measure()
+        self.run(action)
+
+    def remove(self, path, version):
+        key = self.key(path, version)
+        self.run(lambda db: [db.execute(f"DELETE FROM {table} WHERE key = ?", (key,)) for table in ("tiles", "smallest")])
+
+    def clear(self):
+        def action(db):
+            for command in ("DELETE FROM tiles", "DELETE FROM smallest", "VACUUM"):
+                db.execute(command)
+            self.measure()
+        self.run(action)
+
+    @classmethod
+    def fit(cls, ratio, size):
+        """Width and height of a copy. The screens calculate them in the same way."""
+        return max(1, int(size * min(1, ratio) + 0.5)), max(1, int(size * min(1, 1 / ratio) + 0.5))
+
+    def make(self, path):
+        """Makes the copy of one photo, if it is missing."""
+        info = path.stat()
+        version = f"{info.st_mtime_ns}-{info.st_size}"
+        key = self.key(path, version)
+        if self.read([key], True):
+            return
+        with self.cache.resizing_one():
+            copy = self.cache.read(copy_name(path, version, GRID_SIZES[0]))  # much quicker than the photo itself
+            with Image.open(io.BytesIO(copy) if copy else path) as img:
+                width, height = img.size
+                if img.getexif().get(0x0112, 1) in (5, 6, 7, 8):
+                    width, height = height, width
+                ratio = width / height
+                out = upright(img, self.SIZE)
+            tile, smallest = (out.resize(self.fit(ratio, x), Image.Resampling.LANCZOS) for x in (self.SIZE, self.SMALLEST))
+            buffer = io.BytesIO()
+            tile.save(buffer, "JPEG", quality=82)
+            self.write(key, ratio, buffer.getvalue(), smallest.tobytes())
+
+    def work(self):
+        while True:
+            with self.changed:
+                now, key = time.monotonic(), None
+                while self.wanted and key is None:
+                    key, (path, asked) = self.wanted.popitem(last=False)
+                    if now - asked > self.FORGET:
+                        key = None
+                if key is None:
+                    self.workers -= 1
+                    return
+                self.making.add(key)
+            failed = False
+            try:
+                with self.slots:
+                    self.make(path)
+            except Exception as error:
+                failed = True
+                print(f"Skipping {path} on the picture wall: {error}")
+            with self.changed:
+                self.making.discard(key)
+                if failed:
+                    self.failed[key] = time.monotonic()
+                self.changed.notify_all()
+
+    def ask(self, paths):
+        """Has the copies of these photos made in the background, {key: path}. Waits a moment for them."""
+        now = time.monotonic()
+        with self.changed:
+            for key, path in paths.items():
+                if key in self.wanted:
+                    self.wanted[key][1] = now
+                elif key not in self.making:
+                    self.wanted[key] = [path, now]
+            # One place stays free, so that large photos don't have to wait for all of these
+            while self.wanted and self.workers < max(1, self.slots.limit - 1):
+                self.workers += 1
+                threading.Thread(target=self.work, daemon=True).start()
+            self.changed.wait_for(lambda: not any(key in self.wanted or key in self.making for key in paths), self.WAIT)
+
+    def sheet(self, paths, size, columns):
+        """One image with a square place of this size for each photo, and before it the ratio of each. Paths can be None."""
+        keys, smallest = [], size == self.SMALLEST
+        for path in paths:
+            try:
+                info = path.stat() if path else None
+                keys.append(info and self.key(path, f"{info.st_mtime_ns}-{info.st_size}"))
+            except OSError:
+                keys.append(None)
+        now = time.monotonic()
+        broken = {key for key in keys if now - self.failed.get(key, -math.inf) < self.AGAIN}
+        found = self.read([x for x in keys if x], smallest)
+        missing = {key: path for key, path in zip(keys, paths) if key and key not in found and key not in broken}
+        if missing:
+            self.ask(missing)
+            found.update(self.read(list(missing), smallest))
+        ratios = [found[key][0] if key in found else 0 if key in missing and key not in self.failed else self.BROKEN for key in keys]
+        about = struct.pack(f"<{len(ratios)}f", *ratios)
+        if not found:
+            return about
+        out = Image.new("RGB", (columns * size, math.ceil(len(keys) / columns) * size))
+        for i, key in enumerate(keys):
+            if key not in found:
+                continue
+            ratio, data = found[key]
+            fitting = self.fit(ratio, size)
+            if smallest:
+                tile = Image.frombytes("RGB", fitting, data)
+            else:
+                tile = Image.open(io.BytesIO(data))
+                tile.draft("RGB", fitting)
+                if tile.size != fitting:
+                    tile = tile.resize(fitting, Image.Resampling.BOX if size < 64 else Image.Resampling.BICUBIC)
+            out.paste(tile, (i % columns * size, i // columns * size))
+        buffer = io.BytesIO()
+        out.save(buffer, "JPEG", quality=85, subsampling=0)  # or the colors of one would get into the one beside it
+        return about + buffer.getvalue()
 
 
 class Previews:
@@ -1889,10 +2094,10 @@ def byte_range(header, size):
 BOOLEANS = ("galleryNames", "favoritesFlat", "destructive", "defaultOnly", "fullscreenOnTap", "keepAwake", "gridWideCells", "imageZoom", "imagePan", "imageFill", "showAlbumName")
 NUMBERS = {"gridSpeed": (1, 500), "photoTime": (1, 3600), "fadeTime": (0, 5), "photosAtOnce": (1, 40),
            "interval": (1, 3600), "transitionDuration": (0, 5), "gridInterval": (0.1, 5), "gridChangeCount": (1, 30),
-           "gridColumns": (1, 20), "gridRows": (1, 20), "gridSize": (1, 22), "gallerySize": (2, 24),
+           "gridColumns": (1, 20), "gridRows": (1, 20), "gridSize": (1, 22), "gallerySize": (2, 24), "wallSize": (10, 1500),
            "borderSize": (0, 40), "accentColor": (0, 35), "cacheLimit": (0, 1000),
            "maxImageSize": (256, 7680), "rescanSeconds": (10, 86400), "photosProcessed": (4, 10)}
-INTEGERS = ("gallerySize", "gridSpeed", "photosAtOnce", "gridColumns", "gridRows", "gridSize", "gridChangeCount", "borderSize", "accentColor", "maxImageSize",
+INTEGERS = ("gallerySize", "wallSize", "gridSpeed", "photosAtOnce", "gridColumns", "gridRows", "gridSize", "gridChangeCount", "borderSize", "accentColor", "maxImageSize",
             "rescanSeconds", "photosProcessed")
 TENTHS = ("photoTime", "fadeTime", "transitionDuration", "gridInterval", "cacheLimit")
 AUTOMATIC = {"fadeTime": 1, "photosAtOnce": 1}  # one beta stored None, which now means these
@@ -1902,7 +2107,7 @@ FRAME_SHAPES = {"9:16": 9 / 16, "2:3": 2 / 3, "3:4": 3 / 4, "4:5": 4 / 5, "1:1":
 CHOICES = {"gridShape": tuple(FRAME_SHAPES), "layout": ("single", "splitview", "tripleview", "quadview", "grid"), "style": ("none", "solid", "transition", "blur"),
            "transition": ("fade", "crossfade", "slide", "flip", "scale", "random"),
            "accent": ("blue", "teal", "green", "yellow", "orange", "red", "pink", "purple", "lightgrey", "darkgrey", "contrast"),
-           "theme": ("night", "day", "auto"), "openIn": ("slideshow", "gallery"),
+           "theme": ("night", "day", "auto"), "openIn": ("slideshow", "gallery", "wall"),
            "background": ("blur", "black", "offblack", "darkgrey", "grey", "lightgrey", "white")}
 PATTERNS = {
     "language": r"[a-z]{2}([A-Z]{2})?",
@@ -2039,7 +2244,7 @@ def convert_accent(old):
 # What a screen's own menu may change. It needs only the access token, not the admin password.
 QUICK_SETTINGS = ("transition", "gridSpeed", "photoTime", "fadeTime", "layout", "gridSize", "gridShape",
                   "imageZoom", "imagePan", "imageFill", "theme", "background", "accent",
-                  "borderSize", "gridWideCells", "defaultOnly", "gallerySize", "galleryNames", "favoritesFlat", "favoriteFilter")
+                  "borderSize", "gridWideCells", "defaultOnly", "gallerySize", "galleryNames", "wallSize", "favoritesFlat", "favoriteFilter")
 
 
 class Devices:
@@ -2091,7 +2296,7 @@ class Devices:
             newer = {k: known.pop(k) for k in (
                 "theme", "background", "borderSize", "gridWideCells", "gridSize", "gridShape",
                 "accentColor", "fullscreenOnTap", "keepAwake", "photoTime", "fadeTime", "photosAtOnce",
-                "gridSpeed", "accent", "transition", "defaultOnly", "openIn", "gallerySize", "galleryNames", "favoritesFlat", "favoriteFilter") if k in known}
+                "gridSpeed", "accent", "transition", "defaultOnly", "openIn", "gallerySize", "galleryNames", "wallSize", "favoritesFlat", "favoriteFilter") if k in known}
             if known.get("layout") == "quadview":
                 newer["layout"], known["layout"] = "quadview", "tripleview"
             for number, low, high in (("gridColumns", 1, 16), ("gridRows", 1, 16), ("gridChangeCount", 1, 10),
@@ -2228,6 +2433,7 @@ class Sessions:
 def make_handler(library, settings, cache, token, admin_password, config_path, devices, sessions, trash, videos):
     save_lock = threading.Lock()
     slots = Slots(settings["photosProcessed"])
+    tiles = Tiles(cache, slots)
     previews = Previews(cache)
     link_key = secrets.token_bytes(32)  # for the links to videos, which end with the server
     LINK_LASTS = 6 * 3600  # seconds
@@ -2310,6 +2516,22 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                     return text, self.config_for(client)["favoritesFlat"], self.wanted_on_page(client)
             return None
 
+        def show_wall(self, client, known):
+            """The ids of all photos for the picture wall, 16 bytes each, after 4 that tell whether they are the same"""
+            ids = library.playing(self.default_only(client), self.wanted(client))
+            data = bytes.fromhex("".join(ids).replace("-", ""))
+            version = struct.pack("<I", zlib.crc32(data))
+            self.send(version + (b"" if known == version.hex() else data), "application/octet-stream")
+
+        def show_tiles(self, body, client):
+            photos, size, columns = (body.get(k) for k in ("photos", "size", "columns"))
+            if not (isinstance(photos, list) and 0 < len(photos) <= tiles.MOST and all(isinstance(x, str) for x in photos)):
+                raise ValueError("Expected photos")
+            if size not in tiles.SIZES or type(columns) is not int or not 0 < columns <= 16:
+                raise ValueError("Expected a size and columns")
+            shielded = self.default_only(client)
+            self.send(tiles.sheet([library.file(x, shielded) for x in photos], size, columns), "application/octet-stream")
+
         def default_only(self, client):
             return library.has_shield() and devices.settings(client).get("defaultOnly", False)
 
@@ -2331,6 +2553,8 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
             if path == "/api/Screen":
                 devices.report(client, self.read_json())
                 return self.json({})
+            if path == "/api/Wall":
+                return self.show_tiles(self.read_json(50_000), client)
             if path == "/api/Favorites":
                 return self.mark(self.read_json(5_000_000), client)
             if path == "/api/Playing":
@@ -2371,6 +2595,7 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
         def after_delete(self, path, version):
             print(f"Moved to the deleted media: {path}")
             cache.remove([copy_name(path, version, size) for size in {*GRID_SIZES, settings["maxImageSize"]}] + Previews.names(path, version))
+            tiles.remove(path, version)
 
         def delete_many(self, path, body):
             """First what would be deleted, for the question, and with its id then the work itself."""
@@ -2404,6 +2629,8 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                 if settings["maxImageSize"] != largest:
                     raise NoSpace("The Max image size was changed. Please index again")
                 make_copies(path, sizes, cache, slots)
+                with slots:
+                    tiles.make(path)
             # At most half, so that the screens don't have to wait
             library.index(*chosen, self.default_only(body["client"]), max(1, settings["photosProcessed"] // 2), make)
             self.show_job(body["client"], "index")
@@ -2434,6 +2661,7 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
             print(f"Put back: {item['source']}/{item['inside']}/{item['name']}")
             file = Path(os.path.realpath(trash.folder), item["copy"])
             cache.remove([copy_name(file, item["version"], size) for size in GRID_SIZES])
+            tiles.remove(file, item["version"])
             self.json({"photo": item["photo"], "count": len(self.deleted(client))})
 
         def show_deleted(self, name, client):
@@ -2527,7 +2755,7 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
             url = urlsplit(self.path)
             path = url.path
             try:
-                if path in ("/api/Device", "/api/Screen", "/api/Favorites", "/api/Playing"):
+                if path in ("/api/Device", "/api/Screen", "/api/Favorites", "/api/Playing", "/api/Wall"):
                     return self.from_screen(path, parse_qs(url.query).get("clientIdentifier", [""])[0])
                 if path == "/api/admin/login":
                     if self.is_admin(signing_in=True):
@@ -2606,6 +2834,7 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                     videos.scan()
                 elif path == "/api/admin/clear-cache":
                     cache.clear()
+                    tiles.clear()
                 else:
                     return self.send(b"Not found", "text/plain", 404)
                 self.status()
@@ -2653,6 +2882,8 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                     return self.json({"name": devices.name(client)})
                 if parts == ["api", "Cache"]:
                     return self.json({"resizing": cache.resizing})
+                if parts == ["api", "Wall"]:
+                    return self.show_wall(client, query.get("known", [""])[0])
                 if parts == ["api", "Problem"]:
                     return self.json({"problem": shown.problem(self.default_only(client), self.wanted(client)), "looking": shown.looking()})
                 if is_video:

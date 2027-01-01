@@ -19,8 +19,9 @@ export const openScreen = async (url: URL) => {
 
 	configStore.ps(configRequest.data);
 
-	const [, address] = url.pathname.match(/^\/(gallery|videos|slideshow|shield)\/?$/) ?? [];
-	openView(address ? (address === 'gallery' || address === 'videos' ? address : 'slideshow') : configRequest.data.openIn);
+	const [, address] = url.pathname.match(/^\/(gallery|videos|wall|slideshow|shield)\/?$/) ?? [];
+	const isView = address === 'gallery' || address === 'videos' || address === 'wall';
+	openView(address ? (isView ? address : 'slideshow') : configRequest.data.openIn);
 	// No photos are loaded until the quick settings have saved it
 	if (address === 'shield' && !configRequest.data.defaultOnly) shieldPending.set(true);
 };

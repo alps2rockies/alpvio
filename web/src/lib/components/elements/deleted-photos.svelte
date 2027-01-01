@@ -11,7 +11,7 @@
 	import { watchMouse } from '$lib/hooks/mouseOver';
 	import { configStore } from '$lib/stores/config.store';
 	import { shieldPending, shieldPressed, shieldProblem } from '$lib/stores/shield.store';
-	import { chosenFound, deleteProblem, deletingMany, fileJobRunning, fileWanted, folderWanted, galleryOpen, inFavorites, menuButtonShown, photoDeleted, removedPhotos, searchOpen, searchWanted, type Found, undoLineShown, videosLeaving, videosOpen, viewedPhoto, viewedVideo } from '$lib/stores/viewer.store';
+	import { chosenFound, deleteProblem, deletingMany, fileJobRunning, fileWanted, folderWanted, galleryOpen, inFavorites, menuButtonShown, photoDeleted, removedPhotos, searchOpen, searchWanted, type Found, undoLineShown, videosLeaving, videosOpen, viewedPhoto, viewedVideo, wallOpen } from '$lib/stores/viewer.store';
 	import { forgetWaiting } from '$lib/hooks/deleteVideos';
 
 	interface Props {
@@ -718,9 +718,9 @@
 				{:else if $galleryOpen}
 					Only what is marked with these shows here, and in the slideshow.
 				{:else if $configStore.noFavorites && !wanted}
-					No photos{shield ? ' in the default source' : ''} are marked with these yet, so the slideshow plays {shield ? 'everything in it' : 'all photos'}.
+					No photos{shield ? ' in the default source' : ''} are marked with these yet, so {$wallOpen ? 'the picture wall shows' : 'the slideshow plays'} {shield ? 'everything in it' : 'all photos'}.
 				{:else}
-					The slideshow plays only photos marked with these.
+					The slideshow and the picture wall only show photos marked with these.
 				{/if}
 			</p>
 			{#if filterProblem}<p role="alert" class="mt-2 text-sm font-semibold">{filterProblem}</p>{/if}

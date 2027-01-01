@@ -5,6 +5,7 @@
 	import HomePage from '$lib/components/home-page/home-page.svelte';
 	import GridPage from '$lib/components/grid-page/grid-page.svelte';
 	import GalleryPage from '$lib/components/gallery-page/gallery-page.svelte';
+	import WallPage from '$lib/components/wall-page/wall-page.svelte';
 	import PhotoViewer from '$lib/components/elements/photo-viewer.svelte';
 	import VideoPlayer from '$lib/components/elements/video-player.svelte';
 	import TouchScreen from '$lib/components/elements/touch-screen.svelte';
@@ -12,7 +13,7 @@
 	import TokenWarning from '$lib/components/elements/token-warning.svelte';
 	import { configStore } from '$lib/stores/config.store';
 	import { followGallery } from '$lib/hooks/galleryHistory';
-	import { colorsTried, galleryOpen, slideshowWaits, videosOpen, viewedVideo } from '$lib/stores/viewer.store';
+	import { colorsTried, galleryOpen, slideshowWaits, videosOpen, viewedVideo, wallOpen } from '$lib/stores/viewer.store';
 	import { shieldPending } from '$lib/stores/shield.store';
 	import { clientIdentifierStore } from '$lib/stores/persist.store';
 	import { applyTheme, inGallery } from '$lib/hooks/useTheme';
@@ -32,6 +33,7 @@
 		'openIn',
 		'gallerySize',
 		'galleryNames',
+		'wallSize',
 		'hasVideos',
 		'defaultVideoSource',
 		'favoritesFlat',
@@ -117,6 +119,12 @@
 {:else}
 	<!-- Without the slideshow, no photo or list that it has loaded can come back -->
 	<div class="fixed h-dvh-safe w-screen bg-frame-secondary"></div>
+{/if}
+{#if $wallOpen && $shieldPending === undefined}
+	<!-- Another choice of photos makes another wall -->
+	{#key `${$configStore.defaultOnly} ${$configStore.defaultSource} ${$configStore.favoriteFilter}`}
+		<WallPage />
+	{/key}
 {/if}
 <QuickSettings />
 <PhotoViewer />

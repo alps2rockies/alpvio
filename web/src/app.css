@@ -89,8 +89,17 @@
 	--frame-halo: none;
 	/* The bar at the top of the gallery, and with a mouse also the messages there and about the cache */
 	--bar-text: 0.85rem;
+	/* From one of the buttons at the top right to the next */
+	--button-step: 3rem;
 	font-family: 'Overpass', sans-serif;
 	/* Used by layouts to ensure proper spacing between navbar and content */
+}
+
+/* All of them have to fit beside the path of the gallery */
+@media (max-width: 640px) {
+	:root {
+		--button-step: 2.6rem;
+	}
 }
 
 :root[data-theme='day'] {

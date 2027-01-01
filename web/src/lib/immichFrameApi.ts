@@ -194,9 +194,10 @@ export type ClientSettingsDto = {
     accent?: string;
     fullscreenOnTap?: boolean;
     keepAwake?: boolean;
-    openIn?: 'slideshow' | 'gallery';
+    openIn?: 'slideshow' | 'gallery' | 'wall';
     gallerySize?: number;
     galleryNames?: boolean;
+    wallSize?: number;
     favoritesFlat?: boolean;
     favoriteTypes?: string[]; // those in use, up to seven, in their order
     favoriteFilter?: string[]; // this screen shows only these types, or everything if empty

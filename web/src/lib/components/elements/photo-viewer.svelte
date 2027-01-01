@@ -17,7 +17,7 @@
 	import { configStore } from '$lib/stores/config.store';
 	import { authSecretStore, clientIdentifierStore, playDelayStore, playKenBurnsStore, playTransitionStore } from '$lib/stores/persist.store';
 	import { shieldPending } from '$lib/stores/shield.store';
-	import { chosenFound, deleteProblem, fileWanted, galleryOpen, markChanged, inFavorites, namesHeld, playingPhotos, removedPhotos, searchOpen, videoControls, videoPlace, videosLeaving, viewedPhoto, viewedVideo, wheelTaken, type Found, type ViewedPhoto } from '$lib/stores/viewer.store';
+	import { chosenFound, deleteProblem, fileWanted, galleryOpen, markChanged, inFavorites, namesHeld, playingPhotos, removedPhotos, searchOpen, videoControls, videoPlace, videosLeaving, viewedPhoto, viewedVideo, wallOpen, wallPhotos, wheelTaken, type Found, type ViewedPhoto } from '$lib/stores/viewer.store';
 
 	const LONG_PRESS_MS = 500;
 	const LONG_PRESS_MOVE = 10; // in pixels. More is not a press but a swipe.
@@ -69,6 +69,7 @@
 	// Finds the photo at a point, also under the symbols. On a border it takes one beside it, because
 	// the pause symbol is often right on one.
 	function photoAt(x: number, y: number): ViewedPhoto | undefined {
+		if ($wallOpen && !$galleryOpen) return wallPhotos.at?.(x, y);
 		const d = MAX_BORDER / 2 + 1;
 		const around = [[0, 0], [-d, 0], [d, 0], [0, -d], [0, d], [-d, -d]];
 		const place = around.map(([dx, dy]) => placeAt(x + dx, y + dy)).find((element) => element);
@@ -1442,7 +1443,7 @@
 		// Last, so that clicks that others have used don't arrive
 		window.addEventListener('click', onPhotoClick);
 		const stopSteps = onStep(() => {
-			if ($viewedPhoto && ($galleryOpen || $chosenFound) && !galleryState().photo) close();
+			if ($viewedPhoto && ($galleryOpen || $wallOpen || $chosenFound) && !galleryState().photo) close();
 		});
 		return () => {
 			for (const name of inputs) window.removeEventListener(name, onInput, true);
