@@ -292,10 +292,10 @@ screen says so. Of the videos, only the Default video source shows. Without one,
 | [Delete](#delete-photos-and-videos) | Trash can, or Delete | Trash can |
 
 - **Play,** in the middle, goes through the same photos and starts over at the end. Hold it for half a second to choose the transition (fade, slide,
-  flip, scale or random), the time (1, 2, 3 or 5 seconds) and **Ken Burns.** It starts with a fade and 2 seconds, and each browser remembers its choice. Zooming pauses it, and the button
+  flip, scale or random) and the time (1, 2, 3 or 5 seconds). It starts with a fade and 2 seconds, and each browser remembers its choice. Zooming pauses it, and the button
   isn't there while zoomed in. A photo stays until the next one is ready.
-- **Ken Burns** slowly moves around each large photo and zooms a little, while playing and also while you look at it yourself. It is off at first. It
-  stops while you zoom, and doesn't show on a device that is set to reduce motion.
+- **Ken Burns,** the symbol beside the heart, slowly moves around each large photo and zooms a little, while playing and also while you look at it yourself. It is off at first, and each browser
+  remembers it. It stops while you zoom, and doesn't show on a device that is set to reduce motion.
 - While zoomed in, the first two-finger tap goes back to normal size. Zooming loads your original file, so it can take a moment to get sharp.
 - The slideshow waits meanwhile. Without input, the photo closes after 30 seconds, but not while it plays.
 
@@ -335,14 +335,17 @@ skipped, so you can start again. It uses at most half of **Photos processed at o
 If there are [video folders](#photo-and-video-folders), a clapperboard at the top right opens them in a gallery of their own. It works like the one for photos, except that
 folders can't be indexed or deleted as a whole. Each video shows its length. The slideshow never plays videos.
 
-At the bottom are pause, the bar, the volume and full screen. At the top are the "i" for the file name, the symbol for favorites, the trash can and
-close. The arrows at the sides go to the next or previous video of the folder. On a touch screen, all of them show and hide together, and play and pause is
-in the middle.
+Play and pause is in the middle. At the bottom are the bar, the sound and full screen. At the top are the "i" for the file name, the symbol for favorites, the trash can and
+close. The arrows at the sides go to the next or previous video of the folder. With a mouse, each shows when you come close to it, and all of them while the video is paused. On a
+touch screen, they show and hide together.
+
+With a mouse, there is also a volume slider, and **picture in picture** beside the "i" keeps the video in a small window above all others. That window ends when you
+close the video. In a browser that doesn't offer this to pages, the button is hidden.
 
 | Input | What it does |
 | --- | --- |
 | Scroll wheel, or two fingers on a touchpad | Up goes forward and down goes back, 2% of the video for each click, but at least 1 second and at most 30 |
-| Click, Space | Pause and go on. On a touch screen, a tap shows the controls |
+| Click, Space | Pause and go on. A double click is full screen. On a touch screen, a tap shows the controls |
 | Left, Right | 5 seconds back or forward |
 | Up, Down | Volume |
 | M | Sound off or on |

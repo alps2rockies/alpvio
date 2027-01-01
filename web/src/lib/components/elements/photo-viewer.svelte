@@ -1,7 +1,7 @@
 <script lang="ts">
 	import * as api from '$lib/index';
 	import { onMount, tick, untrack } from 'svelte';
-	import { mdiChevronLeft, mdiChevronRight, mdiClose, mdiInformationVariant, mdiPause, mdiPlay, mdiTrashCanOutline } from '@mdi/js';
+	import { mdiChevronLeft, mdiChevronRight, mdiClose, mdiImageMove, mdiInformationVariant, mdiPause, mdiPlay, mdiTrashCanOutline } from '@mdi/js';
 	import DeletedPhotos from './deleted-photos.svelte';
 	import Mark from './mark.svelte';
 	import { markLabel, nextMark, typeOfKey, type FavoriteType } from '$lib/constants/favorites';
@@ -1412,7 +1412,7 @@
 			? 'opacity-60 active:opacity-100'
 			: ''}"
 		aria-label={label}
-		title={type !== undefined && !isTouchDevice ? label : undefined}
+		title={(type !== undefined || id === 'ken-burns') && !isTouchDevice ? label : undefined}
 		style:opacity={given ? 1 : undefined}
 		onmousedown={keepFocus}
 		onclick={(event) => use(event, action)}
@@ -1531,7 +1531,12 @@
 				onclick={(event) => use(event)}
 				out:fade={leave}
 			>
-				{#if mark !== undefined}
+				<div class="ken-burns" class:on={kenBurns} class:invisible={!topShown}>
+					{@render round('ken-burns', kenBurns ? 'Turn Ken Burns off' : 'Turn Ken Burns on', mdiImageMove, () => ($playKenBurnsStore = kenBurns ? 'off' : 'on'))}
+				</div>
+				{#if mark === undefined}
+					<div class="size-11"></div>
+				{:else}
 					<div class:invisible={!heartShown}>
 						{@render round('favorite-photo', markLabel(mark, $configStore.favoriteTypes), '', changeMark, mark, flash === 'on')}
 					</div>
@@ -1565,10 +1570,8 @@
 						<PlayMenu
 							transition={playTransition}
 							delay={playDelay}
-							{kenBurns}
 							ontransition={(id) => ($playTransitionStore = id)}
 							ondelay={(seconds) => ($playDelayStore = String(seconds))}
-							onkenburns={(on) => ($playKenBurnsStore = on ? 'on' : 'off')}
 						/>
 					</div>
 				{/if}
@@ -1620,6 +1623,10 @@
 			transform: var(--to);
 			opacity: 0;
 		}
+	}
+	.ken-burns.on :global(button) {
+		background: var(--primary-color);
+		color: var(--secondary-color);
 	}
 	.zoomed {
 		cursor: grab;

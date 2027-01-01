@@ -26,7 +26,7 @@ export const PLAY_MS = 500; // for the transition
 // Ken Burns: a large photo slowly moves around and gets larger or smaller
 const ZOOM_SPEED = 0.033; // for each second while playing, so that a short delay doesn't look rushed
 const MOST_ZOOM = 0.133;
-const LEAST_ZOOM = 0.04; // so that there is always room to move
+const WANDER_ZOOM = [0.027, 0.089]; // when it isn't playing. Never none, so that there is always room to move.
 const SPOT_MS = 4600; // from one spot to the next, when it isn't playing
 const SPOTS = 40; // before it is back at the start, after about 3 minutes
 const STEPS = 16; // for the curve between two spots
@@ -55,12 +55,13 @@ export function playedMove(ms: number) {
 /** From the whole photo to one random spot after the other, without stopping, and back to the whole photo. */
 export function wander() {
 	const whole: Spot = { zoom: 0, x: 0, y: 0 };
+	const [least, most] = WANDER_ZOOM;
 	const spots = [whole];
 	let angle = between(0, 2 * Math.PI);
 	while (spots.length < SPOTS) {
 		const last = spots.at(-1)!.zoom;
 		let zoom = last;
-		while (Math.abs(zoom - last) < 0.03) zoom = between(LEAST_ZOOM, MOST_ZOOM);
+		while (Math.abs(zoom - last) < 0.02) zoom = between(least, most);
 		spots.push(spotAt(zoom, angle));
 		// To another side, but not straight back
 		angle += between(1.2, 2.5) * (Math.random() < 0.5 ? -1 : 1);
@@ -76,7 +77,7 @@ export function wander() {
 		const i = Math.min(SPOTS - 1, Math.floor(n / STEPS));
 		const t = n / STEPS - i;
 		return frameAt({
-			zoom: limited(curve(i, t, 'zoom'), 0, MOST_ZOOM),
+			zoom: limited(curve(i, t, 'zoom'), 0, most),
 			x: limited(curve(i, t, 'x'), -1, 1),
 			y: limited(curve(i, t, 'y'), -1, 1)
 		});
