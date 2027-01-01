@@ -8,8 +8,6 @@
 		mdiFullscreen,
 		mdiFullscreenExit,
 		mdiMenu,
-		mdiMovieOpenOutline,
-		mdiPlayBoxMultipleOutline,
 		mdiShieldCheck,
 		mdiShieldOffOutline,
 		mdiThemeLightDark,
@@ -17,11 +15,11 @@
 		mdiWhiteBalanceSunny
 	} from '@mdi/js';
 	import Icon from './icon.svelte';
+	import ModeButtons from './mode-buttons.svelte';
 	import Pinch from './pinch.svelte';
 	import ColorSlider from './color-slider.svelte';
 	import StepSlider from './step-slider.svelte';
 	import { configStore } from '$lib/stores/config.store';
-	import { photoFolders, pictureWall } from '$lib/constants/icons';
 	import { canMove, FRAME_SHAPES, frameShape, GRID_SIZES } from '$lib/constants/grid';
 	import { layouts } from '$lib/constants/pinch';
 	import { WALL_SIZE, wallSizes } from '$lib/constants/wall';
@@ -29,10 +27,11 @@
 	import { gridSpeeds, gridTiming, photoTime, slideFade } from '$lib/constants/timing';
 	import { shieldPending, shieldPressed, shieldProblem } from '$lib/stores/shield.store';
 	import { gridPhotoCount } from '$lib/stores/grid.store';
-	import { colorsTried, favoritesAgain, galleryAtTop, galleryBars, galleryOpen, holdingShield, inFavorites, leftFullscreen, menuButtonShown, namesHeld, videosOpen, viewedPhoto, viewedVideo, wallOpen, wallSize } from '$lib/stores/viewer.store';
-	import { goBackTo } from '$lib/hooks/galleryHistory';
+	import { colorsTried, favoritesAgain, galleryAtTop, galleryBars, galleryOpen, holdingShield, inFavorites, leftFullscreen, menuButtonShown, namesHeld, viewedPhoto, viewedVideo, wallSize } from '$lib/stores/viewer.store';
 	import { accentColors, accentNames } from '$lib/hooks/accent';
 	import { backgroundColors, backgrounds, inGallery } from '$lib/hooks/useTheme';
+	import { currentMode } from '$lib/modes';
+	import { opening, openingShown } from '$lib/opening';
 	import { watchMouse } from '$lib/hooks/mouseOver';
 
 	const SAVE_DELAY_MS = 300;
@@ -75,7 +74,8 @@
 	let panel: HTMLElement | undefined = $state();
 	let open = $state(false);
 	let buttonVisible = $state(false);
-	const buttonsShown = $derived(open || ($galleryOpen ? $galleryBars : buttonVisible));
+	let modeListOpen = $state(false);
+	const buttonsShown = $derived(open || modeListOpen || ($galleryOpen ? $galleryBars : buttonVisible));
 	$effect(() => menuButtonShown.set(buttonsShown));
 	let screenName = $state('');
 	let message = $state('');
@@ -392,7 +392,7 @@
 
 	function countEscape() {
 		const now = performance.now();
-		if ($galleryOpen && (!$galleryAtTop || $viewedPhoto || open || document.getElementById('filter-menu'))) {
+		if ($galleryOpen && (!$galleryAtTop || $viewedPhoto || open || modeListOpen || document.getElementById('filter-menu'))) {
 			escapes = 0;
 			return;
 		}
@@ -472,7 +472,7 @@
 	function onMouseDown(event: MouseEvent) {
 		if (event.button !== 0 || byTouch) return;
 		if (offPress) return event.preventDefault(); // or Shift would select text
-		if (event.detail === 1) onSplash = !!document.getElementById('logo') && !(event.target as Element).closest('#open-other');
+		if (event.detail === 1) onSplash = !!document.getElementById('logo') && !(event.target as Element).closest('#opening-modes');
 		if (event.detail !== 2 || !onSplash || !shieldReady()) return;
 		onSplash = false;
 		if ((event.target as Element).closest('[data-quick-settings], input')) return;
@@ -624,33 +624,6 @@
 	function onClick(event: MouseEvent) {
 		if (ignoreClick) event.stopPropagation();
 		ignoreClick = false;
-	}
-
-	function toggleGallery() {
-		close();
-		// The gallery can be open over the wall, after a search
-		$wallOpen = false;
-		$galleryOpen = !$galleryOpen;
-	}
-
-	const inWall = $derived($wallOpen && !$galleryOpen);
-
-	function toggleWall() {
-		close();
-		$wallOpen = !inWall;
-		$galleryOpen = false;
-	}
-
-	const inVideos = $derived($galleryOpen && $videosOpen);
-	const videosButton = $derived(!!$configStore.hasVideos || inVideos);
-
-	/** From the slideshow or the photos to the videos, and from the videos to the photos. The gallery starts at its top. */
-	async function toggleVideos() {
-		close();
-		$wallOpen = false;
-		if ($galleryOpen) await goBackTo(1);
-		$videosOpen = !inVideos;
-		$galleryOpen = true;
 	}
 
 	async function openAdmin(event: MouseEvent) {
@@ -828,40 +801,14 @@
 		>
 			<Icon path={open ? mdiClose : mdiMenu} size="1.4rem" ariaHidden />
 		</button>
-		<button
-			id="gallery-button"
-			class:fading={fading && !$galleryOpen}
-			class="fixed top-3 right-[calc(0.75rem+var(--button-step))] z-200 grid size-[2.1rem] cursor-pointer place-items-center rounded-lg bg-frame-secondary/50 text-frame-primary before:absolute before:-inset-[0.45rem] hover:bg-frame-secondary/80"
-			aria-label={$galleryOpen ? 'Slideshow' : 'Gallery'}
-			title={$galleryOpen ? 'Slideshow' : 'Gallery'}
-			onclick={toggleGallery}
-		>
-			<Icon path={$galleryOpen ? mdiPlayBoxMultipleOutline : photoFolders} size="1.4rem" ariaHidden />
-		</button>
-		{#if videosButton}
-			<button
-				id="videos-button"
-				class:fading={fading && !$galleryOpen}
-				class="fixed top-3 right-[calc(0.75rem+2*var(--button-step))] z-200 grid size-[2.1rem] cursor-pointer place-items-center rounded-lg bg-frame-secondary/50 text-frame-primary before:absolute before:-inset-[0.45rem] hover:bg-frame-secondary/80"
-				aria-label={inVideos ? 'Photo gallery' : 'Videos'}
-				title={inVideos ? 'Photo gallery' : 'Videos'}
-				onclick={toggleVideos}
-			>
-				<Icon path={inVideos ? photoFolders : mdiMovieOpenOutline} size="1.4rem" ariaHidden />
-			</button>
-		{/if}
-		<button
-			id="wall-button"
-			class:fading={fading && !$galleryOpen}
-			class="fixed top-3 z-200 grid size-[2.1rem] cursor-pointer place-items-center rounded-lg bg-frame-secondary/50 text-frame-primary before:absolute before:-inset-[0.45rem] hover:bg-frame-secondary/80"
-			style="right: calc(0.75rem + {videosButton ? 3 : 2} * var(--button-step))"
-			aria-label={inWall ? 'Slideshow' : 'Picture wall'}
-			title={inWall ? 'Slideshow' : 'Picture wall'}
-			onclick={toggleWall}
-		>
-			<Icon path={inWall ? mdiPlayBoxMultipleOutline : pictureWall} size="1.4rem" ariaHidden />
-		</button>
 	{/if}
+	<!-- While the opening picture shows, they are above it -->
+	<ModeButtons
+		shown={buttonsShown && !($opening && $openingShown)}
+		fading={fading && !$galleryOpen}
+		bind:listOpen={modeListOpen}
+		onpress={close}
+	/>
 
 	{#if open}
 		<div
@@ -939,7 +886,7 @@
 			</div>
 
 			<!-- The rest is only about the slideshow, and some of it about the picture wall too -->
-			{#if inWall}
+			{#if $currentMode === 'wall'}
 				<StepSlider
 					id="wall-size"
 					name="Picture size"

@@ -1,38 +1,32 @@
+import { openMode, type Mode } from '$lib/modes';
 import { playSplash } from '$lib/splash';
-import { galleryOpen, videosOpen, wallOpen } from '$lib/stores/viewer.store';
+import { galleryOpen, wallOpen } from '$lib/stores/viewer.store';
 import { get, writable } from 'svelte/store';
 
-type View = 'slideshow' | 'gallery' | 'videos' | 'wall';
+/** The mode that opens by itself after the opening animation. The buttons above it can choose another one until then. */
+export const opening = writable<Mode | undefined>(undefined);
 
-/** The view that a button above the opening animation offers instead, for as long as the opening picture shows */
-export const otherView = writable<View | undefined>(undefined);
+/** Whether those buttons show, so that the ones at the top right don't */
+export const openingShown = writable(false);
 
-let willOpenOther = false;
+export const endOpening = () => opening.set(undefined);
 
-export function endOpening() {
-	willOpenOther = false;
-	otherView.set(undefined);
-}
-
-/** Called once, before the page is drawn. The gallery and the picture wall open after the animation, over the slideshow, which waits. */
-export function openView(view: View = 'slideshow') {
-	willOpenOther = view !== 'slideshow';
-	otherView.set(willOpenOther ? 'slideshow' : 'gallery');
+/** Called once, before the page is drawn. All but the slideshow open after the animation, over the slideshow, which waits. */
+export function openView(view: Mode = 'slideshow') {
+	opening.set(view);
 	// However it was opened
 	galleryOpen.subscribe((open) => open && endOpening());
 	wallOpen.subscribe((open) => open && endOpening());
 	// Before the first photos, which wait for the animation too, so that none of them shows for a moment
-	if (willOpenOther)
+	if (view !== 'slideshow')
 		playSplash().then(() => {
-			if (!willOpenOther) return;
-			if (view === 'wall') return wallOpen.set(true);
-			videosOpen.set(view === 'videos');
-			galleryOpen.set(true);
+			const mode = get(opening);
+			if (mode && mode !== 'slideshow') openMode(mode);
 		});
 }
 
-export function openOtherView() {
-	const other = get(otherView);
-	endOpening();
-	if (other === 'gallery') galleryOpen.set(true);
+/** Goes directly to one of them. The slideshow starts as soon as its first photos are there. */
+export function chooseOpening(mode: Mode) {
+	if (mode === 'slideshow') opening.set(mode);
+	else openMode(mode);
 }

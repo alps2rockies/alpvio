@@ -1,6 +1,7 @@
 <script lang="ts">
 	import * as api from '$lib/index';
 	import { onMount, tick, untrack } from 'svelte';
+	import { MediaQuery } from 'svelte/reactivity';
 	import {
 		mdiArrowLeft,
 		mdiArrowUp,
@@ -25,6 +26,8 @@
 	import IndexLine from './index-line.svelte';
 	import IndexQuestion from './index-question.svelte';
 	import { galleryLayout, sizeForTile, sizeSteps, stepOf, tilesBetween } from '$lib/constants/gallery';
+	import { ONE_BUTTON } from '$lib/constants/modeButtons';
+	import { modes } from '$lib/modes';
 	import { galleryState, goBackTo, onStep, push, putAt, settled, stayInGallery, type Step } from '$lib/hooks/galleryHistory';
 	import { MAC_NOTCH, RED_MS, TRASH_MS } from '$lib/constants/pinch';
 	import { configStore } from '$lib/stores/config.store';
@@ -99,9 +102,10 @@
 	const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
 	const isNarrow = $derived(width <= 640);
 	const secondRow = $derived(isNarrow && (chosenCount > 0 || $inFavorites));
-	const hasButton = $derived(home || $configStore.hasVideos === true); // for the videos, see the quick settings
+	const oneButton = new MediaQuery(ONE_BUTTON);
+	const buttons = $derived((oneButton.current ? 1 : $modes.length) + 1); // at the top right, with the one of the menu
 	// The text about the cache is in the middle, unless the buttons at the right reach that far, in rem
-	const taken = $derived((isNarrow ? (hasButton ? 13.4 : 10.8) : (hasButton ? 6 : 3) + 13.2 + ($inFavorites ? 11.4 : 0) + (chosenCount ? 20.8 : 0)));
+	const taken = $derived(0.6 + buttons * (isNarrow ? 2.6 : 3) + (isNarrow ? 2.4 : 6.6 + ($inFavorites ? 11.4 : 0) + (chosenCount ? 20.8 : 0)));
 	const halfNotice = window.matchMedia('(hover: none) and (pointer: coarse)').matches ? 8.8 : 11.6; // half the width of that text
 	const crowded = $derived(isNarrow || width / 2 + halfNotice * rem > width - taken * rem);
 	const above = $derived(((secondRow ? 2.8 : 0) + 3.6) * rem);
@@ -1121,7 +1125,7 @@
 	id="gallery"
 	class="fixed inset-0 z-150 bg-frame-secondary text-frame-primary"
 	class:undo-line={$undoLineShown}
-	class:videos-button={hasButton}
+	style:--button-count={buttons}
 	class:index-line={indexLineShown}
 	aria-label="Gallery"
 >
@@ -1355,7 +1359,7 @@
 			onclick={toggleFavorites}
 		>
 			<Icon path={$inFavorites ? mdiHeart : mdiHeartOutline} size="1.4rem" ariaHidden />
-			{#if !isNarrow}<span>Favorites</span>{/if}
+			{#if !isNarrow && !(chosenCount && width <= 900)}<span>Favorites</span>{/if}
 		</button>
 	</header>
 	{#if notice || caching}
@@ -1403,12 +1407,9 @@
 <style>
 	#gallery {
 		--row: 3.6rem;
-		--buttons: calc(0.6rem + 3 * var(--button-step)); /* the room for those at the top right */
+		--buttons: calc(0.6rem + var(--button-count) * var(--button-step)); /* the room for those at the top right */
 		--undo-line: 0rem;
 		--index-line: calc(1.5rem + var(--undo-line));
-	}
-	#gallery.videos-button {
-		--buttons: calc(0.6rem + 4 * var(--button-step));
 	}
 	#gallery.undo-line {
 		--undo-line: 3.6rem;

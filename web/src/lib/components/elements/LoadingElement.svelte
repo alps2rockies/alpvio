@@ -1,14 +1,14 @@
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
-	import { mdiPlayBoxMultipleOutline } from '@mdi/js';
 	import Icon from './icon.svelte';
-	import { photoFolders } from '$lib/constants/icons';
-	import { endOpening, openOtherView, otherView } from '$lib/opening';
+	import { modes } from '$lib/modes';
+	import { chooseOpening, endOpening, opening, openingShown } from '$lib/opening';
 	import { CANVAS_HEIGHT, CANVAS_WIDTH, drawSplash, playSplash } from '$lib/splash';
 
 	let canvas: HTMLCanvasElement;
 
 	onMount(() => {
+		$openingShown = true;
 		playSplash();
 		const ctx = canvas.getContext('2d');
 		if (!ctx) return;
@@ -23,7 +23,9 @@
 	onDestroy(() => {
 		// Unless another one takes over, the slideshow has started
 		window.setTimeout(() => {
-			if ($otherView === 'gallery' && !document.getElementById('logo')) endOpening();
+			if (document.getElementById('logo')) return;
+			$openingShown = false;
+			if ($opening === 'slideshow') endOpening();
 		});
 	});
 </script>
@@ -38,34 +40,51 @@
 		height={CANVAS_HEIGHT}
 		aria-label="Loading"
 	></canvas>
-	{#if $otherView}
-		<button type="button" id="open-other" onclick={openOtherView}>
-			<Icon path={$otherView === 'gallery' ? photoFolders : mdiPlayBoxMultipleOutline} size="1.3rem" ariaHidden />
-			{$otherView === 'gallery' ? 'Open gallery' : 'Open slideshow'}
-		</button>
+	{#if $opening}
+		<div id="opening-modes" role="group" aria-label="Open">
+			{#each $modes as { mode, text, icon } (mode)}
+				<button
+					type="button"
+					class:current={mode === $opening}
+					aria-label={text}
+					title={text}
+					aria-current={mode === $opening}
+					onclick={() => chooseOpening(mode)}
+				>
+					<Icon path={icon} size="1.7rem" ariaHidden />
+				</button>
+			{/each}
+		</div>
 	{/if}
 </div>
 
 <style>
 	/* At the top of the screen, below the camera of a phone */
-	#open-other {
+	#opening-modes {
 		position: absolute;
 		left: 50%;
 		top: max(0.75rem, env(safe-area-inset-top, 0px) + 0.5rem);
 		z-index: 1;
 		display: flex;
-		align-items: center;
 		gap: 0.5rem;
-		padding: 0.6rem 1.1rem;
-		border-radius: 0.6rem;
-		color: var(--primary-color);
-		background: color-mix(in srgb, var(--primary-color) 14%, var(--secondary-color));
-		white-space: nowrap;
-		cursor: pointer;
 		pointer-events: auto;
 		translate: -50% 0;
 	}
-	#open-other:hover {
+	#opening-modes button {
+		display: grid;
+		place-items: center;
+		width: 2.8rem;
+		height: 2.8rem;
+		border-radius: 0.6rem;
+		color: var(--primary-color);
+		background: color-mix(in srgb, var(--primary-color) 14%, var(--secondary-color));
+		cursor: pointer;
+	}
+	#opening-modes button:hover {
 		background: color-mix(in srgb, var(--primary-color) 26%, var(--secondary-color));
+	}
+	#opening-modes button.current {
+		color: var(--secondary-color);
+		background: var(--primary-color);
 	}
 </style>

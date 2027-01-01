@@ -225,6 +225,14 @@ A question comes first for folders and selections. If a folder has files that th
 
 With a mouse, buttons show when you come close to them. On a touch screen, tap to show them.
 
+### Modes
+
+The buttons at the top right go to the [picture wall](#picture-wall), the slideshow, the folders of the [gallery](#gallery) and the [videos](#videos), always in
+this order. The one of the current mode is filled. The videos only have one if there are [video folders](#photo-and-video-folders).
+
+- **Phones and small windows** have a single button, which shows the current mode. Tap it for the next one, and quickly several times to skip some. Hold it for a list of all modes.
+- **While the opening picture shows,** the same buttons are at the top, on every screen. The filled one opens by itself, which **Open the app in** on the admin page sets. Press another one to go there directly.
+
 ### Slideshow
 
 | To do this | Mouse or keyboard | Touch |
@@ -234,7 +242,7 @@ With a mouse, buttons show when you come close to them. On a touch screen, tap t
 | Fewer or more photos | Ctrl and scroll wheel, up for fewer | Pinch, apart for fewer |
 | Open a photo | Click it | Press and hold it |
 | Open the [filter menu](#filter-menu) | Magnifying glass at the top left, or Alt | Magnifying glass |
-| Open the gallery, videos, [picture wall](#picture-wall) or quick settings | Buttons at the top right | The same |
+| Open another [mode](#modes) or the quick settings | Buttons at the top right | The same |
 
 - Tap once to show the symbols for back, pause and forward, except in the grid. A small pause symbol stays while the slideshow is paused.
 - Begin swipes away from the edge of the screen, where the swipes of the system begin.
@@ -306,8 +314,7 @@ screen says so. Of the videos, only the Default video source shows. Without one,
 
 ### Gallery
 
-The gallery button is left of the menu button. The photo stack with a play symbol in the same place, or 10 minutes without input,
-goes back to the slideshow. While the opening picture shows, a button at the top opens the other one instead.
+The button with the folders at the top right opens it, see [Modes](#modes). After 10 minutes without input, it goes back to the slideshow.
 
 - **Order:** the top shows the first folders of all sources in one list. If two have the same name, each shows its source. Folders come first, with the
   number of photos inside, then photos by file name. Sources that are turned off, and files the app can't show, are left out.
@@ -337,7 +344,7 @@ skipped, so you can start again. It uses at most half of **Photos processed at o
 
 ### Picture wall
 
-The button with pictures of different shapes at the top right opens it, and the same place then goes back to the slideshow. It shows every photo that the slideshow can play, in a mixed order that is new
+The button with pictures of different shapes at the top right opens it, see [Modes](#modes). It shows every photo that the slideshow can play, in a mixed order that is new
 each time, with the same sources, shield and filter. Videos are left out. The wall has no end: after the last photo, it starts again on the other side. A few photos therefore repeat on the screen.
 
 | To do this | Mouse or keyboard | Touch |
