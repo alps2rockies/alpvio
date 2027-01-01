@@ -255,9 +255,11 @@ It needs the access token but not the admin password.
 
 The magnifying glass at the top left sets what this screen shows. A dot on it means that a filter is on where you are.
 
-- **Search:** type part of a name. From the third character on, the results show while you type. Enter closes the menu, and also finds shorter names. The results open in the gallery, under the headings Photo Folders, Video Folders, Photos and Videos. Back returns to where you were.
+- **Search:** the box is ready to type in as soon as the menu opens. From the third character on, a list shows up to 7 names for each of Photo Folders, Video Folders, Photos and Videos, while what is on screen goes on. Without typing, the menu closes after 30 seconds.
+  - **A photo or video** opens over what is on screen. Closing it goes back there, however far you went with the arrows or how often you searched again: the slideshow goes on, a photo comes back, and a video goes on at the same second.
+  - **A folder** opens in the gallery at its real place, and Back goes up from there.
+  - **Enter or "Show all results"** opens all of them in the gallery, and also finds names shorter than 3 characters. Its tiles begin at up to 165 pixels wide at each search, whatever the size is elsewhere.
   - It looks through all photo and video sources that are on, wherever you start it. On the favorites page, it only looks through favorites, there also with "Show only".
-  - In the slideshow and on an open photo or video, it lists up to 7 names under each heading instead, while everything goes on. Choose one to open it, or press Enter or "Show all results" for the gallery.
   - Capitals and accents make no difference. With several words, all of them have to be in the name.
   - The name of a [favorite](#favorites) type in use, such as Travel, also finds everything marked with it.
   - With the shield on, it only looks in the default photo source and the default video source. Each heading shows up to 5,000, and a message says how many there are.
@@ -310,7 +312,7 @@ goes back to the slideshow. While the opening picture shows, a button at the top
   number of photos inside, then photos by file name. Sources that are turned off, and files the app can't show, are left out.
 - **Go up a folder:** the arrow or a name in the path at the top, Back, Backspace or Escape. On a touch screen, swipe left or right until the arrow is
   full, tap with two fingers, or pinch again at the smallest size. Escape and Back first close what is open.
-- **Size:** pinch, Ctrl and scroll wheel, + and -, or the slider at the bottom right. Each screen remembers it for up to 1,000 folders. Other folders use the size of the one above.
+- **Size:** pinch, Ctrl and scroll wheel, + and -, or the slider at the bottom right. Each screen remembers it for up to 1,000 folders, but not for search results. Other folders use the size of the one above.
 - **Names:** the "i" beside the slider, or I. On touch screens, the symbols for favorites and the trash cans go with them.
 - **Controls:** with a mouse, they hide 1.6 seconds after it stops, and the bar shows near the top. On a touch screen, the bar hides when you scroll down, and comes back when you scroll up or
   tap an empty spot. The slider and "i" show while you scroll. All of them stay while something is selected. The bar also stays while the

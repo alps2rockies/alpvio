@@ -6,12 +6,13 @@
 	import GridPage from '$lib/components/grid-page/grid-page.svelte';
 	import GalleryPage from '$lib/components/gallery-page/gallery-page.svelte';
 	import PhotoViewer from '$lib/components/elements/photo-viewer.svelte';
+	import VideoPlayer from '$lib/components/elements/video-player.svelte';
 	import TouchScreen from '$lib/components/elements/touch-screen.svelte';
 	import QuickSettings from '$lib/components/elements/quick-settings.svelte';
 	import TokenWarning from '$lib/components/elements/token-warning.svelte';
 	import { configStore } from '$lib/stores/config.store';
 	import { followGallery } from '$lib/hooks/galleryHistory';
-	import { colorsTried, galleryOpen, slideshowWaits, videosOpen } from '$lib/stores/viewer.store';
+	import { colorsTried, galleryOpen, slideshowWaits, videosOpen, viewedVideo } from '$lib/stores/viewer.store';
 	import { shieldPending } from '$lib/stores/shield.store';
 	import { clientIdentifierStore } from '$lib/stores/persist.store';
 	import { applyTheme, inGallery } from '$lib/hooks/useTheme';
@@ -124,6 +125,9 @@
 	{#key `${$configStore.defaultOnly} ${$configStore.defaultSource} ${$videosOpen && $configStore.defaultVideoSource} ${$videosOpen}`}
 		<GalleryPage />
 	{/key}
+{/if}
+{#if $viewedVideo}
+	<VideoPlayer />
 {/if}
 <TouchScreen />
 {#if $configStore.tokenMissing}

@@ -3,6 +3,7 @@
 	let volume = 1;
 	let muted = false;
 	let nameShown = $state(false);
+	let enteredFullscreen = false; // for the videos, so closing them ends that
 </script>
 
 <script lang="ts">
@@ -20,13 +21,14 @@
 	import { readable } from '$lib/hooks/readable';
 	import { galleryState, onStep } from '$lib/hooks/galleryHistory';
 	import { configStore } from '$lib/stores/config.store';
-	import { inFavorites, leftFullscreen, markChanged, namesHeld, searchOpen, videoControls, videoPlaying, videosLeaving, viewedVideo } from '$lib/stores/viewer.store';
+	import { chosenFound, galleryOpen, inFavorites, leftFullscreen, markChanged, namesHeld, searchOpen, videoControls, videoPlace, videoPlaying, videosLeaving, viewedVideo, type ViewedVideo } from '$lib/stores/viewer.store';
 
 	const CONTROLS_MS = 2500; // without any movement of the mouse, or after a tap
 	const SKIP = 5; // seconds, with the arrow keys
 	const LOUDER = 0.1;
 	const BAR_KEYS = [' ', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'm']; // these show the bar
 	const NOTE_MS = 6000;
+	const IDLE_MS = 10 * 60000; // without any input while it is paused, the slideshow behind it goes on
 
 	let video: HTMLVideoElement;
 	let format: (VideoFormat & { url: string }) | undefined = $state.raw();
@@ -47,21 +49,22 @@
 	const close = () => ($viewedVideo = undefined);
 
 	$effect(() => {
-		const id = $viewedVideo?.id;
-		if (id) untrack(() => load(id));
+		const video = $viewedVideo;
+		if (video) untrack(() => load(video));
 	});
 	const isOld = (id: string) => $viewedVideo?.id !== id;
 
-	async function load(id: string) {
+	async function load({ id, at: from = 0, paused: waits = false }: ViewedVideo) {
 		format = around = mark = undefined;
 		message = note = '';
 		failedAt = -Infinity;
 		stop();
 		wheelTo = undefined;
-		at = length = 0;
+		at = from;
+		length = 0;
 		blocked = halted = false;
 		if (touch) showControls();
-		api.getPhotoAround(id, $searchOpen || ($inFavorites ? 'favorites' : 'folder'), true).then(
+		api.getPhotoAround(id, $chosenFound?.search || $searchOpen || ($inFavorites ? 'favorites' : 'folder'), true).then(
 			(found) => {
 				if (isOld(id)) return;
 				around = found;
@@ -69,10 +72,10 @@
 			},
 			(err) => console.warn('No other videos:', err)
 		);
-		await start(id);
+		await start(id, from, waits);
 	}
 
-	async function start(id: string, from = 0) {
+	async function start(id: string, from = 0, waits = false) {
 		try {
 			const found = await api.getVideo(id);
 			if (isOld(id)) return;
@@ -84,6 +87,7 @@
 			if (!canHear(found)) say("The sound of this video can't play on this device.");
 			video.src = found.url;
 			if (from) video.currentTime = from;
+			if (waits) return void (halted = true);
 			await video.play();
 		} catch (err) {
 			// Safari can ask for another tap on its play button first, and the next video ends the wait for this one
@@ -211,6 +215,7 @@
 
 	function onPointer(event: PointerEvent) {
 		if (event.type === 'pointerdown') onlyShows = event.pointerType === 'touch' && !(touch && shows('top'));
+		waitIdle();
 		if (event.pointerType === 'touch') {
 			touch = true;
 			return showControls();
@@ -247,7 +252,6 @@
 	let loud = $state(volume);
 	let sliding = false; // a finger or the mouse is on a slider
 	let isFullscreen = $state(!!document.fullscreenElement);
-	let enteredFullscreen = false; // for this video, so closing it ends that
 	let onlyShows = false; // a tap that brings the buttons back must not press the one that appears under it
 
 	function onTap(event: MouseEvent) {
@@ -341,6 +345,7 @@
 
 	// All keys are for the video, and not for the gallery or the slideshow behind it
 	function onKey(event: KeyboardEvent) {
+		waitIdle();
 		if (event.ctrlKey || event.altKey || event.metaKey) return;
 		const at = event.target as Element | null;
 		if (at?.closest?.('[data-quick-settings], [data-deleted-photos], input, select')) return;
@@ -381,6 +386,8 @@
 	onMount(() => {
 		video.volume = volume;
 		video.muted = muted;
+		videoPlace.read = () => ({ at: video.currentTime, paused: halted });
+		waitIdle();
 		window.addEventListener('keydown', onKey, true);
 		document.addEventListener('fullscreenchange', onFullscreen);
 		video.addEventListener('enterpictureinpicture', () => (floating = true));
@@ -392,14 +399,26 @@
 		return () => {
 			window.removeEventListener('keydown', onKey, true);
 			stopSteps();
-			for (const timer of [controlsTimer, noteTimer, givenTimer]) window.clearTimeout(timer);
+			for (const timer of [controlsTimer, noteTimer, givenTimer, idleTimer]) window.clearTimeout(timer);
 			$videoPlaying = false;
 			document.removeEventListener('fullscreenchange', onFullscreen);
 			if (document.pictureInPictureElement === video) document.exitPictureInPicture().catch(() => {});
-			if (enteredFullscreen && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+			// A photo that was chosen over it stays in full screen, and so does this one when it comes back
+			if (!$chosenFound) {
+				if (enteredFullscreen && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+				enteredFullscreen = false;
+			}
+			videoPlace.read = undefined;
 			stop();
 		};
 	});
+
+	// The gallery has a time like this of its own
+	let idleTimer: number | undefined;
+	function waitIdle() {
+		window.clearTimeout(idleTimer);
+		if (!$galleryOpen) idleTimer = window.setTimeout(() => ($videoPlaying ? waitIdle() : close()), IDLE_MS);
+	}
 
 	const keepFocus = (event: MouseEvent) => event.preventDefault();
 </script>

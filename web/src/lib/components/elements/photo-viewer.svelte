@@ -17,7 +17,7 @@
 	import { configStore } from '$lib/stores/config.store';
 	import { authSecretStore, clientIdentifierStore, playDelayStore, playKenBurnsStore, playTransitionStore } from '$lib/stores/persist.store';
 	import { shieldPending } from '$lib/stores/shield.store';
-	import { deleteProblem, galleryOpen, markChanged, inFavorites, namesHeld, photoWanted, playingPhotos, removedPhotos, searchOpen, videoControls, viewedPhoto, viewedVideo, wheelTaken, type ViewedPhoto } from '$lib/stores/viewer.store';
+	import { chosenFound, deleteProblem, fileWanted, galleryOpen, markChanged, inFavorites, namesHeld, playingPhotos, removedPhotos, searchOpen, videoControls, videoPlace, videosLeaving, viewedPhoto, viewedVideo, wheelTaken, type Found, type ViewedPhoto } from '$lib/stores/viewer.store';
 
 	const LONG_PRESS_MS = 500;
 	const LONG_PRESS_MOVE = 10; // in pixels. More is not a press but a swipe.
@@ -123,7 +123,7 @@
 	let preview: Preview | undefined = $state.raw(); // a small copy, over the photo that is open
 	let position = $state(''); // such as 37 of 412
 
-	const lookAround = (id: string) => api.getPhotoAround(id, !$galleryOpen ? 'filter' : $searchOpen || ($inFavorites ? 'favorites' : 'folder'));
+	const lookAround = (id: string) => api.getPhotoAround(id, $chosenFound?.search || (!$galleryOpen ? 'filter' : $searchOpen || ($inFavorites ? 'favorites' : 'folder')));
 
 	let mark: string | undefined = $state(); // the type of favorite that it is or empty for none, once it is known
 
@@ -222,26 +222,72 @@
 		});
 	}
 
-	// One that was chosen by its name grows from the middle
+	// A photo or video that was chosen by its name opens over what is on screen. A photo grows from the middle.
 	$effect(() => {
-		const id = $photoWanted;
-		if (id) untrack(() => openWanted(id));
+		const wanted = $fileWanted;
+		if (wanted) untrack(() => openFound(wanted));
 	});
 
-	async function openWanted(id: string) {
-		$photoWanted = '';
-		const list = $searchOpen;
+	async function openFound(wanted: { found: Found; search: string }) {
+		const { found, search } = wanted;
+		const { id, name } = found;
+		if (found.video) {
+			$fileWanted = undefined;
+			return takeOver(search, () => ($viewedVideo = { id, name }));
+		}
+		const overGallery = $galleryOpen;
 		try {
 			const { url, ratio } = await loadCopy(id, '&size=800');
-			if ($viewedPhoto || $viewedVideo || $searchOpen !== list) return URL.revokeObjectURL(url);
+			// Another one was chosen, or the gallery was opened or closed meanwhile
+			if ($fileWanted !== wanted || $galleryOpen !== overGallery) return URL.revokeObjectURL(url);
 			const [w, h] = [window.innerWidth / 3, window.innerHeight / 3];
-			const from = { left: w, top: h, width: w, height: h };
-			open({ id, src: url, ratio, from });
-			wantedCopy = url;
+			takeOver(search, () => {
+				open({ id, src: url, ratio, from: { left: w, top: h, width: w, height: h } });
+				wantedCopy = url;
+			});
 		} catch (err) {
-			$deleteProblem = (err as Error).message;
+			if ($fileWanted === wanted) $deleteProblem = (err as Error).message;
+		} finally {
+			if ($fileWanted === wanted) $fileWanted = undefined;
 		}
 	}
+
+	/** Closing it goes back to where the first one was chosen, also after several searches */
+	function takeOver(search: string, show: () => void) {
+		$chosenFound = { search, back: $chosenFound?.back ?? wayBack() };
+		if ($viewedPhoto) close();
+		$viewedVideo = undefined;
+		show();
+	}
+
+	let kept: Copy | undefined; // of the photo that comes back
+
+	function wayBack() {
+		if ($viewedVideo) {
+			const video = { ...$viewedVideo, ...videoPlace.read?.() };
+			return () => {
+				if (!$videosLeaving.has(video.id)) $viewedVideo = video;
+			};
+		}
+		const photo = $viewedPhoto;
+		if (!photo) return () => {};
+		const playing = $playingPhotos;
+		const from = { ...box }; // it is there at once
+		const copy = (kept = shown);
+		return () => {
+			if ($removedPhotos.has(photo.id)) return;
+			kept = undefined;
+			open({ ...photo, src: copy?.url ?? photo.src, from });
+			if (copy) show(copy);
+			$playingPhotos = playing;
+		};
+	}
+
+	$effect(() => {
+		if ($chosenFound || !kept) return;
+		URL.revokeObjectURL(kept.url); // it didn't come back
+		kept = undefined;
+	});
 	let wantedCopy = ''; // is freed when the photo closes
 
 	function close() {
@@ -259,9 +305,10 @@
 		original = undefined;
 		window.clearTimeout(idleTimer);
 		const urls = [Promise.resolve(shown), ...loaded.values()];
+		const stays = kept;
 		loaded.clear();
 		// The photo still fades out
-		for (const copy of urls) copy.then((x) => x && window.setTimeout(() => URL.revokeObjectURL(x.url), 1000), () => {});
+		for (const copy of urls) copy.then((x) => x && x !== stays && window.setTimeout(() => URL.revokeObjectURL(x.url), 1000), () => {});
 	}
 
 	// A right click closes it from outside
@@ -1254,6 +1301,8 @@
 		untrack(() => {
 			const changed = shield !== shieldBefore;
 			shieldBefore = shield;
+			// What was open before may be hidden now, so it doesn't come back
+			if (pending || changed) $chosenFound = $fileWanted = $viewedVideo = undefined;
 			const photo = $viewedPhoto;
 			if (!photo) return;
 			if (pending) hidden = true;
@@ -1288,7 +1337,7 @@
 	// Only for a long press. In here, a right click opens the menu of the browser, as on any page.
 	function onContextMenu(event: MouseEvent) {
 		if (press.type !== 'touch') return;
-		if ($viewedPhoto || isHeld(event)) return event.preventDefault();
+		if ($viewedPhoto || $viewedVideo || isHeld(event)) return event.preventDefault();
 		if (inMenu(event)) return;
 		const photo = photoAt(event.clientX, event.clientY);
 		if (!photo) return;
@@ -1307,9 +1356,9 @@
 		stopPress();
 		const { pointerType: type, clientX: x, clientY: y } = event;
 		// A press that closes the large view or the quick menu does nothing else
-		const opens = event.isPrimary && !$viewedPhoto && !inMenu(event) && !document.getElementById('quick-settings');
+		const opens = event.isPrimary && !$viewedPhoto && !$viewedVideo && !inMenu(event) && !document.getElementById('quick-settings');
 		press = { type, x, y, opens };
-		if (type !== 'touch' || !event.isPrimary || $viewedPhoto || inMenu(event) || isHeld(event)) return;
+		if (type !== 'touch' || !event.isPrimary || $viewedPhoto || $viewedVideo || inMenu(event) || isHeld(event)) return;
 		pressTimer = window.setTimeout(() => {
 			const photo = photoAt(x, y);
 			if (photo) open(photo);
@@ -1393,7 +1442,7 @@
 		// Last, so that clicks that others have used don't arrive
 		window.addEventListener('click', onPhotoClick);
 		const stopSteps = onStep(() => {
-			if ($viewedPhoto && $galleryOpen && !galleryState().photo) close();
+			if ($viewedPhoto && ($galleryOpen || $chosenFound) && !galleryState().photo) close();
 		});
 		return () => {
 			for (const name of inputs) window.removeEventListener(name, onInput, true);
