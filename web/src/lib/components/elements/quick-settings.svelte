@@ -711,7 +711,7 @@
 	});
 </script>
 
-{#snippet checkbox(key: 'imageZoom' | 'imagePan' | 'imageFill', text: string, disabled = false)}
+{#snippet checkbox(key: 'imageZoom' | 'imagePan' | 'imageFill' | 'wallMotion', text: string, disabled = false)}
 	<label class="flex items-center gap-3" class:opacity-50={disabled}>
 		<input
 			class="size-5"
@@ -902,7 +902,10 @@
 				</StepSlider>
 				{@render frameShapes()}
 				{@render borderSizes()}
-				<div>{@render checkbox('imageFill', 'Fill')}</div>
+				<div class="flex flex-wrap gap-6">
+					{@render checkbox('imageFill', 'Fill')}
+					{@render checkbox('wallMotion', 'Ken Burns')}
+				</div>
 			{:else if !$galleryOpen}
 			<label class="row">
 				Layout

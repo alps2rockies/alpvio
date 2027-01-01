@@ -7,8 +7,15 @@ import { authSecretStore, clientIdentifierStore } from '$lib/stores/persist.stor
 import { get } from 'svelte/store';
 
 const DOWNLOADS = 5; // at once. Browsers open 6 connections, and one stays free for the rest.
-const INCOMPLETE_MS = 700; // until a block is asked for again whose copies the server still makes
+const INCOMPLETE_MS = 700; // until a block is asked for again whose copies the server still makes, and longer each time
+const INCOMPLETE_MOST_MS = 4000;
+const VIDEO_DOWNLOADS = 2; // at once, because the server may have to read them first
+const VIDEO_COPY = 800; // the largest picture of a video
+const MARK_PART = 0.3; // of the shorter side of a frame, for the play mark of a video
+const MARK_MOST = 64; // pixels of the page
+const MARK_SHEET = 64; // smaller pictures have no room for it
 const RETRY_MS = 8000; // after an error
+const UNREADABLE_MS = 600_000; // for a file that the server can't read
 const LARGE_BYTES = 2000 * 1500 * 4; // about, for the largest copy, until it is known
 const EMPTY = 'rgb(128 128 128 / 18%)'; // a place whose photo isn't there yet
 
@@ -20,6 +27,7 @@ export interface View {
 	width: number;
 	height: number;
 	density: number;
+	detail?: number; // the size that the copies are chosen for, if it isn't the one of the pictures
 }
 
 interface Block {
@@ -29,6 +37,7 @@ interface Block {
 	picture?: HTMLCanvasElement; // the photos in their frames with the borders
 	look?: string; // the settings that it was drawn for
 	again: number; // when it is asked for again, or Infinity if it is complete
+	tries?: number;
 }
 
 interface Photo {
@@ -40,6 +49,7 @@ interface Photo {
 interface Job {
 	key: string;
 	bytes: number;
+	video?: boolean;
 	isReady: () => boolean;
 	load: () => Promise<void>;
 }
@@ -61,6 +71,7 @@ export class WallImages {
 	private photos = new Map<string, Photo>();
 	private jobs: Job[] = [];
 	private loading = new Set<string>();
+	private loadingVideos = 0;
 	private ended = false;
 	private look = '';
 	private empty = new Map<string, HTMLCanvasElement>();
@@ -69,6 +80,7 @@ export class WallImages {
 
 	constructor(
 		private wall: Wall,
+		private videos: ReadonlySet<string>,
 		private settings: ClientSettingsDto,
 		private density: number,
 		private budget: number, // for the pictures in memory, in bytes
@@ -92,8 +104,9 @@ export class WallImages {
 	}
 
 	/** After photos were added or deleted */
-	setWall(wall: Wall, changed?: number[]) {
+	setWall(wall: Wall, videos: ReadonlySet<string>, changed?: number[]) {
 		const moved = wall !== this.wall || !changed;
+		this.videos = videos;
 		this.wall = wall;
 		this.changes++;
 		if (moved) this.blocks.clear();
@@ -135,7 +148,8 @@ export class WallImages {
 	/** Loads what this view needs, and lets go of what is far away. `toX` and `toY` are where it moves, in screens. */
 	want(view: View, toX = 0, toY = 0) {
 		const frame = this.frameOf(view);
-		const sheet = sheetFor(view.size * view.density);
+		const size = (view.detail ?? view.size) * view.density;
+		const sheet = sheetFor(size);
 		const here = this.areaOf(view, frame);
 		const near = this.areaOf(view, frame, 1, 2 * toX, 2 * toY);
 		const jobs = new Map<string, Job>();
@@ -153,7 +167,7 @@ export class WallImages {
 			if (sheet > SHEET_SIZES[0]) add(this.blocksIn(here, SHEET_SIZES[0], view));
 			add(this.blocksIn(near, sheet, view));
 		} else {
-			const copy = photoCopy(view.size * view.density);
+			const copy = photoCopy(size);
 			add(this.photosIn(here, copy, view));
 			add(this.blocksIn(here, 128, view));
 			add(this.photosIn(near, copy, view));
@@ -181,16 +195,20 @@ export class WallImages {
 		});
 	}
 
-	private photosIn(area: Area, copy: number, view: View) {
+	private copyOf = (id: string, copy: number) => (this.videos.has(id) ? Math.min(copy || VIDEO_COPY, VIDEO_COPY) : copy);
+
+	private photosIn(area: Area, wanted: number, view: View) {
 		return this.placesIn(area, 1, view).map(([column, row]): Job => {
 			const id = this.wall.cells[this.wall.index(column, row)];
+			const video = this.videos.has(id);
+			const copy = this.copyOf(id, wanted);
 			const key = `${id} ${copy}`;
 			const isReady = () => {
 				const photo = this.photos.get(key);
 				return !!photo && performance.now() < photo.again;
 			};
 			const bytes = this.photos.get(key)?.bytes || (copy ? copy * copy * 3 : LARGE_BYTES);
-			return { key, bytes, isReady, load: () => this.loadPhoto(key, id, copy) };
+			return { key, bytes, video, isReady, load: () => this.loadPhoto(key, id, copy) };
 		});
 	}
 
@@ -209,9 +227,12 @@ export class WallImages {
 		for (const job of this.jobs) {
 			if (this.loading.size >= DOWNLOADS) return;
 			if (this.loading.has(job.key) || job.isReady()) continue;
+			if (job.video && this.loadingVideos >= VIDEO_DOWNLOADS) continue;
 			this.loading.add(job.key);
+			if (job.video) this.loadingVideos++;
 			job.load().finally(() => {
 				this.loading.delete(job.key);
+				if (job.video) this.loadingVideos--;
 				if (this.ended) return;
 				this.onchange();
 				this.next();
@@ -240,13 +261,15 @@ export class WallImages {
 				if (!res.ok) throw new Error(`status ${res.status}`);
 				const data = await res.arrayBuffer();
 				const ratios = new Float32Array(data.slice(0, 4 * photos.length));
-				const again = ratios.includes(0) ? performance.now() + INCOMPLETE_MS : Infinity;
 				const before = block;
-				block = { sheet, ratios, again, data: new Blob([data.slice(4 * photos.length)], { type: 'image/jpeg' }) };
+				const tries = (before?.tries ?? 0) + 1;
+				const wait = Math.min(INCOMPLETE_MOST_MS, INCOMPLETE_MS * 1.4 ** (tries - 1));
+				const again = ratios.includes(0) ? performance.now() + wait : Infinity;
+				block = { sheet, ratios, again, tries, data: new Blob([data.slice(4 * photos.length)], { type: 'image/jpeg' }) };
 				block.picture = before?.picture; // until the new one is drawn
 			}
 			const look = this.look;
-			const picture = await this.drawBlock(block);
+			const picture = await this.drawBlock(block, x, y);
 			// Some of its photos were deleted meanwhile
 			if (this.ended || changes !== this.changes) return;
 			this.blocks.set(key, { ...block, picture, look });
@@ -258,7 +281,7 @@ export class WallImages {
 		}
 	}
 
-	private async drawBlock({ sheet, data, ratios }: Block) {
+	private async drawBlock({ sheet, data, ratios }: Block, x: number, y: number) {
 		const { width, height, across, down } = this.sheetFrame(sheet);
 		const side = blockSide(sheet);
 		const image = data?.size ? await createImageBitmap(data) : undefined;
@@ -274,6 +297,8 @@ export class WallImages {
 			if (ratios[i] > 0 && image) {
 				const [w, h] = fitted(ratios[i], sheet);
 				this.place(ctx, image, column * sheet, row * sheet, w, h, ...place);
+				const id = this.wall.cells[this.wall.index(x * side + column, y * side + row)];
+				if (sheet >= MARK_SHEET && this.videos.has(id)) this.markVideo(ctx, 1, ...place);
 			} else {
 				ctx.fillStyle = EMPTY;
 				ctx.fillRect(...place);
@@ -284,10 +309,16 @@ export class WallImages {
 	}
 
 	private async loadPhoto(key: string, id: string, copy: number) {
+		let wait = RETRY_MS;
 		try {
-			const res = await fetch(api.getAssetStreamUrl(id, get(clientIdentifierStore)) + (copy ? `&size=${copy}` : ''), {
+			const client = get(clientIdentifierStore);
+			const address = this.videos.has(id)
+				? `/api/Video/${encodeURIComponent(id)}/Preview?clientIdentifier=${encodeURIComponent(client)}&size=${copy > 400 ? VIDEO_COPY : 400}`
+				: api.getAssetStreamUrl(id, client) + (copy ? `&size=${copy}` : '');
+			const res = await fetch(address, {
 				headers: this.headers()
 			});
+			if (res.status === 415) wait = UNREADABLE_MS;
 			if (!res.ok) throw new Error(`status ${res.status}`);
 			let image = await createImageBitmap(await res.blob());
 			const longest = Math.max(image.width, image.height);
@@ -302,7 +333,7 @@ export class WallImages {
 			this.photos.set(key, { image, bytes: image.width * image.height * 4, again: Infinity });
 		} catch (err) {
 			console.warn(`Photo ${id}:`, err);
-			this.photos.set(key, { bytes: 0, again: performance.now() + RETRY_MS });
+			this.photos.set(key, { bytes: 0, again: performance.now() + wait });
 		}
 	}
 
@@ -344,28 +375,55 @@ export class WallImages {
 		}
 	}
 
-	/** Draws the wall in pixels of the screen. Returns whether everything on it is there. */
-	draw(ctx: CanvasRenderingContext2D, view: View) {
+	/** The symbol of a video, in the middle of its frame */
+	private markVideo(ctx: CanvasRenderingContext2D, density: number, x: number, y: number, width: number, height: number) {
+		const radius = Math.min(MARK_MOST * density, Math.min(width, height) * MARK_PART) / 2;
+		const [left, top] = [x + width / 2, y + height / 2];
+		ctx.fillStyle = 'rgb(0 0 0 / 55%)';
+		ctx.beginPath();
+		ctx.arc(left, top, radius, 0, 2 * Math.PI);
+		ctx.fill();
+		ctx.fillStyle = '#fff';
+		ctx.beginPath();
+		ctx.moveTo(left - 0.3 * radius, top - 0.5 * radius);
+		ctx.lineTo(left + 0.55 * radius, top);
+		ctx.lineTo(left - 0.3 * radius, top + 0.5 * radius);
+		ctx.fill();
+	}
+
+	/**
+	 * Draws the wall in pixels of the screen. Returns whether everything on it is there. With `between`, pictures can also
+	 * be between two pixels, or a slow movement would go in steps. `quick` is for slow devices.
+	 */
+	draw(ctx: CanvasRenderingContext2D, view: View, between = false, quick = false) {
 		const { density } = view;
 		const frame = this.frameOf(view);
 		const [across, down] = [frame.across * density, frame.down * density];
 		const left = (view.width * density) / 2 - view.x * across;
 		const top = (view.height * density) / 2 - view.y * down;
 		const area = this.areaOf(view, frame);
-		const sheet = sheetFor(view.size * density);
+		const detail = (view.detail ?? view.size) * density;
+		const sheet = sheetFor(detail);
 		let complete = true;
 		ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
-		ctx.imageSmoothingQuality = 'medium';
+		// The quick one is as good, unless a copy is much larger than its place
+		ctx.imageSmoothingQuality = quick && detail <= 800 ? 'low' : 'medium';
 		const side = sheet ? blockSide(sheet) : 1;
 		for (let row = Math.floor(area.top / side); row * side < area.bottom; row++) {
 			for (let column = Math.floor(area.left / side); column * side < area.right; column++) {
 				const [x, y] = [left + column * side * across, top + row * side * down];
 				if (!sheet) {
 					const [w, h] = [frame.width * density, frame.height * density];
-					complete = this.drawPhoto(ctx, column, row, photoCopy(view.size * density), x, y, w, h) && complete;
+					complete = this.drawPhoto(ctx, column, row, photoCopy(detail), x, y, w, h, density) && complete;
 					continue;
 				}
-				// Whole pixels, so that there is no gap between two blocks
+				if (between) {
+					// A little too large, so that there is no gap between two blocks
+					const [w, h] = [side * across + 0.6, side * down + 0.6];
+					complete = this.drawBlocks(ctx, column, row, sheet, x, y, w, h) && complete;
+					continue;
+				}
+				// Whole pixels, for the same reason
 				const [fromX, fromY] = [Math.round(x), Math.round(y)];
 				const [toX, toY] = [Math.round(x + side * across), Math.round(y + side * down)];
 				complete = this.drawBlocks(ctx, column, row, sheet, fromX, fromY, toX - fromX, toY - fromY) && complete;
@@ -436,6 +494,7 @@ export class WallImages {
 
 	private photoOf(id: string, copy: number) {
 		// The next larger one, or else the largest of the smaller ones
+		copy = this.copyOf(id, copy);
 		const at = PHOTO_SIZES.indexOf(copy);
 		for (const wanted of [...PHOTO_SIZES.slice(at), ...PHOTO_SIZES.slice(0, at).reverse()]) {
 			const image = this.photos.get(`${id} ${wanted}`)?.image;
@@ -444,12 +503,13 @@ export class WallImages {
 	}
 
 	private drawPhoto(
-		ctx: CanvasRenderingContext2D, column: number, row: number, copy: number, x: number, y: number, width: number, height: number
+		ctx: CanvasRenderingContext2D, column: number, row: number, copy: number, x: number, y: number, width: number, height: number, density: number
 	) {
 		const id = this.wall.cells[this.wall.index(column, row)];
 		const found = this.photoOf(id, copy);
 		if (found) {
 			this.place(ctx, found.image, 0, 0, found.image.width, found.image.height, x, y, width, height);
+			if (this.videos.has(id)) this.markVideo(ctx, density, x, y, width, height);
 			return found.sharp;
 		}
 		const small = this.smallPicture(column, row);

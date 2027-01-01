@@ -278,6 +278,7 @@ The magnifying glass at the top left sets what this screen shows. A dot on it me
   - The arrows of an open photo go through the photos that were found, and those of a video through the videos. You can mark both together, but not delete them together.
 - **The button left of the search box** is [the shield](#the-shield), which only shows the default source. It is red while it is off.
 - **Show only** has a switch for each type of [favorites](#favorites) that something in the sources of this screen has, in the slideshow, on the picture wall and on the favorites page. See [Filter by type](#filter-by-type).
+- **Include videos** mixes the videos into the [picture wall](#picture-wall). The switch is there on the wall, if there are [video folders](#photo-and-video-folders) to show.
 - **Deleted media** is there if there is something to [put back](#delete-photos-and-videos).
 
 ### The shield
@@ -348,7 +349,7 @@ skipped, so you can start again. It uses at most half of **Photos processed at o
 ### Picture wall
 
 The button with pictures of different shapes at the top right opens it, see [Modes](#modes). It shows every photo that the slideshow can play, in a mixed order that is new
-each time, with the same sources, shield and filter. Videos are left out. The wall has no end: after the last photo, it starts again on the other side. A few photos therefore repeat on the screen.
+each time, with the same sources, shield and filter. The wall has no end: after the last photo, it starts again on the other side. A few photos therefore repeat on the screen.
 
 | To do this | Mouse or keyboard | Touch |
 | --- | --- | --- |
@@ -360,6 +361,10 @@ each time, with the same sources, shield and filter. Videos are left out. The wa
 - The quick settings have the picture size, frame shape, border size and fill. The last three are shared with the slideshow. Turn on Fill for a wall without empty space beside upright photos.
 - Borders get thinner together with small pictures.
 - The first time, the server makes a tiny copy of each photo, so places can stay empty for a while. [Indexing](#index-folders) makes them before. They take about 5 KB for each photo, in `wall.db` in the cache folder, and at most a tenth of **Max cache size**.
+- **Videos** join in with **Include videos** in the [filter menu](#filter-menu), as still pictures with a play mark. Opening one plays it, and its arrows go through its folder. The shield and "Show only"
+  apply to them too. The server makes their pictures after those of the photos, two at a time. They are at most 800 pixels large, so they look softer in the largest sizes.
+- **Ken Burns** in the quick settings lets the wall drift slowly, with changing directions and a gentle zoom of up to 10%. It stops while you use the wall, goes on after 5 seconds without input, and waits while a
+  photo or video is open. On a device that is too slow, it does without the zoom and then draws fewer frames. New pictures load all the time, so your disks may not go to sleep.
 - New photos take empty or repeated places within a few minutes, without moving the others.
 
 ### Videos
@@ -415,7 +420,7 @@ Before you go back to an older version, copy `favorites.json`. The first mark yo
 
 Turn on types in the [filter menu](#filter-menu) for one screen, or under "Show only" on the admin page. With all of them off, everything shows.
 
-- **The menu** only lists types that at least one photo has, or on the favorites page of the videos, one video. Photos inside of marked folders count, and with the shield on, only the default source does.
+- **The menu** only lists types that at least one photo has, or on the favorites page of the videos, one video. On a picture wall with videos, both count. Photos inside of marked folders count, and with the shield on, only the default source does.
   A type that is on without a match stays there with "None here" until you turn it off. The list is up to date each time you open the menu. The admin page always lists all types in use.
 - **The slideshow** plays the photos of these types and those inside of folders marked with them, each once before any repeats, unless a grid has more frames. Changes show at once on that screen,
   and within a minute on others. If nothing matches, all photos play, or all of the default source with the shield on.
@@ -527,6 +532,8 @@ The admin page is the easiest way to change settings. They are stored in `/confi
 | `gallerySize` | `8` | 2 to 24, the number of photos along the longer side of the screen, at "All folders" and in folders without a size of their own. Small screens show fewer: phones at most 5 along their shorter side, others as many as are at least 98 pixels wide |
 | `wallSize` | `160` | 10 to 1500, the longer side of a picture on the [picture wall](#picture-wall) in pixels |
 | `galleryNames` | `true` | Shows the names of folders and photos in the gallery |
+| `wallVideos` | `false` | Mixes the videos into the picture wall |
+| `wallMotion` | `false` | Ken Burns: the picture wall moves slowly by itself |
 | `favoritesFlat` | `false` | Shows all photos in the [favorites](#favorites), without their folders |
 | `favoriteTypes` | `["favorite", "jewelry", "landscape", "transportation"]` | The one to seven [types of favorites](#favorites) in use, also `architecture`, `animals`, `events`, `food`, `macro`, `party`, `portraits`, `travel` and `shoes` (Fashion) |
 | `favoriteOrder` | `[]` | The order of the types, or the one above if empty. Types that are missing come last |
