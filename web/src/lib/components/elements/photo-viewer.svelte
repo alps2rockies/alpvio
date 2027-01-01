@@ -1,19 +1,22 @@
 <script lang="ts">
 	import * as api from '$lib/index';
 	import { onMount, tick, untrack } from 'svelte';
-	import { mdiChevronLeft, mdiChevronRight, mdiClose, mdiImageMove, mdiInformationVariant, mdiPause, mdiPlay, mdiTrashCanOutline } from '@mdi/js';
+	import { mdiChevronLeft, mdiChevronRight, mdiClose, mdiImageMove, mdiInformationVariant, mdiPause, mdiPlay, } from '@mdi/js';
 	import DeletedPhotos from './deleted-photos.svelte';
 	import Mark from './mark.svelte';
+	import MarkFlight, { FLIGHT_MS } from './mark-flight.svelte';
+	import TrashCanIcon from './trash-can.svelte';
 	import { markLabel, nextMark, typeOfKey, type FavoriteType } from '$lib/constants/favorites';
 	import PlayMenu from './play-menu.svelte';
 	import Icon from './icon.svelte';
 	import { cubicOut } from 'svelte/easing';
 	import { fade } from 'svelte/transition';
+	import { TrashCan } from '$lib/hooks/trashCan.svelte';
 	import { readable } from '$lib/hooks/readable';
 	import { galleryState, onStep } from '$lib/hooks/galleryHistory';
 	import { isNear, isNearTop } from '$lib/constants/near';
 	import { pickPlay, PLAY_MS, playDelays, playedMove, playFrames, playTransitions, wander, WHOLE, type PlayKind } from '$lib/constants/play';
-	import { isMouseWheel, MAC_NOTCH, RED_MS, TRASH_MS, wheelClicks, WHEEL_CLOSES, WHEEL_PAUSE_MS, WHEEL_ROW_MS } from '$lib/constants/pinch';
+	import { isMouseWheel, MAC_NOTCH, RED_MS, wheelClicks, WHEEL_CLOSES, WHEEL_PAUSE_MS, WHEEL_ROW_MS } from '$lib/constants/pinch';
 	import { configStore } from '$lib/stores/config.store';
 	import { authSecretStore, clientIdentifierStore, playDelayStore, playKenBurnsStore, playTransitionStore } from '$lib/stores/persist.store';
 	import { shieldPending } from '$lib/stores/shield.store';
@@ -142,14 +145,14 @@
 		if (!photo || $viewedPhoto !== photo || mark === undefined || invisible) return;
 		const before = mark;
 		const now = (mark = choose(before));
-		flashMark(!!now);
+		flashMark(now, before);
 		try {
 			await api.markFavorites([], [photo.id], now);
 			$markChanged = { photo: photo.id, mark: now };
 		} catch (err) {
 			if ($viewedPhoto !== photo || mark !== now) return;
 			mark = before;
-			flash = undefined;
+			endFlash();
 			say((err as Error).message);
 		}
 	}
@@ -157,11 +160,18 @@
 	// It shows for a moment when a key has changed it, and is in its color after it was given
 	let flash: 'on' | 'off' | undefined = $state();
 	let flashTimer: number | undefined;
+	// Before that, it forms in the middle of the screen and flies into its button, which shows the old one until then
+	let flight: { mark: string; before: string } | undefined = $state.raw();
 
-	function flashMark(on: boolean) {
-		flash = on ? 'on' : 'off';
+	function flashMark(now: string, before: string) {
+		flash = now ? 'on' : 'off';
+		flight = now && !still ? { mark: now, before: flight?.before ?? before } : undefined;
 		window.clearTimeout(flashTimer);
-		flashTimer = window.setTimeout(() => (flash = undefined), RED_MS);
+		flashTimer = window.setTimeout(endFlash, RED_MS + (flight ? FLIGHT_MS : 0));
+	}
+
+	function endFlash() {
+		flash = flight = undefined;
 	}
 
 	// Another filter also changes which photos are beside this one
@@ -192,13 +202,13 @@
 	function open(photo: ViewedPhoto) {
 		if (photo.video) return void ($viewedVideo = { id: photo.id, name: '' });
 		pages = 0;
-		flash = undefined;
+		endFlash();
 		closable = false;
 		hidden = false;
 		shown = undefined;
 		preview = undefined;
 		failed = false;
-		flying = [];
+		trash.clear();
 		busy = canDelete = controls = others = tabbed = onControl = false;
 		folder = parent = '';
 		openedAt = performance.now();
@@ -297,6 +307,7 @@
 		wantedCopy = '';
 		if (copy) window.setTimeout(() => URL.revokeObjectURL(copy), 1000); // it still fades out
 		$playingPhotos = playMenu = false;
+		trash.clear();
 		stopPassing();
 		window.clearTimeout(holdTimer);
 		window.clearTimeout(closeTimer);
@@ -431,7 +442,7 @@
 				await image.decode();
 				if (!still()) return true;
 				loaded.delete(id);
-				flash = undefined;
+				endFlash();
 				const photo = { ...from!, id, src: copy.url, ratio: image.naturalWidth / image.naturalHeight };
 				stopPassing();
 				if (plays) pass();
@@ -804,33 +815,20 @@
 		}, () => {});
 	}
 
-	// A copy of the photo shrinks into the trash can, so that nothing has to wait for it
-	interface Flying {
-		src: string;
-		style: string;
-	}
-	let flying: Flying[] = $state.raw([]); // several, when photos are deleted quickly
+	// It crumples and flies into the trash can on its own, so that nothing has to wait for it
+	const trash = new TrashCan('delete-photo');
 	let gone: ViewedPhoto | undefined = $state.raw(); // hidden, because it is deleted or makes way for another one
 	const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 	function flyAway(photo: ViewedPhoto) {
-		gone = photo;
-		const { left, top, width: w, height: h } = box;
-		const can = document.getElementById('delete-photo')?.getBoundingClientRect();
-		const trashX = can ? can.left + can.width / 2 : width - 5.6 * rem;
-		const trashY = can ? can.top + can.height / 2 : 2 * rem;
 		const moved = drifted();
-		const from = `translate(${moved.x + moved.scale * place.x}px, ${moved.y + moved.scale * place.y}px) scale(${moved.scale * zoom})`;
-		const to = `translate(${trashX - left - w / 2}px, ${trashY - top - h / 2}px) scale(${30 / Math.max(w, h)})`;
-		const flight = {
-			src: still ? '' : (preview?.url ?? shown?.url ?? photo.src),
-			style: `left: ${left}px; top: ${top}px; width: ${w}px; height: ${h}px; --from: ${from}; --to: ${to}; animation-duration: ${TRASH_MS}ms`
-		};
-		const land = () => (flying = flying.filter((other) => other !== flight));
-		flying = [...flying, flight];
-		const landed = new Promise<void>((resolve) => window.setTimeout(resolve, still ? 0 : TRASH_MS));
-		window.setTimeout(land, 2 * TRASH_MS); // the trash can stays a little longer
-		return { land, landed };
+		const scale = moved.scale * zoom;
+		const [w, h] = [box.width * scale, box.height * scale];
+		const x = width / 2 + moved.x + moved.scale * place.x;
+		const y = height / 2 + moved.y + moved.scale * place.y;
+		const flight = trash.toss(picture, { left: x - w / 2, top: y - h / 2, width: w, height: h });
+		gone = photo;
+		return flight;
 	}
 
 	async function remove() {
@@ -839,7 +837,8 @@
 		if (!shown) return say(failed ? "This photo can't be loaded, so it can't be deleted." : 'One moment, the photo is still loading.');
 		busy = true;
 		message = '';
-		const { land, landed } = flyAway(photo);
+		endFlash();
+		const { end, landed } = flyAway(photo);
 		try {
 			const next = (await around!.catch(() => undefined))?.next ?? '';
 			if ($viewedPhoto !== photo || invisible) return;
@@ -853,7 +852,7 @@
 			if (!(await goTo(next, 'next'))) close();
 			else if ($viewedPhoto === photo) close();
 		} catch (err) {
-			land();
+			end();
 			if ($viewedPhoto) say((err as Error).message);
 		} finally {
 			busy = false;
@@ -867,6 +866,7 @@
 	/** Shows a photo again that was put back, also if the large view was closed meanwhile */
 	async function showAgain(id: string) {
 		while (busy) await new Promise((resolve) => window.setTimeout(resolve, 50));
+		trash.clear();
 		loaded.delete(id);
 		if ($viewedPhoto) {
 			busy = true;
@@ -1231,7 +1231,7 @@
 		if (!$viewedPhoto || tabbed) return undefined;
 		return isTouchDevice && !pointer ? controls : !!pointer && topShown;
 	});
-	const trashShown = $derived(canDelete && (!!flying.length || topShown));
+	const trashShown = $derived(canDelete && (!!trash.flights.length || topShown));
 	// The position is at the top middle, and on a narrow screen below the buttons. Phones have their camera at
 	// the top, and most of them say how much room it needs.
 	const positionTop = $derived(
@@ -1486,24 +1486,25 @@
 	</button>
 {/snippet}
 
-{#snippet round(id: string, label: string, path: string, action: () => void, type?: string, given = false)}
+{#snippet round(id: string, label: string, path: string, action: () => void, type?: string, given = false, open = false)}
 	<button
 		type="button"
 		{id}
 		tabindex="-1"
 		data-control={id}
 		data-shown
+		class:catching={open}
 		class="small-on-phones relative grid [--touch-edge:0.175rem] {id === 'play-photos' ? 'size-14' : 'size-11'} cursor-pointer place-items-center rounded-full inset-ring-2 inset-ring-frame-primary/50 bg-frame-secondary/50 text-frame-primary transition before:absolute hover:bg-frame-secondary/80 pointer-coarse:before:-inset-[0.175rem] {isTouchDevice
 			? 'opacity-60 active:opacity-100'
 			: ''}"
 		aria-label={label}
 		aria-pressed={id === 'show-folder' ? nameShown : undefined}
 		title={(type !== undefined || ['ken-burns', 'show-folder'].includes(id)) && !isTouchDevice ? label : undefined}
-		style:opacity={given ? 1 : undefined}
+		style:opacity={given || open ? 1 : undefined}
 		onmousedown={keepFocus}
 		onclick={(event) => use(event, action)}
 	>
-		{#if type === undefined}<Icon {path} size={id === 'play-photos' ? '2.2rem' : '1.5rem'} ariaHidden />{:else}<Mark mark={type} size="1.5rem" {given} />{/if}
+		{#if id === 'delete-photo'}<TrashCanIcon size="1.5rem" {open} />{:else if type === undefined}<Icon {path} size={id === 'play-photos' ? '2.2rem' : '1.5rem'} ariaHidden />{:else}<Mark mark={type} size="1.5rem" {given} arrived={!still} />{/if}
 	</button>
 {/snippet}
 
@@ -1552,9 +1553,6 @@
 				in:grow={$viewedPhoto.from}
 			/>
 		</div>
-		{#each flying as flight (flight)}
-			{#if flight.src}<img class="flying" src={flight.src} style={flight.style} alt="" />{/if}
-		{/each}
 		{#if others && shows('previous')}
 			{@render arrow('previous', 'Previous photo in this folder', mdiChevronLeft, 'left-0')}
 		{/if}
@@ -1634,12 +1632,12 @@
 					<div class="size-11"></div>
 				{:else}
 					<div class:invisible={!heartShown}>
-						{@render round('favorite-photo', markLabel(mark, $configStore.favoriteTypes), '', changeMark, mark, flash === 'on')}
+						{@render round('favorite-photo', markLabel(mark, $configStore.favoriteTypes), '', changeMark, flight ? flight.before : mark, flash === 'on' && !flight)}
 					</div>
 				{/if}
 				{#if canDelete}
 					<div class:invisible={!trashShown}>
-						{@render round('delete-photo', 'Delete this photo', mdiTrashCanOutline, remove)}
+						{@render round('delete-photo', 'Delete this photo', '', remove, undefined, false, trash.open)}
 					</div>
 				{/if}
 				<div class:invisible={!topShown}>
@@ -1676,6 +1674,11 @@
 				</div>
 			</div>
 		{/if}
+		{#if flight}
+			{#key flight}
+				<MarkFlight mark={flight.mark} button="favorite-photo" onland={() => (flight = undefined)} />
+			{/key}
+		{/if}
 		{#if message}
 			<p
 				id="photo-message"
@@ -1700,25 +1703,6 @@
 	/* Adds up the light of both photos, so that it doesn't get darker halfway */
 	.passing {
 		mix-blend-mode: plus-lighter;
-	}
-	.flying {
-		position: absolute;
-		max-width: none;
-		object-fit: cover;
-		pointer-events: none;
-		animation: fly ease-in forwards;
-	}
-	@keyframes fly {
-		from {
-			transform: var(--from);
-		}
-		60% {
-			opacity: 1;
-		}
-		to {
-			transform: var(--to);
-			opacity: 0;
-		}
 	}
 	.ken-burns.on :global(button),
 	:global(#photo-viewer #show-folder[aria-pressed='true']) {
