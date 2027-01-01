@@ -102,6 +102,22 @@
 	}
 }
 
+/*
+  The round buttons over photos and videos, which phones show smaller, upright and sideways. The area to
+  touch stays as large as before: an invisible edge makes up for it, unless the symbol is in a larger button.
+*/
+@media (pointer: coarse) and (max-width: 599px), (pointer: coarse) and (max-height: 599px) {
+	.small-on-phones {
+		--phone-size: 0.3333; /* of the usual size */
+		transform: scale(var(--phone-size));
+	}
+	button.small-on-phones::before {
+		content: '';
+		position: absolute;
+		inset: calc(50% - (50% + var(--touch-edge, 0rem)) / var(--phone-size));
+	}
+}
+
 :root[data-theme='day'] {
 	--secondary-color: #f7f5f0;
 	--panel-color: #ffffff;

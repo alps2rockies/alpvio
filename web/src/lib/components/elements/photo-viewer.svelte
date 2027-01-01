@@ -1476,7 +1476,7 @@
 		onclick={(event) => use(event, () => go(way))}
 	>
 		<span
-			class="grid size-14 place-items-center rounded-full inset-ring-2 inset-ring-frame-primary/50 bg-frame-secondary/50 text-frame-primary transition group-hover:bg-frame-secondary/80 {isTouchDevice
+			class="small-on-phones grid size-14 place-items-center rounded-full inset-ring-2 inset-ring-frame-primary/50 bg-frame-secondary/50 text-frame-primary transition group-hover:bg-frame-secondary/80 {isTouchDevice
 				? 'opacity-60 group-active:opacity-100'
 				: ''}"
 		>
@@ -1492,7 +1492,7 @@
 		tabindex="-1"
 		data-control={id}
 		data-shown
-		class="relative grid {id === 'play-photos' ? 'size-14' : 'size-11'} cursor-pointer place-items-center rounded-full inset-ring-2 inset-ring-frame-primary/50 bg-frame-secondary/50 text-frame-primary transition before:absolute hover:bg-frame-secondary/80 pointer-coarse:before:-inset-[0.175rem] {isTouchDevice
+		class="small-on-phones relative grid [--touch-edge:0.175rem] {id === 'play-photos' ? 'size-14' : 'size-11'} cursor-pointer place-items-center rounded-full inset-ring-2 inset-ring-frame-primary/50 bg-frame-secondary/50 text-frame-primary transition before:absolute hover:bg-frame-secondary/80 pointer-coarse:before:-inset-[0.175rem] {isTouchDevice
 			? 'opacity-60 active:opacity-100'
 			: ''}"
 		aria-label={label}

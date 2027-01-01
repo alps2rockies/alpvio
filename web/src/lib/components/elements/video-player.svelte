@@ -434,7 +434,7 @@
 		onclick={() => go(way)}
 		transition:fade={{ duration: 150 }}
 	>
-		<span class="round size-14 group-hover:bg-frame-secondary/80"><Icon {path} size="2.2rem" ariaHidden /></span>
+		<span class="round small-on-phones size-14 group-hover:bg-frame-secondary/80"><Icon {path} size="2.2rem" ariaHidden /></span>
 	</button>
 {/snippet}
 
@@ -485,7 +485,7 @@
 					type="button"
 					id="float-video"
 					data-shown
-					class="round size-11"
+					class="round small-on-phones size-11"
 					aria-label="Picture in picture"
 					title="Picture in picture"
 					aria-pressed={floating}
@@ -499,7 +499,7 @@
 				type="button"
 				id="show-video-name"
 				data-shown
-				class="round size-11"
+				class="round small-on-phones size-11"
 				aria-label="File name"
 				title="File name"
 				aria-pressed={nameShown}
@@ -513,7 +513,7 @@
 					type="button"
 					id="favorite-video"
 					data-shown
-					class="round size-11"
+					class="round small-on-phones size-11"
 					aria-label={markLabel(mark, $configStore.favoriteTypes)}
 					title={markLabel(mark, $configStore.favoriteTypes)}
 					onmousedown={keepFocus}
@@ -523,11 +523,11 @@
 				</button>
 			{/if}
 			{#if canDelete}
-				<button type="button" id="delete-video" data-shown class="round size-11" aria-label="Delete this video" title="Delete this video" onmousedown={keepFocus} onclick={remove}>
+				<button type="button" id="delete-video" data-shown class="round small-on-phones size-11" aria-label="Delete this video" title="Delete this video" onmousedown={keepFocus} onclick={remove}>
 					<Icon path={mdiTrashCanOutline} size="1.5rem" ariaHidden />
 				</button>
 			{/if}
-			<button type="button" id="close-video" data-shown class="round size-11" aria-label="Close the video" title="Close" onmousedown={keepFocus} onclick={close}>
+			<button type="button" id="close-video" data-shown class="round small-on-phones size-11" aria-label="Close the video" title="Close" onmousedown={keepFocus} onclick={close}>
 				<Icon path={mdiClose} size="1.5rem" ariaHidden />
 			</button>
 		</header>
@@ -547,7 +547,7 @@
 			onclick={togglePlay}
 			transition:fade={{ duration: 150 }}
 		>
-			<span class="round size-14 group-hover:bg-frame-secondary/80"><Icon path={paused ? mdiPlay : mdiPause} size="2.2rem" ariaHidden /></span>
+			<span class="round small-on-phones size-14 group-hover:bg-frame-secondary/80"><Icon path={paused ? mdiPlay : mdiPause} size="2.2rem" ariaHidden /></span>
 		</button>
 	{/if}
 	{#if !message && shows('bar')}
@@ -572,7 +572,7 @@
 				type="button"
 				id="video-sound"
 				data-shown
-				class="round size-11"
+				class="round small-on-phones size-11"
 				aria-label="Sound"
 				aria-pressed={!silent}
 				onmousedown={keepFocus}
@@ -599,7 +599,7 @@
 				type="button"
 				id="video-fullscreen"
 				data-shown
-				class="round size-11"
+				class="round small-on-phones size-11"
 				aria-label="Full screen"
 				aria-pressed={isFullscreen}
 				onmousedown={keepFocus}

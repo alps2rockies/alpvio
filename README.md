@@ -169,6 +169,8 @@ Other browsers get a name such as "Screen 3F2A" when they first open the slidesh
 
 Both can be turned off on the admin page. Computers and TVs ignore them.
 
+Phones show the round buttons over photos and videos at a third of their size. The area to touch is as large as on a tablet.
+
 **Install it on Android** to open it in full screen without the address bar and without a tap:
 
 1. Open the slideshow over HTTPS in a normal Chrome tab, not an Incognito one. The icon left of the address has to say that the connection is
