@@ -28,3 +28,4 @@ export const authSecretStore = persistStore('authSecret', null);
 // What was chosen in the menu of the play button on a large photo
 export const playTransitionStore = persistStore('playTransition', 'fade');
 export const playDelayStore = persistStore('playDelay', '2'); // in seconds
+export const playKenBurnsStore = persistStore('playKenBurns', 'off'); // or on. Also for a large photo that doesn't play.

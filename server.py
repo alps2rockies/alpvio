@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Alpvio: serves the ImmichFrame slideshow UI from a folder tree (GPL-3.0)."""
-import argparse, errno, hashlib, hmac, io, json, math, mimetypes, os, random, re, secrets, shutil, stat, subprocess, sys, threading, time, uuid
+import argparse, errno, hashlib, hmac, io, json, math, mimetypes, os, random, re, secrets, shutil, stat, subprocess, sys, threading, time, unicodedata, uuid
 from collections import Counter, OrderedDict
 from contextlib import contextmanager
 from datetime import datetime
@@ -40,7 +40,7 @@ FIXED = {"showClock": False, "showImageDesc": False, "showPeopleDesc": False,
 class Library:
     """The photos of all sources. Each source is a folder tree with a name, and can be turned off."""
     WORD, EXTENSIONS, TOP = "photo", EXTENSIONS, "All folders"  # TOP is the name of the first page of the gallery
-    TRASH = ""  # where they go in the folder for deleted photos
+    TRASH = ""  # where they go in the folder for deleted media
 
     def __init__(self, folders, parent, rescan_seconds, off, default, trash, favorites=None):
         self.folders = folders  # name: folder, for those given one by one
@@ -63,6 +63,8 @@ class Library:
         self.changes = 0  # counts up whenever there are other photos or sources
         self.moved = {}  # (source, id): file, or None if it was deleted, for changes made during a scan, which may have missed them
         self.neighbors = OrderedDict()  # folder: (time of the scan, sorted ids), for the last few
+        self.found = OrderedDict()  # the last few searches, as in find_named, for going through the photos of one
+        self.names = {}  # (source, path inside it): (ids of the photos, their names), as in plain_names
         self.deleting = threading.Lock()  # one at a time
         self.plans = OrderedDict()  # id: what a screen asked about, until it is deleted. Only the last few.
         self.jobs = {}  # the last or current work on many files, see start_job
@@ -214,11 +216,12 @@ class Library:
                 return name, found[key]
         raise ValueError(f"That {self.WORD} isn't there anymore")
 
-    def beside(self, key, default_only, favorites=None, wanted=()):
+    def beside(self, key, default_only, favorites=None, wanted=(), search=None):
         """The photos before and after this one in its folder, by file name. After the last comes the first.
 
         With `favorites`, which is whether their folders are taken apart, it is in the list of favorites.
         With `wanted`, there are only photos of these types of favorites, unless none are.
+        With `search`, it is in what was found with that text, among the favorites if `favorites` is given too.
         """
         source, path = self.find(key, default_only)
         folder = os.path.normpath(os.path.dirname(path))
@@ -241,10 +244,13 @@ class Library:
         playing = self.playable_favorites(default_only, wanted) if wanted else ()
         if playing:
             ids = [k for k in ids if k in playing or k == key]
-        if favorites is not None:
-            marked = self.list_favorites(default_only, favorites, wanted or self.types)[0]
-            if key in marked:  # or it was taken out of them meanwhile
-                ids = marked
+        listed = ()
+        if search is not None:
+            listed = self.find_named(search, default_only, favorites, wanted)[1]
+        elif favorites is not None:
+            listed = self.list_favorites(default_only, favorites, wanted or self.types)[0]
+        if key in listed:  # or it was taken out of them meanwhile
+            ids = listed
         if key in ids:
             at = ids.index(key)
         else:  # vanished meanwhile, so where it would be
@@ -269,7 +275,7 @@ class Library:
         return kind if kind in self.types else ""
 
     def delete(self, key, version, default_only):
-        """Moves a photo to the trash folder. Returns its entry in the list of deleted photos.
+        """Moves a photo to the trash folder. Returns its entry in the list of deleted media.
 
         ValueError says why it can't be done. The photo is still in its place then.
         """
@@ -298,7 +304,7 @@ class Library:
         return text
 
     def undelete(self, item):
-        """Puts a photo from the list of deleted photos back in its folder. ValueError says why it can't be done."""
+        """Puts a photo from the list of deleted media back in its folder. ValueError says why it can't be done."""
         with self.free_to_delete():
             item = self.trash.find(item["id"], None)  # or someone else has put it back meanwhile
             root = self.roots.get(item["source"])
@@ -365,22 +371,145 @@ class Library:
         """The favorite folders and photos, or with `flat` all photos of both. Shaped like a folder of the gallery."""
         types = wanted or self.types
         ids, total = self.list_favorites(default_only, flat, types)
-        folders, photos = [], []
+        folders = []
         with self.lock:
             names = [x for x in self.visible(default_only) if self.folders_in.get(x)]
             for key, address in list(self.favorites.folders.items()) if not flat else ():
                 source, _, inside = address.partition("/")
                 if source in names and inside in self.tree(source).counts and self.favorites.types.get(key) in types:
                     folders.append({**self.folder_tile(source, self.tree(source), inside), "where": readable(address.strip("/"))})
-            for key in ids:
-                source = next((x for x in names if key in self.sources[x]), None)
-                if source:  # or it was deleted meanwhile
-                    path = self.sources[source][key]
-                    photos.append({"id": key, "name": readable(os.path.basename(path)), "mark": self.mark_of(key),
-                                   "where": readable(source + path[len(str(self.roots[source])):].replace(os.sep, "/"))})
+            photos = self.photo_tiles(ids, names)
         folders.sort(key=lambda x: (natural(x["name"]), natural(x["where"])))
         return {"path": [{"id": "", "name": self.TOP}, {"id": FAVORITES, "name": "Favorites"}], "folders": folders, "photos": photos,
                 "total": total}
+
+    def photo_tiles(self, ids, names):
+        """These photos with their places, for a page with photos of many folders. Needs the lock."""
+        tiles = []
+        for key in ids:
+            source = next((x for x in names if key in self.sources[x]), None)
+            if source:  # or it was deleted meanwhile
+                path = self.sources[source][key]
+                tiles.append({"id": key, "name": readable(os.path.basename(path)), "mark": self.mark_of(key),
+                              "where": readable(source + path[len(str(self.roots[source])):].replace(os.sep, "/"))})
+        return tiles
+
+    def browse_found(self, page, text, default_only, flat=None, wanted=(), limit=None):
+        """The folders and photos whose name has all words of the text, and those of a type of favorite that is
+        called that. Shaped like a folder of the gallery, with `page` as its id.
+
+        It looks through everything that this screen may show, or with `flat`, which is whether their folders are
+        taken apart, only through the favorites, there only those of the types in `wanted` if there are any.
+        """
+        limit = limit or FOUND_SHOWN
+        places, ids, total = self.find_named(text, default_only, flat, wanted)
+        with self.lock:
+            names = [x for x in self.visible(default_only) if self.folders_in.get(x)]
+            folders = [{**self.folder_tile(source, self.tree(source), inside), "where": readable(f"{source}/{inside}".strip("/"))}
+                       for source, inside in places[:limit] if source in names and inside in self.tree(source).counts]
+            photos = self.photo_tiles(ids[:limit], names)
+        return {"path": [{"id": "", "name": self.TOP}, {"id": page, "name": f"Search: {text}"}], "folders": folders, "photos": photos,
+                "total": total, "totalFolders": len(places)}
+
+    def find_named(self, text, default_only, flat=None, wanted=()):
+        """What browse_found shows: (source, path inside it) of all folders by name, the ids of the first photos by
+        folder and file name, and how many photos there are. Nothing on disk is read."""
+        words = plain(text).split()
+        allowed = wanted or self.types
+        cached_as = (text, default_only, flat, allowed)
+        with self.lock:
+            stamp = (self.favorites.version, self.changes, tuple(self.types))
+            known = self.found.get(cached_as)
+            if known and known[0] == stamp:
+                return known[1:]
+            names = [x for x in self.visible(default_only) if self.folders_in.get(x)]
+            types = {x for x in allowed if words and all(any(part.startswith(word) for part in plain(TYPE_NAMES[x]).split()) for word in words)}
+            type_of = {k: x for k, x in self.favorites.types.items() if x in (allowed if flat is not None else types)}
+            if flat is None:
+                places = [(source, inside) for source in names for inside in self.tree(source).counts]
+                folder_ids = {source: self.tree(source).ids for source in names}
+                groups = {(source, inside): ids for source in names for inside, ids in self.folders_in[source].items()}
+                files = {source: self.sources[source] for source in names}
+                of_type = {}
+            else:
+                places, folder_ids = [], {source: self.tree(source).ids for source in names}
+                for key, address in self.favorites.folders.items() if not flat else ():
+                    source, _, inside = address.partition("/")
+                    if source in names and inside in self.tree(source).counts and key in type_of:
+                        places.append((source, inside))
+                groups = {place: list(group) for place, group in self.group_favorites(default_only, flat, allowed).items()}
+                files = {source: self.sources[source] for source in names}
+                # Those in marked folders are of their type too, like on the page
+                of_type = self.group_favorites(default_only, flat, types) if types else {}
+        if not words:
+            return [], [], 0
+
+        def is_named(name):
+            name = plain(name)
+            return all(word in name for word in words)
+        folders = [(source, inside) for source, inside in places
+                   if is_named(inside.rpartition("/")[2] or source) or type_of.get(folder_ids[source][inside]) in types]
+        folders.sort(key=lambda x: (natural(x[1].rpartition("/")[2] or x[0]), natural(x[0]), natural(x[1])))
+        if flat is None:
+            for place in [x for x in list(self.names) if x[0] not in self.sources or x[1] not in self.folders_in.get(x[0], ())]:
+                self.names.pop(place, None)  # the folder is gone
+        found, total = {}, 0
+        marked = {k for k, x in type_of.items() if x in types}
+        for place, ids in groups.items():
+            typed = of_type.get(place, ()) if flat is not None else marked
+            # Quicker than each name by itself, because most folders have nothing
+            together = self.plain_names(place, ids, files[place[0]], flat is None)
+            by_name = all(word in together for word in words)
+            if not by_name and not typed:
+                continue
+            group = [key for key, name in zip(ids, together.split("\n"))
+                     if key in typed or (by_name and all(word in name for word in words))]
+            if group:
+                found[place] = group
+                total += len(group)
+        # Only those that are shown need their files
+        shown, count = {}, 0
+        for place in sorted(found, key=self.place_order):
+            if count >= FOUND_SHOWN:
+                break
+            shown[place] = {key: path for key in found[place] if (path := files[place[0]].get(key))}
+            count += len(shown[place])
+        result = (stamp, folders, self.in_order(shown, FOUND_SHOWN), total)
+        with self.lock:
+            self.found[cached_as] = result
+            while len(self.found) > 4:
+                self.found.popitem(last=False)
+        return result[1:]
+
+    def plain_names(self, place, ids, files, keep):
+        """The names of the photos of a folder as `plain` has them, in lines. They are kept for the next search,
+        which comes with the next key. The same ids always have the same names."""
+        known = self.names.get(place)
+        if not known or known[0] is not ids:
+            if known and known[0] == ids:
+                names = known[1]  # it was only scanned again
+            else:
+                paths = (files.get(key, "") for key in ids)
+                names = plain("\n".join(x[x.rfind(os.sep) + 1:].replace("\n", " ") for x in paths))
+            if not keep:
+                return names
+            known = self.names[place] = (ids, names)
+        return known[1]
+
+    @staticmethod
+    def place_order(place):
+        source, inside = place
+        return natural(source), [natural(part) for part in inside.split("/")]
+
+    @classmethod
+    def in_order(cls, groups, limit):
+        """The ids of the first photos by folder and file name, from groups as in group_favorites"""
+        ids = []
+        for group in sorted(groups, key=cls.place_order):
+            if len(ids) >= limit:
+                break
+            ids += sorted(groups[group], key=lambda k: natural(os.path.basename(groups[group][k])))
+        return ids[:limit]
 
     def list_favorites(self, default_only, flat, types):
         """The ids of favorite photos by folder and file name, with `flat` also of those in favorite folders, and how many there are."""
@@ -390,12 +519,7 @@ class Library:
             if known and known[0] == stamp:
                 return known[1:]
             groups = self.group_favorites(default_only, flat, types)
-        ids, total = [], sum(map(len, groups.values()))
-        for group in sorted(groups, key=lambda x: (natural(x[0]), [natural(part) for part in x[1].split("/")])):
-            if len(ids) >= FAVORITES_SHOWN:
-                break
-            ids += sorted(groups[group], key=lambda k: natural(os.path.basename(groups[group][k])))
-        result = (stamp, ids[:FAVORITES_SHOWN], total)
+        result = (stamp, self.in_order(groups, FAVORITES_SHOWN), sum(map(len, groups.values())))
         with self.lock:
             self.keep(self.favorite_ids, (flat, default_only, types), result)
         return result[1:]
@@ -731,7 +855,7 @@ class Library:
                 self.trash.save()
 
     def clear_deleted(self):
-        """Empties only the list of deleted photos. All files stay where they are."""
+        """Empties only the list of deleted media. All files stay where they are."""
         if self.job.get("running"):
             raise ValueError("Photos are still being deleted or put back. Try again when that is done.")
         for item in list(self.trash.items):
@@ -823,12 +947,12 @@ class Videos(Library):
 
     def __init__(self, parent, rescan_seconds, off, default, photos, favorites):
         super().__init__({}, parent, rescan_seconds, off, default, photos.trash, favorites)
-        # Both use the same list of deleted photos, so only one of them can change it at a time
+        # Both use the same list of deleted media, so only one of them can change it at a time
         self.lock, self.deleting, self.jobs = photos.lock, photos.deleting, photos.jobs
 
     def words(self, text):
-        """The messages about deleting are the same ones, but the folder is still the one for deleted photos."""
-        return re.sub(r"(?<!deleted )\b([Pp])hoto", lambda x: "Video" if x[1] == "P" else "video", text)
+        """The messages about deleting are the same ones"""
+        return re.sub(r"\b([Pp])hoto", lambda x: "Video" if x[1] == "P" else "video", text)
 
     def plan_delete(self, folders, photos, default_only):
         if folders:
@@ -942,6 +1066,13 @@ def natural(name):
     return [(0, int(part), "") if part.isdecimal() else (1, 0, part) for part in re.split(r"(\d+)", name.lower()) if part], name
 
 
+def plain(text):
+    """For searching: capitals and accents make no difference."""
+    if text.isascii():
+        return text.lower()
+    return "".join(x for x in unicodedata.normalize("NFKD", text.casefold()) if not unicodedata.combining(x))
+
+
 def version_of(path):
     """Changes when a file does, or is empty if it can't be read."""
     try:
@@ -951,7 +1082,7 @@ def version_of(path):
         return ""
 
 
-LISTED = 50  # deleted photos that can be put back on the screen
+LISTED = 50  # deleted media that can be put back on the screen
 NEARBY = 30  # photos on each side that a screen gets to go through
 TIDY_AFTER = 10  # seconds after a delete, when its undo is over
 TIDY_MANY_AFTER = 15  # the same for many files at once, whose undo shows longer
@@ -966,6 +1097,12 @@ FAVORITE_TYPES = ("favorite", "architecture", "animals", "events", "food", "jewe
 OLD_TYPES = {"auto": "transportation"}  # from older versions, and what they are now
 MOST_TYPES = 7  # of those that can be in use
 FAVORITES_SHOWN = 50_000  # more would be too much for a browser
+# What a search finds them by. The same names as on the screens.
+TYPE_NAMES = {x: {"food": "Food & Drink", "shoes": "Fashion"}.get(x, x.capitalize()) for x in FAVORITE_TYPES}
+# These stand for the id of a folder too, with the text after them: a search in everything, or only in the favorites
+SEARCH, SEARCH_FAVORITES = "search:", "search-favorites:"
+FOUND_SHOWN = 5_000  # folders, and as many photos
+LONGEST_SEARCH = 200  # characters
 
 
 class Favorites:
@@ -1042,7 +1179,7 @@ def size_in(version):
 
 
 class Trash:
-    """The folder for deleted photos. Nothing in here ever removes a photo that wasn't copied there first."""
+    """The folder for deleted media. Nothing in here ever removes a photo that wasn't copied there first."""
     MOUNT = Path("/deleted")  # in the container
     LEFTOVERS = ("thumbs.db", "desktop.ini", ".ds_store")  # and "._" files, which computers make by themselves
     LEFTOVER_FOLDER = "@eaDir"
@@ -1050,7 +1187,7 @@ class Trash:
     def __init__(self, folder, list_path):
         self.folder, self.list_path = folder, list_path
         self.records = list_path.with_name("deleted-together")  # a file for each entry of many files, with a line for each of them
-        self.items = []  # the last deleted photos, newest first
+        self.items = []  # the last deleted media, newest first
         self.watch = None  # called with the number of bytes while a file is copied and compared, and can stop that
         try:
             items = json.loads(list_path.read_text())
@@ -1059,7 +1196,7 @@ class Trash:
         except FileNotFoundError:
             pass
         except (OSError, ValueError, AttributeError, TypeError) as error:
-            print(f"Can't read the list of deleted photos: {error}")
+            print(f"Can't read the list of deleted media: {error}")
 
     def save(self):
         try:
@@ -1071,7 +1208,7 @@ class Trash:
                 if re.fullmatch(r"[0-9a-f]{16}", file.stem) and file.stem not in listed:
                     file.unlink()
         except OSError as error:
-            print(f"Can't save the list of deleted photos: {error}")
+            print(f"Can't save the list of deleted media: {error}")
 
     # Many files that were deleted together are one entry. It has a `count`, and its photo and copy are those of
     # the first file. All files are in a file of their own, where a line is added for each one that is moved.
@@ -1085,8 +1222,8 @@ class Trash:
             self.records.mkdir(exist_ok=True)
             self.record(item, moved)
         except OSError as error:  # it is safe in the folder, but can only be put back by hand
-            print(f"Can't save the list of deleted photos: {error}")
-            raise NoSpace("The list of deleted photos can't be saved, so nothing more was deleted")
+            print(f"Can't save the list of deleted media: {error}")
+            raise NoSpace("The list of deleted media can't be saved, so nothing more was deleted")
         item["count"] += 1
         if not item["photo"]:
             item.update({k: moved[k] for k in ("photo", "copy", "version")})
@@ -1097,7 +1234,7 @@ class Trash:
         try:
             self.record(item, {"back": file["copy"]})
         except OSError as error:
-            print(f"Can't save the list of deleted photos: {error}")
+            print(f"Can't save the list of deleted media: {error}")
 
     def files_of(self, item):
         files = {}
@@ -1113,7 +1250,7 @@ class Trash:
                     else:
                         files[file["copy"]] = file
         except OSError as error:
-            print(f"Can't read the list of deleted photos: {error}")
+            print(f"Can't read the list of deleted media: {error}")
         return list(files.values())
 
     def refresh(self, item):
@@ -1150,18 +1287,18 @@ class Trash:
     def find(self, name, only):
         item = next((x for x in self.listing(only) if x["id"] == name), None)
         if not item:
-            raise ValueError(self.problem() or "That photo isn't in the folder for deleted photos anymore")
+            raise ValueError(self.problem() or "That photo isn't in the folder for deleted media anymore")
         return item
 
     def problem(self):
         """Why nothing can be deleted, or an empty text."""
         if not self.folder:
-            return "No folder for deleted photos is set."
+            return "No folder for deleted media is set."
         if not os.path.isdir(self.folder) or (self.folder == self.MOUNT and not self.is_mounted()):
-            return ("Add a path for deleted photos to the container first, with the container path /deleted "
+            return ("Add a path for deleted media to the container first, with the container path /deleted "
                     "and Read/Write access.")
         if not os.access(self.folder, os.W_OK | os.X_OK):
-            return "The app can't write to the folder for deleted photos. Set it to Read/Write, and check its permissions."
+            return "The app can't write to the folder for deleted media. Set it to Read/Write, and check its permissions."
         return ""
 
     def is_mounted(self):
@@ -1239,13 +1376,13 @@ class Trash:
             return final
         except (OSError, ValueError) as error:
             if final and not temp and not self.is_there(name, place):
-                raise ValueError("The original is gone, so its copy stays in the folder for deleted photos")
+                raise ValueError("The original is gone, so its copy stays in the folder for deleted media")
             self.take_back((temp, final), made)
             if isinstance(error, ValueError):
                 raise
             print(f"Could not delete a photo: {error}")
             if error.errno in (errno.ENOSPC, errno.EDQUOT):
-                raise NoSpace("There is no space left in the folder for deleted photos. The photo was not deleted.")
+                raise NoSpace("There is no space left in the folder for deleted media. The photo was not deleted.")
             raise ValueError(f"The photo was not deleted: {error.strerror}")
         finally:
             os.close(original)
@@ -1309,12 +1446,12 @@ class Trash:
         try:
             original = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         except OSError:
-            raise ValueError("That photo can't be read in the folder for deleted photos")
+            raise ValueError("That photo can't be read in the folder for deleted media")
         made, temp, final = [], None, None
         try:
             info = os.fstat(original)
             if item["version"] != f"{info.st_mtime_ns}-{info.st_size}":
-                raise ValueError("That photo has changed in the folder for deleted photos, so it was not put back")
+                raise ValueError("That photo has changed in the folder for deleted media, so it was not put back")
             if os.statvfs(root).f_flag & os.ST_RDONLY:
                 raise ValueError(f"The source {item['source']} is read-only now, so the photo can't be put back")
             folder = self.make_folder(root, item["inside"] or ".", made)
@@ -2163,6 +2300,16 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
             """The same for the favorites page of the gallery, which has no switch for the first type"""
             return tuple(x for x in self.wanted(client) if x != FAVORITE_TYPES[0])
 
+        def search_in(self, page, client):
+            """The text of a page with search results, and where it looks, for find_named. None for any other page."""
+            for start in (SEARCH, SEARCH_FAVORITES):
+                if page.startswith(start):
+                    text = page[len(start):].strip()[:LONGEST_SEARCH]
+                    if start == SEARCH:
+                        return text, None, ()
+                    return text, self.config_for(client)["favoritesFlat"], self.wanted_on_page(client)
+            return None
+
         def default_only(self, client):
             return library.has_shield() and devices.settings(client).get("defaultOnly", False)
 
@@ -2222,7 +2369,7 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
             self.json({"id": item["id"], "count": len(self.deleted(client))})
 
         def after_delete(self, path, version):
-            print(f"Moved to the deleted photos: {path}")
+            print(f"Moved to the deleted media: {path}")
             cache.remove([copy_name(path, version, size) for size in {*GRID_SIZES, settings["maxImageSize"]}] + Previews.names(path, version))
 
         def delete_many(self, path, body):
@@ -2290,7 +2437,7 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
             self.json({"photo": item["photo"], "count": len(self.deleted(client))})
 
         def show_deleted(self, name, client):
-            """The list of deleted photos, or with a name the preview of one."""
+            """The list of deleted media, or with a name the preview of one."""
             if not settings["destructive"]:
                 return self.send(b"Destructive mode is off", "text/plain", 403)
             items = self.deleted(client)
@@ -2517,6 +2664,11 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                     try:
                         if folder == FAVORITES:
                             return self.json(shown.browse_favorites(shielded, self.config_for(client)["favoritesFlat"], self.wanted_on_page(client)))
+                        if search := self.search_in(folder, client):
+                            text, flat, wanted = search
+                            limit = query.get("limit", [""])[0]  # the list in the filter menu only shows a few
+                            limit = min(int(limit), FOUND_SHOWN) if limit.isdecimal() else FOUND_SHOWN
+                            return self.json(shown.browse_found(folder, text, shielded, flat, wanted, limit))
                         return self.json(shown.browse(folder, shielded))
                     except ValueError as error:
                         return self.send(str(error).encode(), "text/plain", 404)
@@ -2531,7 +2683,10 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                             among = parse_qs(url.query).get("among", [""])[0]
                             flat = self.config_for(client)["favoritesFlat"] if among == "favorites" else None
                             wanted = {"favorites": self.wanted_on_page, "filter": self.wanted}.get(among, lambda _: ())(client)
-                            beside = shown.beside(parts[2], self.default_only(client), flat, wanted)
+                            text = None
+                            if search := self.search_in(among, client):
+                                text, flat, wanted = search
+                            beside = shown.beside(parts[2], self.default_only(client), flat, wanted, text)
                         except ValueError as error:
                             return self.send(str(error).encode(), "text/plain", 404)
                         return self.json({**beside, "destructive": settings["destructive"]})

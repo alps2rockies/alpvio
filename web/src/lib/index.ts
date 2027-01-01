@@ -75,17 +75,27 @@ export interface GalleryFolder {
 	/** The cover is the id of a photo. The source is only there if another folder has the same name. */
 	folders: GalleryItem<{ count: number; cover: string; source?: string }>[];
 	photos: GalleryItem[];
-	total?: number; // of the photos in the favorites, which can be more than are listed
+	total?: number; // of the photos in the favorites or found by a search, which can be more than are listed
+	totalFolders?: number; // the same for the folders that a search has found
 }
 
 type GalleryItem<T = object> = T & {
 	id: string;
 	name: string;
 	mark: string; // the type of favorite that it is, or empty
-	where?: string; // its path, in the favorites
+	where?: string; // its path, in the favorites and in what a search has found
+	video?: boolean; // it is a video, or a folder with videos. The gallery sets it.
 };
 
 export const FAVORITES = 'favorites'; // stands for the id of a folder
+
+// So does the text of a search after one of these. It looks through everything, or only through the favorites.
+const SEARCH = 'search:';
+const SEARCH_FAVORITES = 'search-favorites:';
+export const searchId = (text: string, inFavorites: boolean) => (inFavorites ? SEARCH_FAVORITES : SEARCH) + text;
+export const isSearch = (id: string) => id.startsWith(SEARCH) || searchesFavorites(id);
+export const searchesFavorites = (id: string) => id.startsWith(SEARCH_FAVORITES);
+export const searchText = (id: string) => (isSearch(id) ? id.slice(id.indexOf(':') + 1) : '');
 
 // The videos have folders and favorites of their own, which are used in the same way
 const kindOf = (videos: boolean): Record<string, string> => (videos ? { kind: 'videos' } : {});
@@ -103,9 +113,9 @@ export function markFavorites(folders: string[], photos: string[], mark: string,
 export const stillPlaying = async (photos: string[]): Promise<Set<string>> =>
 	new Set((await deviceRequest(JSON.stringify({ photos }), '/api/Playing')).photos);
 
-/** Without an id, it is the top of the gallery */
-export const getGalleryFolder = (id: string, videos = false): Promise<GalleryFolder> =>
-	deviceRequest(undefined, '/api/Gallery', { folder: id, ...kindOf(videos) });
+/** Without an id, it is the top of the gallery. The limit is for a search, for its folders and its photos each. */
+export const getGalleryFolder = (id: string, videos = false, limit?: number): Promise<GalleryFolder> =>
+	deviceRequest(undefined, '/api/Gallery', { folder: id, ...kindOf(videos), ...(limit ? { limit: `${limit}` } : {}) });
 
 /** Its formats, and an address that needs no token, which ends after a few hours */
 export const getVideo = (id: string): Promise<VideoFormat & { url: string }> =>
@@ -174,8 +184,8 @@ export interface PhotoAround {
 	destructive: boolean; // photos can be deleted, by those who are signed in
 }
 
-/** Beside it in its folder, there only those that the filter shows, or in the list of favorites */
-export const getPhotoAround = async (id: string, among: 'folder' | 'filter' | 'favorites' = 'folder', videos = false): Promise<PhotoAround> => {
+/** Beside it in its folder, there only those that the filter shows, in the list of favorites, or in a search with this id */
+export const getPhotoAround = async (id: string, among = 'folder', videos = false): Promise<PhotoAround> => {
 	const query = new URLSearchParams({ clientIdentifier: get(clientIdentifierStore), among, ...kindOf(videos) });
 	const res = await fetch(`/api/Asset/${encodeURIComponent(id)}/Beside?${query}`, {
 		headers: { Authorization: 'Bearer ' + get(authSecretStore) }
@@ -214,7 +224,7 @@ const checkedAdminRequest = async (path: string, body?: object) => {
 	return res;
 };
 
-/** Returns its id in the list of deleted photos, and how many are in there. */
+/** Returns its id in the list of deleted media, and how many are in there. */
 export const deletePhoto = async (id: string, version: string): Promise<{ id: string; count: number }> =>
 	(await checkedAdminRequest('delete', { id, version })).json();
 
@@ -239,7 +249,7 @@ export interface Job {
 	failed: number;
 	reason: string; // why the last one failed
 	running: boolean;
-	item: string; // its id in the list of deleted photos
+	item: string; // its id in the list of deleted media
 	photos: string[]; // their ids, at the end
 	videos: boolean; // it is about videos
 	size: number; // of all files, in bytes

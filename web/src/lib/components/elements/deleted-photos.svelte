@@ -4,12 +4,13 @@
 	import { fade } from 'svelte/transition';
 	import { mdiChevronDown, mdiChevronUp, mdiClose, mdiMagnify, mdiShieldCheck, mdiShieldOutline } from '@mdi/js';
 	import Icon from './icon.svelte';
+	import SearchList from './search-list.svelte';
 	import { favoriteTypes, pageFilter } from '$lib/constants/favorites';
 	import { isNear } from '$lib/constants/near';
 	import { watchMouse } from '$lib/hooks/mouseOver';
 	import { configStore } from '$lib/stores/config.store';
 	import { shieldPending, shieldPressed, shieldProblem } from '$lib/stores/shield.store';
-	import { deleteProblem, deletingMany, fileJobRunning, galleryOpen, inFavorites, menuButtonShown, photoDeleted, removedPhotos, undoLineShown, videosLeaving, viewedPhoto, viewedVideo } from '$lib/stores/viewer.store';
+	import { deleteProblem, deletingMany, fileJobRunning, galleryOpen, inFavorites, menuButtonShown, photoDeleted, removedPhotos, searchOpen, searchWanted, type Found, undoLineShown, videosLeaving, viewedPhoto, viewedVideo } from '$lib/stores/viewer.store';
 	import { forgetWaiting } from '$lib/hooks/deleteVideos';
 
 	interface Props {
@@ -28,6 +29,7 @@
 	const ERROR_MS = 6000;
 	const COUNT_MS = 5000; // the number is asked for at most this often
 	const FADE_AFTER_MS = 3000; // like the quick menu
+	const LIST_FADE_MS = 30000; // with a list of names to read
 	const FADE_MS = 2250; // the same as in the style below
 
 	// The line with Undo
@@ -43,7 +45,7 @@
 	let onLine = false;
 	let lineTimer: number | undefined;
 
-	// The symbol at the top left, and its menu: the shield, the filter and the list of deleted photos
+	// The symbol at the top left, and its menu: the shield, the filter and the list of deleted media
 	let count = $state(0);
 	// In the slideshow, a mouse has to come close to it. A finger or the Tab key shows it with the menu button.
 	let mouseAway = $state(!window.matchMedia('(hover: none)').matches);
@@ -57,14 +59,83 @@
 	const hasShield = $derived(!!$configStore.defaultSource || shield);
 	// The folders of the gallery always show everything, and on the favorites page all photos are favorites
 	const inUse = $derived(favoriteTypes($configStore.favoriteTypes));
-	const types = $derived(!$galleryOpen ? inUse : $inFavorites ? inUse.filter(({ id }) => id !== 'favorite') : []);
+	const amongFavorites = $derived($inFavorites || api.searchesFavorites($searchOpen));
+	const types = $derived(!$galleryOpen ? inUse : amongFavorites ? inUse.filter(({ id }) => id !== 'favorite') : []);
 	let wanted: string[] | undefined = $state.raw(); // the filter, until it is saved
 	const filter = $derived(wanted ?? $configStore.favoriteFilter ?? []);
 	const names = $derived(types.filter(({ id }) => filter.includes(id)).map(({ name }) => name).join(', '));
-	const symbolVisible = $derived(
-		(symbol ?? ($menuButtonShown && ($galleryOpen || !mouseAway))) && (hasShield || types.length > 0 || canPutBack)
-	);
+	const symbolVisible = $derived(symbol ?? ($menuButtonShown && ($galleryOpen || !mouseAway)));
 	let filterProblem = $state('');
+
+	// The box for searching. What it finds shows in the gallery.
+	let text = $state('');
+	const searchLabel = $derived(amongFavorites ? 'Search favorites' : $configStore.hasVideos ? 'Search photos and videos' : 'Search photos and folders');
+	let typing = $state(false); // the menu doesn't fade meanwhile
+	const LIVE_FROM = 3; // characters, from which on the results show while typing
+	const LIVE_MS = 200; // after the last key
+	let live = false; // results are on screen that change with the text
+	let listed = $state(''); // the text that the list of names is for, where the gallery would cover what is on screen
+	let liveTimer: number | undefined;
+	// On a phone, there is only room for the box and the results beside the keyboard
+	const compact = $derived((typing || !!listed) && isTouchDevice);
+	let visibleHeight = $state(window.innerHeight); // above the keyboard
+
+	onMount(() => {
+		const view = window.visualViewport;
+		const measure = () => (visibleHeight = view?.height ?? window.innerHeight);
+		measure();
+		view?.addEventListener('resize', measure);
+		return () => view?.removeEventListener('resize', measure);
+	});
+
+	function onText() {
+		onActivity();
+		window.clearTimeout(liveTimer);
+		liveTimer = window.setTimeout(searchLive, LIVE_MS);
+	}
+
+	function searchLive() {
+		const wanted = text.trim();
+		const isLong = wanted.length >= LIVE_FROM;
+		// A few letters must not close what is on screen
+		const onScreen = $viewedPhoto || $viewedVideo || !$galleryOpen;
+		listed = isLong && onScreen ? wanted : '';
+		if (onScreen) return;
+		if (isLong) {
+			live = true;
+			find(wanted);
+		} else if (live) {
+			live = false;
+			$searchWanted = { text: '' };
+		}
+	}
+
+	/** Opens the gallery with all results, and then the one that was chosen */
+	function showFound(wanted: string, choice?: Found) {
+		close();
+		$viewedPhoto = $viewedVideo = undefined;
+		find(wanted, choice);
+	}
+
+	let asked = ''; // what the results on screen are for, or will be
+
+	function find(wanted: string, choice?: Found) {
+		if (!choice && $galleryOpen && asked === wanted && api.searchText($searchOpen) === wanted) return;
+		asked = wanted;
+		$searchWanted = { text: wanted, open: choice };
+		$galleryOpen = true;
+	}
+
+	function onSearch(event: SubmitEvent) {
+		event.preventDefault();
+		const wanted = text.trim();
+		if (wanted) showFound(wanted);
+	}
+
+	function onTyping(event: FocusEvent) {
+		typing = event.type === 'focus';
+		onActivity();
+	}
 	let savingFilter = false;
 
 	async function toggleType(type: string) {
@@ -99,7 +170,7 @@
 	}
 	let countedAt = -Infinity;
 	let open = $state(false);
-	let listOpen = $state(false); // the deleted photos, at the end of the menu
+	let listOpen = $state(false); // the deleted media, at the end of the menu
 	let items: api.DeletedPhoto[] = $state.raw([]);
 	let problem = $state('');
 	let fading = $state(false);
@@ -258,7 +329,7 @@
 			if (total === undefined) countedAt = Infinity; // not signed in, until the page is loaded again
 			count = total ?? 0;
 		} catch (err) {
-			console.warn('Could not count the deleted photos:', err);
+			console.warn('Could not count the deleted media:', err);
 		}
 	}
 
@@ -328,6 +399,10 @@
 		problem = filterProblem = '';
 		listOpen = false;
 		items = [];
+		text = api.searchText($searchOpen);
+		// Over a photo or a video, a new search begins
+		if ($viewedPhoto || $viewedVideo) text = '';
+		live = !!text;
 		open = true;
 		onActivity();
 	}
@@ -343,18 +418,20 @@
 	}
 
 	function close() {
-		open = fading = false;
+		open = fading = typing = live = false;
+		listed = '';
+		window.clearTimeout(liveTimer);
 		window.clearTimeout(fadeTimer);
 	}
 
 	function onActivity() {
 		fading = false;
 		window.clearTimeout(fadeTimer);
-		if (!open || mouseOver) return;
+		if (!open || mouseOver || typing) return;
 		fadeTimer = window.setTimeout(() => {
 			fading = true;
 			fadeTimer = window.setTimeout(close, FADE_MS);
-		}, FADE_AFTER_MS);
+		}, listed ? LIST_FADE_MS : FADE_AFTER_MS);
 	}
 
 	// The list stays while the mouse is on it or on its button
@@ -407,6 +484,9 @@
 		shieldChanges++;
 		if (untrack(() => line) !== 'job') hideLine();
 		items = [];
+		text = listed = '';
+		live = false;
+		window.clearTimeout(liveTimer);
 		count = 0;
 		countedAt = -Infinity;
 	});
@@ -418,7 +498,8 @@
 		ignoreClick = false;
 		if (!open || event.button) return;
 		if (!root.contains(event.target as Node)) {
-			ignoreClick = true;
+			// Except on the results, which can be opened at once
+			ignoreClick = !(live && $searchOpen && (event.target as Element).closest('#gallery-list'));
 			close();
 		} else if (fading) {
 			ignoreClick = true;
@@ -453,17 +534,12 @@
 		if (altAlone) event.preventDefault(); // else some browsers go to their own menu
 	}
 
-	async function onAltUp(event: KeyboardEvent) {
+	function onAltUp(event: KeyboardEvent) {
 		if (event.key !== 'Alt' || !altAlone) return;
 		altAlone = false;
 		event.preventDefault();
-		const hasContent = () => hasShield || types.length > 0 || canPutBack;
-		if (!open && !canPutBack) {
-			// The number may not have been asked for yet
-			if (hasContent()) updateCount();
-			else await updateCount();
-		}
-		if (open || hasContent()) toggle();
+		if (!open && !canPutBack) updateCount(); // it may not have been asked for yet
+		toggle();
 	}
 
 	onMount(() => {
@@ -484,7 +560,7 @@
 			window.removeEventListener('pointerdown', onPress, true);
 			window.removeEventListener('click', onClick, true);
 			window.removeEventListener('keydown', onKey, true);
-			for (const timer of [lineTimer, fadeTimer]) window.clearTimeout(timer);
+			for (const timer of [lineTimer, fadeTimer, liveTimer]) window.clearTimeout(timer);
 		};
 	});
 
@@ -556,31 +632,58 @@
 			aria-label="Filter"
 			tabindex="-1"
 			class:fading
+			class:compact
 			class="fixed top-16 left-3 z-1150 max-h-[calc(100dvh-5rem)] flex w-96 max-w-[calc(100vw-1.5rem)] flex-col gap-4 overflow-y-auto overscroll-contain rounded-xl bg-frame-panel/75 backdrop-blur-[10px] p-4 text-frame-panel-text shadow-2xl"
 			onpointermove={onPointerMove}
 			onscroll={onActivity}
 			onwheel={onActivity}
 		>
+			<div class="flex gap-2">
 			{#if hasShield}
 				<button
 					type="button"
 					id="shield"
-					class="switch"
 					role="switch"
 					aria-checked={shield}
+					aria-label="Only show default source"
+					title="Only show default source"
 					onmousedown={keepFocus}
 					onclick={() => {
 						onActivity();
 						$shieldPressed = true;
 					}}
 				>
-					<Icon path={shield ? mdiShieldCheck : mdiShieldOutline} size="1.6rem" class="flex-none" ariaHidden />
-					<span class="flex-auto">Only show the default source</span>
-					<span class="track"></span>
+					<Icon path={shield ? mdiShieldCheck : mdiShieldOutline} size="1.6rem" ariaHidden />
 				</button>
-				{#if $shieldProblem}<p role="alert" class="text-sm font-semibold">{$shieldProblem}</p>{/if}
 			{/if}
-			{#if types.length}
+			<form role="search" onsubmit={onSearch}>
+				<input
+					type="search"
+					id="search-text"
+					bind:value={text}
+					maxlength="200"
+					autocomplete="off"
+					autocapitalize="off"
+					spellcheck="false"
+					enterkeyhint="search"
+					aria-label={searchLabel}
+					placeholder={searchLabel}
+					onfocus={onTyping}
+					onblur={onTyping}
+					oninput={onText}
+				/>
+				<button type="submit" aria-label="Search" title="Search" disabled={!text.trim()} onmousedown={keepFocus}>
+					<Icon path={mdiMagnify} size="1.4rem" ariaHidden />
+				</button>
+			</form>
+			</div>
+			{#if listed}
+				<div id="found" class="overflow-y-auto overscroll-contain" style="max-height: calc({visibleHeight}px - {compact ? 4.5 : 10.5}rem)" onscroll={onActivity}>
+					<SearchList search={api.searchId(listed, amongFavorites)} onchoose={(found) => showFound(listed, found)} onall={() => showFound(listed)} />
+				</div>
+			{/if}
+			{#if hasShield && $shieldProblem}<p role="alert" class="text-sm font-semibold">{$shieldProblem}</p>{/if}
+			{#if types.length && !compact && !listed}
 			<div>
 			<h2 class="text-lg font-semibold">Show only</h2>
 			<div class="mt-2 flex flex-col gap-2">
@@ -614,10 +717,10 @@
 			{#if filterProblem}<p role="alert" class="mt-2 text-sm font-semibold">{filterProblem}</p>{/if}
 			</div>
 			{/if}
-			{#if canPutBack || (listOpen && problem)}
+			{#if (canPutBack || (listOpen && problem)) && !compact && !listed}
 			<div id="deleted-photos">
 			<button type="button" class="switch" aria-expanded={listOpen} onmousedown={keepFocus} onclick={toggleList}>
-				<span class="flex-auto">Deleted photos ({count.toLocaleString()})</span>
+				<span class="flex-auto">Deleted media ({count.toLocaleString()})</span>
 				<Icon path={listOpen ? mdiChevronUp : mdiChevronDown} size="1.6rem" class="flex-none" ariaHidden />
 			</button>
 			{#if listOpen}
@@ -660,6 +763,54 @@
 	#filter-menu {
 		touch-action: pan-y;
 	}
+	/* Over the bar at the top, beside the button that closes it */
+	#filter-menu.compact {
+		top: 0.4rem;
+		right: 0.5rem;
+		left: 3.2rem;
+		width: auto;
+		padding: 0.15rem;
+	}
+	form {
+		position: relative;
+		flex: 1;
+		min-width: 0;
+	}
+	/* At least 16px, or an iPhone zooms the page in */
+	#search-text {
+		width: 100%;
+		height: 2.75rem;
+		padding: 0 3rem 0 0.75rem;
+		border: 0;
+		border-radius: 0.5rem;
+		outline-offset: -2px;
+		appearance: none;
+		background: color-mix(in srgb, currentColor 14%, transparent);
+		color: inherit;
+		font-size: max(1rem, 16px);
+	}
+	#search-text::placeholder {
+		color: inherit;
+		opacity: 0.65;
+	}
+	#search-text:focus {
+		outline: 2px solid currentColor;
+	}
+	#search-text::-webkit-search-cancel-button {
+		display: none;
+	}
+	form button {
+		position: absolute;
+		inset: 0 0 0 auto;
+		display: grid;
+		place-items: center;
+		width: 2.75rem;
+		cursor: pointer;
+	}
+	form button:disabled {
+		cursor: default;
+		opacity: 0.5;
+	}
 	.switch {
 		display: flex;
 		align-items: center;
@@ -672,15 +823,19 @@
 		cursor: pointer;
 		background: color-mix(in srgb, currentColor 14%, transparent);
 	}
-	#shield[aria-checked='true'] {
+	#shield {
+		display: grid;
+		flex: none;
+		place-items: center;
+		width: 2.75rem;
+		height: 2.75rem;
+		border-radius: 0.5rem;
+		cursor: pointer;
+		background: color-mix(in srgb, currentColor 14%, transparent);
+	}
+	#shield[aria-checked='false'] {
 		background: #8e3b3b;
 		color: #fff;
-	}
-	#shield[aria-checked='true'] .track {
-		background: #fff;
-	}
-	#shield[aria-checked='true'] .track::after {
-		background: #8e3b3b;
 	}
 	.track {
 		position: relative;

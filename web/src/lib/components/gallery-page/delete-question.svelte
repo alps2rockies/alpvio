@@ -30,7 +30,7 @@
 	{:else}
 		<p>
 			{some(plan.photos, word)}{plan.folders ? `, also from ${some(plan.folders, 'folder')} inside,` : ''}
-			{plan.photos === 1 ? 'moves' : 'move'} to your folder for deleted photos.
+			{plan.photos === 1 ? 'moves' : 'move'} to your folder for deleted media.
 		</p>
 		{#if plan.others}
 			<p class="font-semibold">

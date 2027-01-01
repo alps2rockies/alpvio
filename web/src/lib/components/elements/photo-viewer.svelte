@@ -1,7 +1,7 @@
 <script lang="ts">
 	import * as api from '$lib/index';
 	import { onMount, tick, untrack } from 'svelte';
-	import { mdiChevronLeft, mdiChevronRight, mdiClose, mdiInformationVariant, mdiPause, mdiPlay, mdiTrashCanOutline } from '@mdi/js';
+	import { mdiChevronLeft, mdiChevronRight, mdiClose, mdiImageMove, mdiInformationVariant, mdiPause, mdiPlay, mdiTrashCanOutline } from '@mdi/js';
 	import DeletedPhotos from './deleted-photos.svelte';
 	import Mark from './mark.svelte';
 	import { markLabel, nextMark, typeOfKey, type FavoriteType } from '$lib/constants/favorites';
@@ -9,14 +9,15 @@
 	import Icon from './icon.svelte';
 	import { cubicOut } from 'svelte/easing';
 	import { fade } from 'svelte/transition';
+	import { readable } from '$lib/hooks/readable';
 	import { galleryState, onStep } from '$lib/hooks/galleryHistory';
 	import { isNear, isNearTop } from '$lib/constants/near';
-	import { pickPlay, PLAY_MS, playDelays, playFrames, playTransitions, type PlayKind } from '$lib/constants/play';
+	import { pickPlay, PLAY_MS, playDelays, playedMove, playFrames, playTransitions, wander, WHOLE, type PlayKind } from '$lib/constants/play';
 	import { isMouseWheel, MAC_NOTCH, RED_MS, TRASH_MS, wheelClicks, WHEEL_CLOSES, WHEEL_PAUSE_MS, WHEEL_ROW_MS } from '$lib/constants/pinch';
 	import { configStore } from '$lib/stores/config.store';
-	import { authSecretStore, clientIdentifierStore, playDelayStore, playTransitionStore } from '$lib/stores/persist.store';
+	import { authSecretStore, clientIdentifierStore, playDelayStore, playKenBurnsStore, playTransitionStore } from '$lib/stores/persist.store';
 	import { shieldPending } from '$lib/stores/shield.store';
-	import { galleryOpen, markChanged, inFavorites, namesHeld, playingPhotos, removedPhotos, videoControls, viewedPhoto, viewedVideo, wheelTaken, type ViewedPhoto } from '$lib/stores/viewer.store';
+	import { deleteProblem, galleryOpen, markChanged, inFavorites, namesHeld, photoWanted, playingPhotos, removedPhotos, searchOpen, videoControls, viewedPhoto, viewedVideo, wheelTaken, type ViewedPhoto } from '$lib/stores/viewer.store';
 
 	const LONG_PRESS_MS = 500;
 	const LONG_PRESS_MOVE = 10; // in pixels. More is not a press but a swipe.
@@ -38,6 +39,7 @@
 	const DOUBLE_TAP_DISTANCE = 40; // in pixels
 	const DOUBLE_TAP_ZOOM = 2.5;
 	const GLIDE_MS = 220;
+	const SETTLE_SLOW_MS = 1000; // back to the whole photo after playing
 	const TWO_FINGERS_MS = 350; // the longest that a tap with two fingers can be
 	const TWO_FINGERS_MOVE = 15; // in pixels, because fingers are never quite still
 	const PAGE_STEP = 100; // how far a touchpad scrolls for one photo, in pixels
@@ -121,7 +123,7 @@
 	let preview: Preview | undefined = $state.raw(); // a small copy, over the photo that is open
 	let position = $state(''); // such as 37 of 412
 
-	const lookAround = (id: string) => api.getPhotoAround(id, !$galleryOpen ? 'filter' : $inFavorites ? 'favorites' : 'folder');
+	const lookAround = (id: string) => api.getPhotoAround(id, !$galleryOpen ? 'filter' : $searchOpen || ($inFavorites ? 'favorites' : 'folder'));
 
 	let mark: string | undefined = $state(); // the type of favorite that it is or empty for none, once it is known
 
@@ -220,7 +222,32 @@
 		});
 	}
 
+	// One that was chosen by its name grows from the middle
+	$effect(() => {
+		const id = $photoWanted;
+		if (id) untrack(() => openWanted(id));
+	});
+
+	async function openWanted(id: string) {
+		$photoWanted = '';
+		const list = $searchOpen;
+		try {
+			const { url, ratio } = await loadCopy(id, '&size=800');
+			if ($viewedPhoto || $viewedVideo || $searchOpen !== list) return URL.revokeObjectURL(url);
+			const [w, h] = [window.innerWidth / 3, window.innerHeight / 3];
+			const from = { left: w, top: h, width: w, height: h };
+			open({ id, src: url, ratio, from });
+			wantedCopy = url;
+		} catch (err) {
+			$deleteProblem = (err as Error).message;
+		}
+	}
+	let wantedCopy = ''; // is freed when the photo closes
+
 	function close() {
+		const copy = wantedCopy;
+		wantedCopy = '';
+		if (copy) window.setTimeout(() => URL.revokeObjectURL(copy), 1000); // it still fades out
 		$playingPhotos = playMenu = false;
 		stopPassing();
 		window.clearTimeout(holdTimer);
@@ -485,8 +512,84 @@
 		passing = undefined;
 	}
 
+	// Ken Burns: the photo on screen moves slowly, also when it doesn't play. It uses the CSS properties scale
+	// and translate, so that zooming by hand and the transitions, which use transform, are not affected.
+	let handled = $state(false); // by two fingers, or one that goes through the photos
+	const kenBurns = $derived($playKenBurnsStore === 'on');
+	const drifts = $derived.by(() => kenBurns && !still && zoom === 1 && !handled);
+	const plays = $derived($playingPhotos && !playMenu);
+	let drift: Animation | undefined;
+	let drifting: 'once' | 'always' | undefined; // one move, or around without an end
+	let driftPhoto: ViewedPhoto | undefined;
+	let grows = false; // the last one that was played became larger
+
+	$effect(() => {
+		const [photo, image, on, playing] = [$viewedPhoto, picture, drifts, plays];
+		untrack(() => {
+			if (!photo || !image) return void (driftPhoto = undefined); // it still moves while it fades out
+			if (photo !== driftPhoto) {
+				const opened = !driftPhoto;
+				driftPhoto = photo;
+				drift?.cancel();
+				drift = drifting = undefined;
+				if (on && playing && !opened) driftOnce(image);
+				else if (on) driftAlways(image, opened ? GROW_MS : 0);
+			} else if (!on) settle(image, GLIDE_MS);
+			else if (!drifting || (drifting === 'once' && !playing)) settle(image, SETTLE_SLOW_MS, () => driftAlways(image));
+		});
+	});
+
+	/** For one photo while playing, until the next one has replaced it */
+	function driftOnce(image: HTMLElement) {
+		const duration = 1000 * playDelay + 2 * PLAY_MS;
+		const way = playedMove(duration);
+		grows = !grows;
+		drift = image.animate(grows ? way : way.reverse(), { duration, fill: 'both' });
+		drifting = 'once';
+	}
+
+	function driftAlways(image: HTMLElement, delay = 0) {
+		const { frames, duration } = wander();
+		drift = image.animate(frames, { duration, delay, iterations: Infinity });
+		drifting = 'always';
+	}
+
+	/** Goes back to the whole photo */
+	function settle(image: HTMLElement, duration: number, then?: () => void) {
+		const old = drift;
+		drift = drifting = undefined;
+		if (!old) return then?.();
+		const { scale, translate } = getComputedStyle(image);
+		old.cancel();
+		const back = (drift = image.animate([{ scale, translate }, WHOLE], { duration, easing: 'ease-in-out' }));
+		back.onfinish = () => {
+			if (drift !== back) return;
+			drift = undefined;
+			then?.();
+		};
+	}
+
+	/** How the photo has moved by now, in pixels */
+	function drifted() {
+		if (!drift || !picture) return { scale: 1, x: 0, y: 0 };
+		const { scale, translate } = getComputedStyle(picture);
+		const [x = 0, y = 0] = translate.split(' ').map((value, i) => {
+			const number = parseFloat(value) || 0;
+			return value.endsWith('%') ? (number * (i ? box.height : box.width)) / 100 : number;
+		});
+		return { scale: parseFloat(scale) || 1, x, y };
+	}
+
+	/** Where a point of the moving photo is once it has settled */
+	function settled(at: Point): Point {
+		const { scale, x, y } = drifted();
+		return { x: width / 2 + (at.x - width / 2 - x) / scale, y: height / 2 + (at.y - height / 2 - y) / scale };
+	}
+
 	/** Call it just before the photo changes */
 	async function pass() {
+		const leavingDrift = drift;
+		const driftedFor = drift?.currentTime;
 		const { left, top, width: w, height: h } = box;
 		const photo = {
 			src: shown?.url ?? $viewedPhoto!.src,
@@ -500,6 +603,13 @@
 		const options: KeyframeAnimationOptions = { duration: PLAY_MS, fill: 'both' };
 		moves = [leaving.animate(frames.old, options), picture.animate(frames.new, options)];
 		moves[1].onfinish = stopPassing;
+		// It goes on moving while it leaves
+		const effect = leavingDrift?.effect as KeyframeEffect | undefined;
+		if (effect) {
+			const same = leaving.animate(effect.getKeyframes() as Keyframe[], effect.getTiming() as KeyframeAnimationOptions);
+			moves.push(same);
+			same.currentTime = driftedFor ?? 0;
+		}
 	}
 
 	// The wheel goes one photo for each click, also when it turns faster than they load
@@ -537,7 +647,7 @@
 	function startScrub() {
 		const photo = $viewedPhoto;
 		if (!photo || !around || busy || invisible) return;
-		busy = true;
+		busy = handled = true;
 		const current: Scrub = { photo, offset: 0, moved: false, copies: new Map(), stop: new AbortController() };
 		scrub = current;
 		around.then(
@@ -660,7 +770,8 @@
 		const can = document.getElementById('delete-photo')?.getBoundingClientRect();
 		const trashX = can ? can.left + can.width / 2 : width - 5.6 * rem;
 		const trashY = can ? can.top + can.height / 2 : 2 * rem;
-		const from = `translate(${place.x}px, ${place.y}px) scale(${zoom})`;
+		const moved = drifted();
+		const from = `translate(${moved.x + moved.scale * place.x}px, ${moved.y + moved.scale * place.y}px) scale(${moved.scale * zoom})`;
 		const to = `translate(${trashX - left - w / 2}px, ${trashY - top - h / 2}px) scale(${30 / Math.max(w, h)})`;
 		const flight = {
 			src: still ? '' : (preview?.url ?? shown?.url ?? photo.src),
@@ -762,7 +873,7 @@
 	}
 
 	function resetZoom() {
-		gliding = false;
+		gliding = handled = false;
 		zoom = 1;
 		pan = { x: 0, y: 0 };
 		fingers.clear();
@@ -823,7 +934,7 @@
 		if (closesByWheel(Math.abs(pixels) < 50 ? pixels * 5 : pixels)) return close();
 		const step = Math.max(-0.4, Math.min(0.4, -pixels * (isMouseWheel(event) ? 0.002 : 0.01)));
 		const at = { x: event.clientX, y: event.clientY };
-		zoomTo(zoom * Math.exp(step), at, at);
+		zoomTo(zoom * Math.exp(step), settled(at), at);
 		startGesture(); // the mouse button may be down
 	}
 
@@ -857,6 +968,7 @@
 	// Each time a finger is added or taken away
 	function startGesture() {
 		start = { ...gesture(), zoom, ...place };
+		if (start.distance) start.middle = settled(start.middle);
 		zoomedIn = zoom > 1;
 	}
 
@@ -882,7 +994,7 @@
 		gliding = !still;
 		window.clearTimeout(glideTimer);
 		glideTimer = window.setTimeout(() => (gliding = false), GLIDE_MS);
-		zoomTo(value, at, at);
+		zoomTo(value, settled(at), at);
 	}
 
 	// A quick tap with two fingers goes back to the normal size, and at that it closes the photo
@@ -916,7 +1028,7 @@
 		if (event.isPrimary) {
 			fingers.clear(); // no other one is down, even if its end was missed
 			closable = true;
-			gestured = false;
+			gestured = handled = false;
 			swipe = undefined;
 			controlsAtPress = controls;
 			onControl = event.pointerType === 'touch' && !!(event.target as Element).closest('[data-control]');
@@ -938,6 +1050,7 @@
 			gestured = true;
 			swipe = undefined;
 			endScrub();
+			handled = true;
 		}
 		startGesture();
 	}
@@ -979,6 +1092,7 @@
 		startGesture();
 		const scrubbed = scrub?.moved;
 		endScrub();
+		if (!fingers.size) handled = false;
 		if (scrubbed) swipe = undefined;
 		if (!swipe || event.type === 'pointercancel') return;
 		const x = event.clientX - swipe.x;
@@ -1033,10 +1147,18 @@
 	let others = $state(false); // there are more photos in this folder
 	let controls = $state(false);
 	const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
-	// The "i" is at the bottom right, above the bar of a phone for swiping, and the names are at its left.
+	// With a mouse, the "i" is at the top like that of a video, and the names are in the middle there, or below the
+	// buttons in a narrow window. On touch screens, the "i" is at the bottom right, above the bar of a phone for
+	// swiping, and the names are at its left.
 	const BOTTOM = 'max(0.75rem, env(safe-area-inset-bottom, 0px) + 0.25rem)';
 	const NAME_RIGHT = 3.35; // in rem
 	let pointer: Point | undefined = $state.raw(); // the mouse
+	const nameStyle = $derived.by(() => {
+		if (isTouchDevice) return `right: ${NAME_RIGHT}rem; bottom: calc(${BOTTOM} + 1.05rem); max-width: calc(100vw - ${NAME_RIGHT + 0.75}rem)`;
+		const top = 'max(0.6rem, env(safe-area-inset-top, 0px))';
+		if (width < 60 * rem) return `top: calc(${top} + 4.5rem); max-width: calc(100vw - 1.5rem)`;
+		return `top: calc(${top} + 1.375rem); max-width: calc(100vw - ${2 * (3.5 * (canDelete ? 5 : 4) + 1.5)}rem)`;
+	});
 	const middles = $derived({
 		previous: { x: 3 * rem, y: height / 2 },
 		next: { x: width - 3 * rem, y: height / 2 },
@@ -1105,7 +1227,7 @@
 		hideWhenStill();
 	}
 
-	// The symbol for deleted photos and its list are beside this, not in it
+	// The symbol for deleted media and its list are beside this, not in it
 	function onDeletedMove(event: Event) {
 		if ($viewedPhoto && (event.target as Element | null)?.closest?.('[data-deleted-photos]')) onPointerMove(event as PointerEvent);
 	}
@@ -1227,6 +1349,7 @@
 	}
 
 	function onKey(event: KeyboardEvent) {
+		if ((event.target as Element | null)?.id === 'search-text') return; // the text is not for the photo
 		if (!$viewedPhoto) return openFocused(event);
 		tabbed = event.key === 'Tab' || (tabbed && !!(event.target as Element | null)?.closest?.('[data-deleted-photos]'));
 		if (event.key === ' ') {
@@ -1323,7 +1446,8 @@
 			? 'opacity-60 active:opacity-100'
 			: ''}"
 		aria-label={label}
-		title={type !== undefined && !isTouchDevice ? label : undefined}
+		aria-pressed={id === 'show-folder' ? nameShown : undefined}
+		title={(type !== undefined || ['ken-burns', 'show-folder'].includes(id)) && !isTouchDevice ? label : undefined}
 		style:opacity={given ? 1 : undefined}
 		onmousedown={keepFocus}
 		onclick={(event) => use(event, action)}
@@ -1386,7 +1510,7 @@
 		{#if others && shows('next')}
 			{@render arrow('next', 'Next photo in this folder', mdiChevronRight, 'right-0')}
 		{/if}
-		{#if folder && shows('folder')}
+		{#if isTouchDevice && folder && shows('folder')}
 			<!-- A click just beside it does nothing. -->
 			<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 			<div data-control="bottom" class="absolute right-0 bottom-0 pt-6 pr-3 pl-6" style="padding-bottom: {BOTTOM}" onclick={(event) => use(event)} out:fade={leave}>
@@ -1415,18 +1539,23 @@
 				{position}
 			</p>
 		{/if}
-		{#if namesShown && folder}
-			<!-- At the left of the "i", also while that is hidden, and across the whole screen if needed -->
+		{#if namesShown && folder && (isTouchDevice || !position)}
+			<!-- Also while the "i" is hidden -->
 			<p
 				id="folder-name"
 				role="status"
-				class="pointer-events-none absolute flex w-max translate-y-1/2 items-center gap-[0.4em] rounded-md bg-frame-panel/65 px-1.5 py-0.5 whitespace-nowrap text-frame-panel-text {isTouchDevice ? 'text-[0.55rem]' : 'text-[0.733rem]'}"
-				style="right: {NAME_RIGHT}rem; bottom: calc({BOTTOM} + 1.05rem); max-width: calc(100vw - {NAME_RIGHT + 0.75}rem)"
+				class="pointer-events-none absolute flex w-max items-center gap-[0.4em] py-0.5 whitespace-nowrap {isTouchDevice ? 'translate-y-1/2 px-1.5 text-[0.55rem]' : 'left-1/2 -translate-1/2 px-3 text-base'}"
+				style={nameStyle}
+				use:readable={{
+					id: $viewedPhoto.id,
+					picture: () => (gone === $viewedPhoto ? undefined : picture),
+					beside: () => (document.querySelector('[data-theme="day"]') ? 245 : 10) // the backdrop
+				}}
 				out:fade={{ duration: 500 }}
 			>
 				{#if parent}
 					<!-- Cut off first when there is no room for both -->
-					<span class="min-w-[2em] shrink-9999 truncate">{parent}</span>
+					<span class="{parent.length > 3 ? 'min-w-[2em] shrink-9999' : 'shrink-0'} truncate">{parent}</span>
 					<span>/</span>
 				{/if}
 				<span class="truncate">{folder}</span>
@@ -1442,7 +1571,17 @@
 				onclick={(event) => use(event)}
 				out:fade={leave}
 			>
-				{#if mark !== undefined}
+				<div class="ken-burns" class:on={kenBurns} class:invisible={!topShown}>
+					{@render round('ken-burns', kenBurns ? 'Turn Ken Burns off' : 'Turn Ken Burns on', mdiImageMove, () => ($playKenBurnsStore = kenBurns ? 'off' : 'on'))}
+				</div>
+				{#if !isTouchDevice}
+					<div class:invisible={!topShown || !folder}>
+						{@render round('show-folder', 'Folder names', mdiInformationVariant, toggleName)}
+					</div>
+				{/if}
+				{#if mark === undefined}
+					<div class="size-11"></div>
+				{:else}
 					<div class:invisible={!heartShown}>
 						{@render round('favorite-photo', markLabel(mark, $configStore.favoriteTypes), '', changeMark, mark, flash === 'on')}
 					</div>
@@ -1529,6 +1668,10 @@
 			transform: var(--to);
 			opacity: 0;
 		}
+	}
+	.ken-burns.on :global(button) {
+		background: var(--primary-color);
+		color: var(--secondary-color);
 	}
 	.zoomed {
 		cursor: grab;

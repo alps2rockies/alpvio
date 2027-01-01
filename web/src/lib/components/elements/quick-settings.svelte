@@ -790,8 +790,8 @@
 			id="gallery-button"
 			class:fading={fading && !$galleryOpen}
 			class="fixed top-3 right-[3.75rem] z-200 grid size-[2.1rem] cursor-pointer place-items-center rounded-lg bg-frame-secondary/50 text-frame-primary before:absolute before:-inset-[0.45rem] hover:bg-frame-secondary/80"
-			aria-label={$galleryOpen ? 'Back to the slideshow' : 'Gallery'}
-			title={$galleryOpen ? 'Back to the slideshow' : 'Gallery'}
+			aria-label={$galleryOpen ? 'Slideshow' : 'Gallery'}
+			title={$galleryOpen ? 'Slideshow' : 'Gallery'}
 			onclick={toggleGallery}
 		>
 			<Icon path={$galleryOpen ? pictureFrame : mdiImageMultipleOutline} size="1.4rem" ariaHidden />
@@ -992,12 +992,13 @@
 			{/if}
 			{#if !$galleryOpen}
 			<div>
-				<div class="grid grid-cols-2 gap-3">
+				<div class="flex flex-wrap justify-between gap-3">
 					{@render checkbox('imageZoom', 'Zoom', !canMove(values))}
 					{@render checkbox('imagePan', 'Pan', !canMove(values))}
+					{@render checkbox('imageFill', 'Fill')}
 				</div>
 				{#if !canMove(values)}
-					<p class="mt-1 text-sm opacity-75">Off at grid size 17 and up</p>
+					<p class="mt-1 text-sm opacity-75">Zoom and Pan are off at grid size 17 and up</p>
 				{/if}
 			</div>
 			{#if isGrid}
@@ -1011,7 +1012,6 @@
 					Photos can take two frames
 				</label>
 			{/if}
-			{@render checkbox('imageFill', 'Crop Images / Fill Frame')}
 			{/if}
 
 			<p role="status" class="text-sm font-semibold empty:hidden">{message}</p>
