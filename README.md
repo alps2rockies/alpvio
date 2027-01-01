@@ -303,8 +303,8 @@ screen says so. Of the videos, only the Default video source shows. Without one,
 
 ### Gallery
 
-The gallery button is left of the menu button. The picture frame in the same place, or 10 minutes without input, goes back to the
-slideshow. While the opening picture shows, a button at the top opens the other one instead.
+The gallery button is left of the menu button. The photo stack with a play symbol in the same place, or 10 minutes without input,
+goes back to the slideshow. While the opening picture shows, a button at the top opens the other one instead.
 
 - **Order:** the top shows the first folders of all sources in one list. If two have the same name, each shows its source. Folders come first, with the
   number of photos inside, then photos by file name. Sources that are turned off, and files the app can't show, are left out.

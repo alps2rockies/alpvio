@@ -1,6 +1,6 @@
-/** A picture in a frame, for the way back to the slideshow */
-export const pictureFrame =
-	'M4 3.1h16a2.9 2.9 0 0 1 2.9 2.9v12a2.9 2.9 0 0 1-2.9 2.9H4A2.9 2.9 0 0 1 1.1 18V6A2.9 2.9 0 0 1 4 3.1z' +
-	'M4 4.9A1.1 1.1 0 0 0 2.9 6v12A1.1 1.1 0 0 0 4 19.1h16a1.1 1.1 0 0 0 1.1-1.1V6A1.1 1.1 0 0 0 20 4.9z' +
-	'M8 7.2a1.8 1.8 0 0 1 0 3.6 1.8 1.8 0 0 1 0-3.6z' +
-	'M2.5 17.2 9 11.8l4 3 4-5 4.5 4.5v2.5L17 12.4l-4 5-4-3-6.5 5.4z';
+/** Stacked folders with a photo, for the gallery. Slightly smaller than mdiFolderMultipleOutline, which touches the edges. */
+export const photoFolders =
+	'M21.2 4.64A1.84 1.84 0 0 1 23.04 6.48V15.68A1.84 1.84 0 0 1 21.2 17.52H6.48A1.84 1.84 0 0 1 4.64 15.68V4.64A1.84 1.84 0 0 1 6.48 2.8H12L13.84 4.64H21.2' +
+	'M2.8 6.48V19.36H19.36V21.2H2.8A1.84 1.84 0 0 1 0.96 19.36V11.08H0.96V6.48H2.8' +
+	'M6.48 6.48V15.68H21.2V6.48H6.48Z' +
+	'M9.24 13.84L11.82 10.44L13.66 12.64L15.86 9.7L18.9 13.84Z';

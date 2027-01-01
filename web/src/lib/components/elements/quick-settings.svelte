@@ -7,9 +7,9 @@
 		mdiCog,
 		mdiFullscreen,
 		mdiFullscreenExit,
-		mdiImageMultipleOutline,
 		mdiMenu,
 		mdiMovieOpenOutline,
+		mdiPlayBoxMultipleOutline,
 		mdiShieldCheck,
 		mdiShieldOffOutline,
 		mdiThemeLightDark,
@@ -21,7 +21,7 @@
 	import ColorSlider from './color-slider.svelte';
 	import StepSlider from './step-slider.svelte';
 	import { configStore } from '$lib/stores/config.store';
-	import { pictureFrame } from '$lib/constants/icons';
+	import { photoFolders } from '$lib/constants/icons';
 	import { canMove, FRAME_SHAPES, frameShape, GRID_SIZES } from '$lib/constants/grid';
 	import { layouts } from '$lib/constants/pinch';
 	import { transitions } from '$lib/constants/transitions';
@@ -794,7 +794,7 @@
 			title={$galleryOpen ? 'Slideshow' : 'Gallery'}
 			onclick={toggleGallery}
 		>
-			<Icon path={$galleryOpen ? pictureFrame : mdiImageMultipleOutline} size="1.4rem" ariaHidden />
+			<Icon path={$galleryOpen ? mdiPlayBoxMultipleOutline : photoFolders} size="1.4rem" ariaHidden />
 		</button>
 		{#if videosButton}
 			<button
@@ -805,7 +805,7 @@
 				title={inVideos ? 'Photo gallery' : 'Videos'}
 				onclick={toggleVideos}
 			>
-				<Icon path={inVideos ? mdiImageMultipleOutline : mdiMovieOpenOutline} size="1.4rem" ariaHidden />
+				<Icon path={inVideos ? photoFolders : mdiMovieOpenOutline} size="1.4rem" ariaHidden />
 			</button>
 		{/if}
 	{/if}

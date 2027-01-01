@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
-	import { mdiImageMultipleOutline } from '@mdi/js';
+	import { mdiPlayBoxMultipleOutline } from '@mdi/js';
 	import Icon from './icon.svelte';
-	import { pictureFrame } from '$lib/constants/icons';
+	import { photoFolders } from '$lib/constants/icons';
 	import { endOpening, openOtherView, otherView } from '$lib/opening';
 	import { CANVAS_HEIGHT, CANVAS_WIDTH, drawSplash, playSplash } from '$lib/splash';
 
@@ -40,7 +40,7 @@
 	></canvas>
 	{#if $otherView}
 		<button type="button" id="open-other" onclick={openOtherView}>
-			<Icon path={$otherView === 'gallery' ? mdiImageMultipleOutline : pictureFrame} size="1.3rem" ariaHidden />
+			<Icon path={$otherView === 'gallery' ? photoFolders : mdiPlayBoxMultipleOutline} size="1.3rem" ariaHidden />
 			{$otherView === 'gallery' ? 'Open gallery' : 'Open slideshow'}
 		</button>
 	{/if}
