@@ -23,20 +23,65 @@ export function pickPlay(setting: PlayTransition, last?: PlayKind): PlayKind {
 export const playDelays = [1, 2, 3, 5]; // in seconds
 export const PLAY_MS = 500; // for the transition
 
-// Ken Burns: a large photo slowly gets larger or smaller, and drifts a little
-const ZOOM_SPEED = 0.05; // for each second while playing, so that a short delay doesn't look rushed
-const MOST_ZOOM = 0.2;
-const DRIFT = 0.6; // of what is beyond the edges. With less than 1, none of them comes into the photo's place.
-export const KEN_BURNS_MS = 8000; // each way, when it isn't playing
+// Ken Burns: a large photo slowly moves around and gets larger or smaller
+const ZOOM_SPEED = 0.033; // for each second while playing, so that a short delay doesn't look rushed
+const MOST_ZOOM = 0.133;
+const LEAST_ZOOM = 0.04; // so that there is always room to move
+const SPOT_MS = 4600; // from one spot to the next, when it isn't playing
+const SPOTS = 40; // before it is back at the start, after about 3 minutes
+const STEPS = 16; // for the curve between two spots
+
+/** Somewhere in the movement. `x` and `y` go from -1 to 1, where an edge of the photo is at the edge of its place. */
+interface Spot {
+	zoom: number;
+	x: number;
+	y: number;
+}
 
 export const WHOLE = { scale: '1', translate: '0% 0%' }; // the photo as it is without the effect
 
-/** Where the movement goes to from the whole photo, in some direction. Without a time, it goes all the way. */
-export function kenBurnsEnd(ms = Infinity) {
+const between = (low: number, high: number) => low + (high - low) * Math.random();
+const spotAt = (zoom: number, angle: number): Spot => ({ zoom, x: Math.cos(angle), y: Math.sin(angle) });
+const frameAt = ({ zoom, x, y }: Spot) => ({ scale: `${1 + zoom}`, translate: `${50 * zoom * x}% ${50 * zoom * y}%` });
+
+/** One move across the photo, which gets larger on the way. It is as long as the photo is seen while playing. */
+export function playedMove(ms: number) {
 	const zoom = Math.min(MOST_ZOOM, (ZOOM_SPEED * ms) / 1000);
-	const angle = 2 * Math.PI * Math.random();
-	const drift = (DRIFT * zoom * 100) / 2; // in percent of the photo
-	return { scale: `${1 + zoom}`, translate: `${drift * Math.cos(angle)}% ${drift * Math.sin(angle)}%` };
+	const angle = between(0, 2 * Math.PI);
+	const across = angle + Math.PI + between(-1, 1);
+	return [spotAt(zoom * 0.35, angle), spotAt(zoom, across)].map(frameAt);
+}
+
+/** From the whole photo to one random spot after the other, without stopping, and back to the whole photo. */
+export function wander() {
+	const whole: Spot = { zoom: 0, x: 0, y: 0 };
+	const spots = [whole];
+	let angle = between(0, 2 * Math.PI);
+	while (spots.length < SPOTS) {
+		const last = spots.at(-1)!.zoom;
+		let zoom = last;
+		while (Math.abs(zoom - last) < 0.03) zoom = between(LEAST_ZOOM, MOST_ZOOM);
+		spots.push(spotAt(zoom, angle));
+		// To another side, but not straight back
+		angle += between(1.2, 2.5) * (Math.random() < 0.5 ? -1 : 1);
+	}
+	spots.push(whole);
+	// A Catmull-Rom curve. It starts and ends slowly, because the spots beyond its ends are the same as the ones next to them.
+	const curve = (i: number, t: number, key: keyof Spot) => {
+		const [a, b, c, d] = [spots[i - 1] ?? spots[1], spots[i], spots[i + 1], spots[i + 2] ?? spots[SPOTS - 1]].map((spot) => spot[key]);
+		return b + (t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * b - a - 3 * c + d)))) / 2;
+	};
+	const limited = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
+	const frames = Array.from({ length: SPOTS * STEPS + 1 }, (_, n) => {
+		const i = Math.min(SPOTS - 1, Math.floor(n / STEPS));
+		const t = n / STEPS - i;
+		return frameAt({
+			zoom: limited(curve(i, t, 'zoom'), 0, MOST_ZOOM),
+			x: limited(curve(i, t, 'x'), -1, 1),
+			y: limited(curve(i, t, 'y'), -1, 1)
+		});
+	});
+	return { frames, duration: SPOTS * SPOT_MS };
 }
 
 const FRAMES = 20;

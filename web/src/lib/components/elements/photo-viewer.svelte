@@ -11,7 +11,7 @@
 	import { fade } from 'svelte/transition';
 	import { galleryState, onStep } from '$lib/hooks/galleryHistory';
 	import { isNear, isNearTop } from '$lib/constants/near';
-	import { KEN_BURNS_MS, kenBurnsEnd, pickPlay, PLAY_MS, playDelays, playFrames, playTransitions, WHOLE, type PlayKind } from '$lib/constants/play';
+	import { pickPlay, PLAY_MS, playDelays, playedMove, playFrames, playTransitions, wander, WHOLE, type PlayKind } from '$lib/constants/play';
 	import { isMouseWheel, MAC_NOTCH, RED_MS, TRASH_MS, wheelClicks, WHEEL_CLOSES, WHEEL_PAUSE_MS, WHEEL_ROW_MS } from '$lib/constants/pinch';
 	import { configStore } from '$lib/stores/config.store';
 	import { authSecretStore, clientIdentifierStore, playDelayStore, playKenBurnsStore, playTransitionStore } from '$lib/stores/persist.store';
@@ -493,7 +493,7 @@
 	const drifts = $derived.by(() => kenBurns && !still && zoom === 1 && !handled);
 	const plays = $derived($playingPhotos && !playMenu);
 	let drift: Animation | undefined;
-	let drifting: 'once' | 'always' | undefined; // once to the end, or back and forth
+	let drifting: 'once' | 'always' | undefined; // one move, or around without an end
 	let driftPhoto: ViewedPhoto | undefined;
 	let grows = false; // the last one that was played became larger
 
@@ -516,20 +516,15 @@
 	/** For one photo while playing, until the next one has replaced it */
 	function driftOnce(image: HTMLElement) {
 		const duration = 1000 * playDelay + 2 * PLAY_MS;
-		const way = [WHOLE, kenBurnsEnd(duration)];
+		const way = playedMove(duration);
 		grows = !grows;
 		drift = image.animate(grows ? way : way.reverse(), { duration, fill: 'both' });
 		drifting = 'once';
 	}
 
 	function driftAlways(image: HTMLElement, delay = 0) {
-		drift = image.animate([WHOLE, kenBurnsEnd()], {
-			duration: KEN_BURNS_MS,
-			delay,
-			easing: 'ease-in-out',
-			direction: 'alternate',
-			iterations: Infinity
-		});
+		const { frames, duration } = wander();
+		drift = image.animate(frames, { duration, delay, iterations: Infinity });
 		drifting = 'always';
 	}
 
