@@ -255,7 +255,7 @@ It needs the access token but not the admin password.
 
 The magnifying glass at the top left sets what this screen shows. A dot on it means that a filter is on where you are.
 
-- **Search:** type part of a name and press Enter. The results open in the gallery, under the headings Photo Folders, Video Folders, Photos and Videos. Back returns to where you were.
+- **Search:** type part of a name. From the third character on, the results show while you type. Enter closes the menu, and also finds shorter names. On an open photo or video, the search waits for Enter. The results open in the gallery, under the headings Photo Folders, Video Folders, Photos and Videos. Back returns to where you were.
   - It looks through all photo and video sources that are on, wherever you start it. On the favorites page, it only looks through favorites, there also with "Show only".
   - Capitals and accents make no difference. With several words, all of them have to be in the name.
   - The name of a [favorite](#favorites) type in use, such as Travel, also finds everything marked with it.

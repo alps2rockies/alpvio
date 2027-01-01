@@ -68,7 +68,43 @@
 	// The box for searching. What it finds shows in the gallery.
 	let text = $state('');
 	const searchLabel = $derived(amongFavorites ? 'Search favorites' : $configStore.hasVideos ? 'Search photos and videos' : 'Search photos and folders');
-	let typing = false; // the menu doesn't fade meanwhile
+	let typing = $state(false); // the menu doesn't fade meanwhile
+	const LIVE_FROM = 3; // characters, from which on the results show while typing
+	const LIVE_MS = 200; // after the last key
+	let live = false; // results are on screen that change with the text
+	let fromSlideshow = false; // which shows again when the text is removed
+	let liveTimer: number | undefined;
+	// On a phone, there is only room for the box and the results beside the keyboard
+	const compact = $derived(typing && isTouchDevice);
+
+	function onText() {
+		onActivity();
+		window.clearTimeout(liveTimer);
+		liveTimer = window.setTimeout(searchLive, LIVE_MS);
+	}
+
+	function searchLive() {
+		if ($viewedPhoto || $viewedVideo) return; // a few letters must not close it
+		const wanted = text.trim();
+		if (wanted.length >= LIVE_FROM) {
+			if (!live) fromSlideshow = !$galleryOpen;
+			live = true;
+			find(wanted);
+		} else if (live) {
+			live = false;
+			if (fromSlideshow) $galleryOpen = false;
+			else if ($galleryOpen) $searchWanted = '';
+		}
+	}
+
+	let asked = ''; // what the results on screen are for, or will be
+
+	function find(wanted: string) {
+		if ($galleryOpen && asked === wanted && api.searchText($searchOpen) === wanted) return;
+		asked = wanted;
+		$searchWanted = wanted;
+		$galleryOpen = true;
+	}
 
 	function onSearch(event: SubmitEvent) {
 		event.preventDefault();
@@ -76,8 +112,7 @@
 		if (!wanted) return;
 		close();
 		$viewedPhoto = $viewedVideo = undefined;
-		$searchWanted = wanted;
-		$galleryOpen = true;
+		find(wanted);
 	}
 
 	function onTyping(event: FocusEvent) {
@@ -348,6 +383,8 @@
 		listOpen = false;
 		items = [];
 		text = api.searchText($searchOpen);
+		live = !!text;
+		fromSlideshow = false;
 		open = true;
 		onActivity();
 	}
@@ -363,7 +400,8 @@
 	}
 
 	function close() {
-		open = fading = typing = false;
+		open = fading = typing = live = false;
+		window.clearTimeout(liveTimer);
 		window.clearTimeout(fadeTimer);
 	}
 
@@ -428,6 +466,8 @@
 		if (untrack(() => line) !== 'job') hideLine();
 		items = [];
 		text = '';
+		live = false;
+		window.clearTimeout(liveTimer);
 		count = 0;
 		countedAt = -Infinity;
 	});
@@ -439,7 +479,8 @@
 		ignoreClick = false;
 		if (!open || event.button) return;
 		if (!root.contains(event.target as Node)) {
-			ignoreClick = true;
+			// Except on the results, which can be opened at once
+			ignoreClick = !(live && $searchOpen && (event.target as Element).closest('#gallery-list'));
 			close();
 		} else if (fading) {
 			ignoreClick = true;
@@ -500,7 +541,7 @@
 			window.removeEventListener('pointerdown', onPress, true);
 			window.removeEventListener('click', onClick, true);
 			window.removeEventListener('keydown', onKey, true);
-			for (const timer of [lineTimer, fadeTimer]) window.clearTimeout(timer);
+			for (const timer of [lineTimer, fadeTimer, liveTimer]) window.clearTimeout(timer);
 		};
 	});
 
@@ -572,6 +613,7 @@
 			aria-label="Filter"
 			tabindex="-1"
 			class:fading
+			class:compact
 			class="fixed top-16 left-3 z-1150 max-h-[calc(100dvh-5rem)] flex w-96 max-w-[calc(100vw-1.5rem)] flex-col gap-4 overflow-y-auto overscroll-contain rounded-xl bg-frame-panel/75 backdrop-blur-[10px] p-4 text-frame-panel-text shadow-2xl"
 			onpointermove={onPointerMove}
 			onscroll={onActivity}
@@ -609,7 +651,7 @@
 					placeholder={searchLabel}
 					onfocus={onTyping}
 					onblur={onTyping}
-					oninput={onActivity}
+					oninput={onText}
 				/>
 				<button type="submit" aria-label="Search" title="Search" disabled={!text.trim()} onmousedown={keepFocus}>
 					<Icon path={mdiMagnify} size="1.4rem" ariaHidden />
@@ -617,7 +659,7 @@
 			</form>
 			</div>
 			{#if hasShield && $shieldProblem}<p role="alert" class="text-sm font-semibold">{$shieldProblem}</p>{/if}
-			{#if types.length}
+			{#if types.length && !compact}
 			<div>
 			<h2 class="text-lg font-semibold">Show only</h2>
 			<div class="mt-2 flex flex-col gap-2">
@@ -651,7 +693,7 @@
 			{#if filterProblem}<p role="alert" class="mt-2 text-sm font-semibold">{filterProblem}</p>{/if}
 			</div>
 			{/if}
-			{#if canPutBack || (listOpen && problem)}
+			{#if (canPutBack || (listOpen && problem)) && !compact}
 			<div id="deleted-photos">
 			<button type="button" class="switch" aria-expanded={listOpen} onmousedown={keepFocus} onclick={toggleList}>
 				<span class="flex-auto">Deleted media ({count.toLocaleString()})</span>
@@ -696,6 +738,14 @@
 	}
 	#filter-menu {
 		touch-action: pan-y;
+	}
+	/* Over the bar at the top, beside the button that closes it */
+	#filter-menu.compact {
+		top: 0.4rem;
+		right: 0.5rem;
+		left: 3.2rem;
+		width: auto;
+		padding: 0.15rem;
 	}
 	form {
 		position: relative;

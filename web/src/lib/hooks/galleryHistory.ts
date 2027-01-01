@@ -1,4 +1,4 @@
-import { pushState } from '$app/navigation';
+import { pushState, replaceState } from '$app/navigation';
 import { page } from '$app/state';
 import { galleryOpen, videosOpen, viewedPhoto, viewedVideo } from '$lib/stores/viewer.store';
 import { derived, get } from 'svelte/store';
@@ -40,6 +40,16 @@ function travel(entries: number) {
 		history.go(entries);
 	});
 }
+
+/** Makes this the entry with that number, in place of the one that has it and those after it */
+export const putAt = (entry: number, state: GalleryState) =>
+	inTurn(async () => {
+		const before = (galleryState().gallery ?? 0) - entry;
+		const next = { gallery: entry, ...state } as App.PageState;
+		if (!before) return replaceState('', next);
+		await pop(before + 1);
+		pushState('', next);
+	});
 
 export const goBackTo = (entry: number) => inTurn(() => pop((galleryState().gallery ?? 0) - entry));
 

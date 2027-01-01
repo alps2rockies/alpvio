@@ -26,7 +26,7 @@
 	import IndexLine from './index-line.svelte';
 	import IndexQuestion from './index-question.svelte';
 	import { galleryLayout, sizeSteps, stepOf, tilesBetween } from '$lib/constants/gallery';
-	import { galleryState, goBackTo, onStep, push, stayInGallery, type Step } from '$lib/hooks/galleryHistory';
+	import { galleryState, goBackTo, onStep, push, putAt, stayInGallery, type Step } from '$lib/hooks/galleryHistory';
 	import { MAC_NOTCH, RED_MS, TRASH_MS } from '$lib/constants/pinch';
 	import { configStore } from '$lib/stores/config.store';
 	import { saveSizes, setSize, sizeOf } from '$lib/stores/folderSizes';
@@ -266,18 +266,25 @@
 		const wanted = api.searchId(text, $inFavorites || api.searchesFavorites($searchOpen));
 		const before = [...above, { id: wanted, name: `Search: ${text}` }];
 		places.delete(wanted);
-		await goBackTo(above.length);
-		await push({ folder: wanted, trail: before });
+		await putAt(above.length + 1, { folder: wanted, trail: before });
 		await show(wanted, false, '', before);
+	}
+
+	/** Back to the folder where it was started. Its results may not have arrived yet, and don't count anymore then. */
+	async function endSearch() {
+		await goBackTo(trail.length ? trail.length - 1 : folder.path.length || 1);
+		const { folder: wanted = '', start: from = '', trail: before = [] } = galleryState();
+		await show(wanted, wanted === id, from, before);
 	}
 
 	let ready = false; // the gallery has its first entry in the history
 	$effect(() => {
 		const text = $searchWanted;
-		if (!text || !ready) return;
+		if (text === undefined || !ready) return;
 		untrack(() => {
-			$searchWanted = '';
-			search(text);
+			$searchWanted = undefined;
+			if (text) search(text);
+			else endSearch();
 		});
 	});
 	const goUp = () => folder.path.length > 1 && goBackTo(folder.path.length - 1);
@@ -1023,7 +1030,7 @@
 		if (again) push({ folder: api.FAVORITES });
 		ready = true;
 		const text = $searchWanted;
-		$searchWanted = '';
+		$searchWanted = undefined;
 		if (text) search(text);
 		else show(favorites || again ? api.FAVORITES : '');
 		watchCache();

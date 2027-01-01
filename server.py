@@ -64,6 +64,7 @@ class Library:
         self.moved = {}  # (source, id): file, or None if it was deleted, for changes made during a scan, which may have missed them
         self.neighbors = OrderedDict()  # folder: (time of the scan, sorted ids), for the last few
         self.found = OrderedDict()  # the last few searches, as in find_named, for going through the photos of one
+        self.names = {}  # (source, path inside it): (ids of the photos, their names), as in plain_names
         self.deleting = threading.Lock()  # one at a time
         self.plans = OrderedDict()  # id: what a screen asked about, until it is deleted. Only the last few.
         self.jobs = {}  # the last or current work on many files, see start_job
@@ -448,33 +449,62 @@ class Library:
         folders = [(source, inside) for source, inside in places
                    if is_named(inside.rpartition("/")[2] or source) or type_of.get(folder_ids[source][inside]) in types]
         folders.sort(key=lambda x: (natural(x[1].rpartition("/")[2] or x[0]), natural(x[0]), natural(x[1])))
+        if flat is None:
+            for place in [x for x in list(self.names) if x[0] not in self.sources or x[1] not in self.folders_in.get(x[0], ())]:
+                self.names.pop(place, None)  # the folder is gone
         found, total = {}, 0
         marked = {k for k, x in type_of.items() if x in types}
         for place, ids in groups.items():
-            known, group = files[place[0]], {}
             typed = of_type.get(place, ()) if flat is not None else marked
-            paths = [known.get(key) for key in ids]
             # Quicker than each name by itself, because most folders have nothing
-            together = plain("\n".join(x[x.rfind(os.sep) + 1:] for x in paths if x))
+            together = self.plain_names(place, ids, files[place[0]], flat is None)
             by_name = all(word in together for word in words)
-            for key, path in zip(ids, paths) if by_name or typed else ():
-                if path and (key in typed or (by_name and is_named(path[path.rfind(os.sep) + 1:]))):
-                    group[key] = path
+            if not by_name and not typed:
+                continue
+            group = [key for key, name in zip(ids, together.split("\n"))
+                     if key in typed or (by_name and all(word in name for word in words))]
             if group:
                 found[place] = group
                 total += len(group)
-        result = (stamp, folders, self.in_order(found, FOUND_SHOWN), total)
+        # Only those that are shown need their files
+        shown, count = {}, 0
+        for place in sorted(found, key=self.place_order):
+            if count >= FOUND_SHOWN:
+                break
+            shown[place] = {key: path for key in found[place] if (path := files[place[0]].get(key))}
+            count += len(shown[place])
+        result = (stamp, folders, self.in_order(shown, FOUND_SHOWN), total)
         with self.lock:
             self.found[cached_as] = result
             while len(self.found) > 4:
                 self.found.popitem(last=False)
         return result[1:]
 
+    def plain_names(self, place, ids, files, keep):
+        """The names of the photos of a folder as `plain` has them, in lines. They are kept for the next search,
+        which comes with the next key. The same ids always have the same names."""
+        known = self.names.get(place)
+        if not known or known[0] is not ids:
+            if known and known[0] == ids:
+                names = known[1]  # it was only scanned again
+            else:
+                paths = (files.get(key, "") for key in ids)
+                names = plain("\n".join(x[x.rfind(os.sep) + 1:].replace("\n", " ") for x in paths))
+            if not keep:
+                return names
+            known = self.names[place] = (ids, names)
+        return known[1]
+
     @staticmethod
-    def in_order(groups, limit):
+    def place_order(place):
+        source, inside = place
+        return natural(source), [natural(part) for part in inside.split("/")]
+
+    @classmethod
+    def in_order(cls, groups, limit):
         """The ids of the first photos by folder and file name, from groups as in group_favorites"""
         ids = []
-        for group in sorted(groups, key=lambda x: (natural(x[0]), [natural(part) for part in x[1].split("/")])):
+        for group in sorted(groups, key=cls.place_order):
             if len(ids) >= limit:
                 break
             ids += sorted(groups[group], key=lambda k: natural(os.path.basename(groups[group][k])))

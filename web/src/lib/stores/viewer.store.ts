@@ -38,8 +38,8 @@ export const inFavorites = writable(false);
 // The id of the search whose results the gallery shows, or empty. The large view goes through those then.
 export const searchOpen = writable('');
 
-// A text from the box in the filter menu, which the gallery then looks for
-export const searchWanted = writable('');
+// A text from the box in the filter menu, which the gallery then looks for. An empty one ends the search.
+export const searchWanted = writable<string | undefined>(undefined);
 
 // A photo that was made another type of favorite in the large view, or none
 export const markChanged = writable<{ photo: string; mark: string } | undefined>(undefined);
