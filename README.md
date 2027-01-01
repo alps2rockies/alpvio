@@ -371,7 +371,10 @@ Play and pause is in the middle. At the bottom are the bar, the sound and full s
 close. The arrows at the sides go to the next or previous video of the folder. With a mouse, all of them show when you come close to any of them, and while the video is paused. On a
 touch screen, a tap shows them.
 
-With a mouse, there is also a volume slider, and **picture in picture** beside the "i" keeps the video in a small window above all others. That window ends when you
+**Volume:** with a mouse, the slider is beside the sound button. On a touch screen, tap the sound button to show the slider above it, and tap the button again to turn the sound off or on.
+An iPhone doesn't let pages change the volume, so there the button only turns the sound off or on, and the buttons at its side set the volume. Some iPads may do the same.
+
+With a mouse, **picture in picture** beside the "i" keeps the video in a small window above all others. That window ends when you
 close the video. In a browser that doesn't offer this to pages, the button is hidden.
 
 | Input | What it does |

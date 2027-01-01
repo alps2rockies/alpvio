@@ -25,6 +25,16 @@ export const canPlay = ({ codec }: VideoFormat) => codec === undefined || (!!cod
 
 export const canHear = ({ sound }: VideoFormat) => !sound || (sound !== '?' && supports(sound));
 
+let volumeTest: Promise<boolean> | undefined;
+
+/** An iPhone leaves the volume to its own buttons. It takes a new one, and puts the old one back a moment later. */
+export const canSetVolume = () =>
+	(volumeTest ??= new Promise((resolve) => {
+		const video = document.createElement('video');
+		video.volume = 0.5;
+		window.setTimeout(() => resolve(video.volume === 0.5), 200);
+	}));
+
 /** Such as 0:05, 12:30 or 1:02:03 */
 export function lengthText(seconds: number) {
 	const all = Math.max(1, Math.round(seconds));

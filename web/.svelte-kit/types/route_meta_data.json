@@ -1,0 +1,27 @@
+{
+	"/": [
+		"src/routes/+page.ts",
+		"src/routes/+layout.ts",
+		"src/routes/+layout.ts"
+	],
+	"/gallery": [
+		"src/routes/gallery/+page.ts",
+		"src/routes/+layout.ts"
+	],
+	"/shield": [
+		"src/routes/shield/+page.ts",
+		"src/routes/+layout.ts"
+	],
+	"/slideshow": [
+		"src/routes/slideshow/+page.ts",
+		"src/routes/+layout.ts"
+	],
+	"/videos": [
+		"src/routes/videos/+page.ts",
+		"src/routes/+layout.ts"
+	],
+	"/wall": [
+		"src/routes/wall/+page.ts",
+		"src/routes/+layout.ts"
+	]
+}

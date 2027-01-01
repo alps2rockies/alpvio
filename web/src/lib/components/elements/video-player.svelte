@@ -15,7 +15,7 @@
 	import Mark from './mark.svelte';
 	import { markLabel, nextMark, typeOfKey } from '$lib/constants/favorites';
 	import { isNear, isNearTop } from '$lib/constants/near';
-	import { canHear, canPlay, lengthText, type VideoFormat } from '$lib/constants/video';
+	import { canHear, canPlay, canSetVolume, lengthText, type VideoFormat } from '$lib/constants/video';
 	import { deleteVideo } from '$lib/hooks/deleteVideos';
 	import { isMouseWheel, RED_MS, wheelClicks } from '$lib/constants/pinch';
 	import { readable } from '$lib/hooks/readable';
@@ -250,7 +250,13 @@
 	let length = $state(0);
 	let silent = $state(muted);
 	let loud = $state(volume);
+	let audible = volume || 1; // the last one that wasn't 0, for turning the sound on again
 	let sliding = false; // a finger or the mouse is on a slider
+	let volumeWorks = $state(false); // not on an iPhone
+	let volumeOpen = $state(false); // above the button, on touch screens
+	$effect(() => {
+		if (!touch || !shows('bar')) volumeOpen = false;
+	});
 	let isFullscreen = $state(!!document.fullscreenElement);
 	let onlyShows = false; // a tap that brings the buttons back must not press the one that appears under it
 
@@ -277,8 +283,19 @@
 		showPart('bar');
 	}
 
+	// On touch screens, the first tap shows the slider
+	function onSound() {
+		if (touch && volumeWorks && !volumeOpen) {
+			volumeOpen = true;
+			return;
+		}
+		video.muted = !video.muted;
+		if (!video.muted && !video.volume) video.volume = audible;
+	}
+
 	function onSlideEnd(event: PointerEvent & { currentTarget: HTMLInputElement }) {
 		sliding = false;
+		if (volume) audible = volume;
 		event.currentTarget.blur(); // or the keys would be for the slider from now on
 		showPart('bar');
 	}
@@ -386,6 +403,7 @@
 	onMount(() => {
 		video.volume = volume;
 		video.muted = muted;
+		canSetVolume().then((can) => (volumeWorks = can));
 		videoPlace.read = () => ({ at: video.currentTime, paused: halted });
 		waitIdle();
 		window.addEventListener('keydown', onKey, true);
@@ -436,6 +454,22 @@
 	>
 		<span class="round small-on-phones size-14 group-hover:bg-frame-secondary/80"><Icon {path} size="2.2rem" ariaHidden /></span>
 	</button>
+{/snippet}
+
+{#snippet volumeSlider()}
+	<input
+		type="range"
+		id="video-volume"
+		aria-label="Volume"
+		min="0"
+		max="1"
+		step="any"
+		value={silent ? 0 : loud}
+		onpointerdown={() => (sliding = true)}
+		onpointerup={onSlideEnd}
+		onpointercancel={onSlideEnd}
+		oninput={onLoudness}
+	/>
 {/snippet}
 
 <svelte:window onpointermove={onPointer} onpointerdown={onPointer} />
@@ -568,33 +602,25 @@
 				oninput={onSlide}
 			/>
 			<span class="time">{length ? lengthText(length) : ''}</span>
-			<button
-				type="button"
-				id="video-sound"
-				data-shown
-				class="round small-on-phones size-11"
-				aria-label="Sound"
-				aria-pressed={!silent}
-				onmousedown={keepFocus}
-				onclick={() => (video.muted = !video.muted)}
-			>
-				<Icon path={silent ? mdiVolumeOff : mdiVolumeHigh} size="1.5rem" ariaHidden />
-			</button>
-			{#if !touch}
-				<input
-					type="range"
-					id="video-volume"
-					aria-label="Volume"
-					min="0"
-					max="1"
-					step="any"
-					value={silent ? 0 : loud}
-					onpointerdown={() => (sliding = true)}
-					onpointerup={onSlideEnd}
-					onpointercancel={onSlideEnd}
-					oninput={onLoudness}
-				/>
-			{/if}
+			<div class="relative flex-none">
+				<button
+					type="button"
+					id="video-sound"
+					data-shown
+					class="round small-on-phones size-11"
+					aria-label="Sound"
+					aria-pressed={!silent}
+					aria-expanded={touch && volumeWorks ? volumeOpen : undefined}
+					onmousedown={keepFocus}
+					onclick={onSound}
+				>
+					<Icon path={silent ? mdiVolumeOff : mdiVolumeHigh} size="1.5rem" ariaHidden />
+				</button>
+				{#if touch && volumeOpen}
+					<div class="upright" transition:fade={{ duration: 150 }}>{@render volumeSlider()}</div>
+				{/if}
+			</div>
+			{#if !touch}{@render volumeSlider()}{/if}
 			<button
 				type="button"
 				id="video-fullscreen"
@@ -673,6 +699,27 @@
 	}
 	footer #video-volume {
 		flex: 0 1 6rem;
+	}
+	.upright {
+		--length: min(10rem, 40vh);
+		position: absolute;
+		bottom: calc(100% + 0.5rem);
+		left: 50%;
+		width: 2.75rem;
+		height: calc(var(--length) + 1.5rem);
+		border-radius: 1.375rem;
+		background: rgb(0 0 0 / 65%);
+		box-shadow: inset 0 0 0 2px rgb(255 255 255 / 50%);
+		translate: -50% 0;
+	}
+	/* Turned, because older browsers have no upright sliders */
+	.upright #video-volume {
+		position: absolute;
+		top: 50%;
+		left: 50%;
+		width: var(--length);
+		margin: 0;
+		transform: translate(-50%, -50%) rotate(-90deg);
 	}
 	.time {
 		font-size: 0.8rem;
