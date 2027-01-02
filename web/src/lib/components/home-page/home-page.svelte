@@ -17,6 +17,7 @@
 	import Swipes from '../elements/swipes.svelte';
 	import ClickControls from '../elements/click-controls.svelte';
 	import { followFavorites } from '$lib/hooks/favoriteFilter';
+	import { slideshowShown } from '$lib/stores/grid.store';
 	import { removedPhotos, showPause, slideshowWaits } from '$lib/stores/viewer.store';
 	import { page } from '$app/state';
 	import { ProgressBarStatus } from '../elements/progress-bar.types';
@@ -576,6 +577,10 @@
 			window.clearTimeout(videoStallTimeout);
 			window.clearTimeout(watchdogTimer);
 		};
+	});
+
+	$effect(() => {
+		if (assetsState.loaded || error) $slideshowShown = true;
 	});
 
 	onDestroy(async () => {
