@@ -169,7 +169,7 @@ Other browsers get a name such as "Screen 3F2A" when they first open the slidesh
 
 Both can be turned off on the admin page. Computers and TVs ignore them.
 
-Phones show the round buttons over photos and videos at a third of their size. The area to touch is as large as on a tablet.
+Phones show the round buttons over photos and videos smaller, as large as the search button and the "i". The area to touch is as large as on a tablet.
 
 **Install it on Android** to open it in full screen without the address bar and without a tap:
 

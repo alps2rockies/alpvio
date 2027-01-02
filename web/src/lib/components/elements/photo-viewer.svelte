@@ -1918,7 +1918,7 @@
 			<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 			<div
 				data-control="top"
-				class="absolute top-0 right-0 flex gap-3 pr-3 pb-3 pl-3 max-[27rem]:gap-1.5"
+				class="absolute top-0 right-0 flex gap-3 pr-3 pb-3 pl-3 max-[27rem]:gap-1.5 pointer-coarse:max-[24rem]:gap-[0.15rem]"
 				style="padding-top: max(0.6rem, env(safe-area-inset-top, 0px))"
 				onclick={(event) => use(event)}
 				out:fade={leave}
