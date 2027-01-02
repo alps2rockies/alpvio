@@ -49,8 +49,7 @@ export type GeneralSettings = {
     baseFontSize?: string | null;
     showWeatherDescription?: boolean;
     weatherIconUrl?: string | null;
-    imageZoom?: boolean;
-    imagePan?: boolean;
+    kenBurns?: boolean;
     imageFill?: boolean;
     playAudio?: boolean;
     layout?: string | null;
@@ -182,8 +181,7 @@ export type ClientSettingsDto = {
     baseFontSize?: string | null;
     showWeatherDescription?: boolean;
     weatherIconUrl?: string | null;
-    imageZoom?: boolean;
-    imagePan?: boolean;
+    kenBurns?: boolean;
     imageFill?: boolean;
     playAudio?: boolean;
     gridSize?: number;

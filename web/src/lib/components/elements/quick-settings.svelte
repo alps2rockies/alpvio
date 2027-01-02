@@ -736,7 +736,7 @@
 	});
 </script>
 
-{#snippet checkbox(key: 'imageZoom' | 'imagePan' | 'imageFill' | 'wallMotion', text: string, disabled = false)}
+{#snippet checkbox(key: 'kenBurns' | 'imageFill' | 'wallMotion', text: string, disabled = false)}
 	<label class="flex items-center gap-3" class:opacity-50={disabled}>
 		<input
 			class="size-5"
@@ -1010,13 +1010,12 @@
 			</label>
 			{#if values.layout !== 'single'}{@render borderSizes()}{/if}
 			<div>
-				<div class="flex flex-wrap justify-between gap-3">
-					{@render checkbox('imageZoom', 'Zoom', !canMove(values))}
-					{@render checkbox('imagePan', 'Pan', !canMove(values))}
+				<div class="flex flex-wrap gap-6">
 					{@render checkbox('imageFill', 'Fill')}
+					{@render checkbox('kenBurns', 'Ken Burns', !canMove(values))}
 				</div>
 				{#if !canMove(values)}
-					<p class="mt-1 text-sm opacity-75">Zoom and Pan are off at grid size 17 and up</p>
+					<p class="mt-1 text-sm opacity-75">Ken Burns is off at grid size 17 and up</p>
 				{/if}
 			</div>
 			{#if isGrid}
