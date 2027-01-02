@@ -85,7 +85,18 @@ export const chosenFound = writable<{ search: string; back: () => void } | undef
 // A photo that was made another type of favorite in the large view, or none. Or the folder of one.
 export const markChanged = writable<{ photo: string; mark: string } | undefined>(undefined);
 
-// The symbol for favorites was held on this photo or video, which asks whether to make its folder this type too
+// The symbol for favorites is held, which opens the list of types at it. Choosing one marks what it is for, and holding one
+// is for the folder of that photo or video. A folder has no such `photo`.
+export interface MarkChoice {
+	at: DOMRect;
+	mark: string; // the type that it is
+	photo?: string;
+	video: boolean;
+	onchoose: (type: string) => void;
+}
+export const markChoice = writable<MarkChoice | undefined>(undefined);
+
+// A type was held in that list for the folder of this photo or video, which asks whether to mark it. Empty is for none.
 export const folderToMark = writable<{ photo: string; type: string; video: boolean } | undefined>(undefined);
 
 // From then on until that question is answered

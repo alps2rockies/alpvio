@@ -2,11 +2,12 @@
 	import { onMount, untrack } from 'svelte';
 	import * as api from '$lib/index';
 	import { favoriteType } from '$lib/constants/favorites';
-	import { folderLineShown, folderQuestionOpen, folderToMark, galleryOpen, markChanged, undoLineShown, viewedPhoto, viewedVideo } from '$lib/stores/viewer.store';
+	import { folderLineShown, folderQuestionOpen, folderToMark, galleryOpen, markChanged, markChoice, undoLineShown, viewedPhoto, viewedVideo } from '$lib/stores/viewer.store';
 	import Question from '../gallery-page/question.svelte';
 	import Icon from './icon.svelte';
+	import MarkChoice from './mark-choice.svelte';
 
-	// Holding the symbol for favorites on a photo or a video asks whether to mark its folder
+	// Holding a type in the list of a photo or a video asks whether to mark its folder
 
 	const UNDO_MS = 10_000;
 	const MESSAGE_MS = 6000;
@@ -53,6 +54,7 @@
 			if (nowBehind !== behind) return;
 			if (!around.folderId) return say("A whole source can't be marked");
 			const before = around.folderMark;
+			if (!type && !before) return say(`“${around.folder}” isn't marked`);
 			asking = {
 				id: around.folderId,
 				name: around.folder,
@@ -78,6 +80,12 @@
 	// The button for back can close what is behind the question
 	const nowBehind = $derived(`${$viewedPhoto?.id} ${$viewedVideo?.id} ${$galleryOpen}`);
 	let shownBehind = '';
+	let choiceBehind = '';
+	$effect(() => {
+		if (!$markChoice) choiceBehind = '';
+		else if (!choiceBehind) choiceBehind = nowBehind;
+		else if (nowBehind !== choiceBehind) $markChoice = undefined;
+	});
 	$effect(() => {
 		if (nowBehind !== shownBehind && asking) untrack(cancel);
 	});
@@ -122,6 +130,10 @@
 	const keepFocus = (event: MouseEvent) => event.preventDefault();
 	onMount(() => () => window.clearTimeout(timer));
 </script>
+
+{#if $markChoice}
+	{#key $markChoice}<MarkChoice {...$markChoice} />{/key}
+{/if}
 
 {#if asking}
 	<Question id="folder-mark-question" {title} oncancel={cancel}>

@@ -15,7 +15,7 @@
 	import Mark from './mark.svelte';
 	import MarkFlight, { FLIGHT_MS } from './mark-flight.svelte';
 	import TrashCanIcon from './trash-can.svelte';
-	import { HOLD_TO_MARK, shownType, markLabel, nextMark, typeOfKey } from '$lib/constants/favorites';
+	import { HOLD_FOR_TYPES, markLabel, nextMark, typeOfKey } from '$lib/constants/favorites';
 	import { holdButton } from '$lib/hooks/holdButton';
 	import { isNear, isNearTop } from '$lib/constants/near';
 	import { canHear, canPlay, canSetVolume, lengthText, type VideoFormat } from '$lib/constants/video';
@@ -25,7 +25,7 @@
 	import { readable } from '$lib/hooks/readable';
 	import { galleryState, onStep } from '$lib/hooks/galleryHistory';
 	import { configStore } from '$lib/stores/config.store';
-	import { chosenFound, folderToMark, galleryOpen, leftFullscreen, markChanged, namesHeld, oneListOpen, searchOpen, videoControls, videoPlace, videoPlaying, videosLeaving, viewedVideo, type ViewedVideo } from '$lib/stores/viewer.store';
+	import { chosenFound, galleryOpen, leftFullscreen, markChanged, markChoice, namesHeld, oneListOpen, searchOpen, videoControls, videoPlace, videoPlaying, videosLeaving, viewedVideo, type ViewedVideo } from '$lib/stores/viewer.store';
 
 	const CONTROLS_MS = 2500; // without any movement of the mouse, or after a tap
 	const SKIP = 5; // seconds, with the arrow keys
@@ -188,9 +188,11 @@
 			say((err as Error).message);
 		}
 	}
-	// Holding the symbol is for the folder of the video. See folder-mark.
-	function askToMark(type: string) {
-		if ($viewedVideo) $folderToMark = { photo: $viewedVideo.id, type, video: true };
+	// Holding the symbol opens the list of types
+	function chooseMark() {
+		const button = document.getElementById('favorite-video');
+		if (!$viewedVideo || !button || mark === undefined) return;
+		$markChoice = { at: button.getBoundingClientRect(), mark, photo: $viewedVideo.id, video: true, onchoose: setMark };
 	}
 	const changeMark = () => setMark(nextMark(mark ?? '', $configStore.favoriteTypes));
 
@@ -211,7 +213,7 @@
 	function hideLater() {
 		window.clearTimeout(controlsTimer);
 		controlsTimer = window.setTimeout(() => {
-			if (sliding || document.querySelector('#favorite-video.held-down')) return hideLater();
+			if (sliding || $markChoice) return hideLater();
 			if (!touch && document.querySelector('#video-player :is(button, input):hover, #filter-button:hover')) return hideLater();
 			controls = moving = false;
 			keyed = undefined;
@@ -570,16 +572,15 @@
 				<Icon path={mdiInformationVariant} size="1.5rem" ariaHidden />
 			</button>
 			{#if mark !== undefined}
-				{@const held = shownType(flight ? flight.before : mark, $configStore.favoriteTypes)}
 				<button
 					type="button"
 					id="favorite-video"
 					data-shown
 					class="round small-on-phones relative size-11"
 					aria-label={markLabel(mark, $configStore.favoriteTypes)}
-					title={touch ? undefined : `${markLabel(mark, $configStore.favoriteTypes)}. ${HOLD_TO_MARK}`}
+					title={touch ? undefined : `${markLabel(mark, $configStore.favoriteTypes)}. ${HOLD_FOR_TYPES}`}
 					onmousedown={keepFocus}
-					use:holdButton={{ color: held.colors[0], onhold: () => askToMark(held.id), of: $viewedVideo?.id }}
+					use:holdButton={{ opens: true, onhold: chooseMark, of: $viewedVideo?.id }}
 					onclick={changeMark}
 				>
 					<Mark mark={flight ? flight.before : mark} size="1.5rem" given={given && !flight} arrived={!still} />
