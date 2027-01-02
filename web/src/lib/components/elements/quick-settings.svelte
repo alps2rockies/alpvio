@@ -38,7 +38,7 @@
 	const SHIELD_RETRY_MS = 3000;
 	const SHIELD_FLASH_MS = 1000;
 	const TAPS = 3; // in one place turn on the shield
-	const SHIELD_OFF_MS = 3000; // how long Ctrl, Shift and the left button turn it off
+	const SHIELD_OFF_MS = 3000; // how long Ctrl, Shift and the left button, or both buttons, turn it off
 	const NAMES_AFTER_MS = 330; // of holding the right button on a large photo
 	const RING_AFTER_MS = 150; // a click shows nothing
 	const FINGERS_OFF_MS = 3000; // the same for two fingers
@@ -470,6 +470,7 @@
 	let onSplash = false;
 
 	function onMouseDown(event: MouseEvent) {
+		if (onBothButtons(event)) return event.preventDefault();
 		if (event.button !== 0 || byTouch) return;
 		if (offPress) return event.preventDefault(); // or Shift would select text
 		if (event.detail === 1) onSplash = !!document.getElementById('logo') && !(event.target as Element).closest('#opening-modes');
@@ -491,7 +492,8 @@
 	let byTouch = false; // the last press
 	let ignoreClick = false; // of the second tap, which can land on a symbol that the first one made appear
 
-	// Holding Ctrl, Shift and the left button turns the shield off, and does nothing else. So does holding two fingers.
+	// Holding Ctrl, Shift and the left button turns the shield off, and does nothing else. So does holding the left and the right
+	// button, or two fingers.
 	type Points = Map<number, { x: number; y: number }>; // by the id of the pointer
 	let offPress: { from: Points; timer: number } | undefined;
 	const fingers: Points = new Map();
@@ -513,6 +515,23 @@
 			const above = Math.min(a.y, b.y) - remToPx(RING_SIZE / 2 + ABOVE_FINGER);
 			startOffPress(new Map(fingers), { x: (a.x + b.x) / 2, y: above }, FINGERS_OFF_MS, FINGERS_RING_AFTER_MS);
 		}
+		return true;
+	}
+
+	// Browsers send no pointerdown for the second button, and the first one has already done what it does
+	let mouseId = 1;
+	const BOTH_BUTTONS = 3; // the left one is 1 and the right one is 2
+
+	function onBothButtons(event: MouseEvent) {
+		if (byTouch || event.buttons !== BOTH_BUTTONS || (event.ctrlKey && event.shiftKey) || !shield) return false;
+		const target = event.target as Element;
+		if (target.closest('[data-quick-settings], input')) return false;
+		// Ends what the first one started, such as dragging the wall or holding a trash can
+		target.dispatchEvent(new PointerEvent('pointercancel', { pointerId: mouseId, pointerType: 'mouse', isPrimary: true, bubbles: true }));
+		ignoreClick = true;
+		shieldFlash = undefined; // some browsers send contextmenu when the right button goes down
+		const at = { x: event.clientX, y: event.clientY };
+		startOffPress(new Map([[mouseId, at]]), at, SHIELD_OFF_MS, RING_AFTER_MS);
 		return true;
 	}
 
@@ -584,6 +603,7 @@
 		ignoreClick = false;
 		press = undefined;
 		byTouch = event.pointerType === 'touch';
+		if (event.pointerType === 'mouse') mouseId = event.pointerId;
 		rightPress = false;
 		if (onOffPress(event)) return (ignoreClick = true);
 		// On a Mac, Control and a click is a right click too
@@ -659,6 +679,7 @@
 		const ends = ['pointerup', 'pointercancel'] as const;
 		for (const name of ends) window.addEventListener(name, stopOffPress, true);
 		for (const name of ends) window.addEventListener(name, onFingerUp, true);
+		window.addEventListener('mouseup', stopOffPress, true); // of one of two buttons, which sends no pointerup
 		window.addEventListener('keyup', onOffKey, true);
 		window.addEventListener('blur', stopOffPress);
 		window.addEventListener('blur', endRightPress);
@@ -692,6 +713,7 @@
 			window.removeEventListener('pointermove', onOffMove, true);
 			for (const name of ends) window.removeEventListener(name, stopOffPress, true);
 			for (const name of ends) window.removeEventListener(name, onFingerUp, true);
+			window.removeEventListener('mouseup', stopOffPress, true);
 			window.removeEventListener('keyup', onOffKey, true);
 			window.removeEventListener('blur', stopOffPress);
 			window.removeEventListener('blur', endRightPress);
