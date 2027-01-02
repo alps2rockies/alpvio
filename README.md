@@ -244,8 +244,8 @@ this order. The one of the current mode is filled. The videos only have one if t
 
 | To do this | Mouse or keyboard | Touch |
 | --- | --- | --- |
-| Next or previous photos | Click at the right or left edge, arrow keys, two fingers on a touchpad (not in the grid) | Swipe left or right |
-| Pause and go on | Click in the middle, Space, Up or Down | Swipe up or down |
+| Next or previous photos | Arrow keys. Outside the grid, also click at the right or left edge, or two fingers on a touchpad | Swipe left or right (not in the grid) |
+| Pause and go on | Space, Up or Down. Outside the grid, also click in the middle | Swipe up or down. In the grid, hold one finger still for half a second |
 | Fewer or more photos | Scroll wheel, up for fewer, also with Ctrl. Pinch on a touchpad | Pinch, apart for fewer |
 | Open a photo | Click it (not in single view) | Tap it in the grid. In the split views, press and hold it |
 | Mark a photo as a [favorite](#favorites) or [delete it](#delete-photos-and-videos) | Hold the right button on it, move to an entry of the list and let go. The slideshow waits meanwhile, and the photo has an outline | Open it first |
@@ -253,7 +253,8 @@ this order. The one of the current mode is filled. The videos only have one if t
 | Open another [mode](#modes) or the quick settings | Buttons at the top right | The same |
 
 - In the grid, a tap opens the photo after about a third of a second, because three quick taps turn on [the shield](#the-shield). The buttons at the top show for 2 seconds after a tap along the top edge, a pinch, a hold, or closing a photo. While they show, a tap beside them opens the photo there.
-- In the other layouts, tap once to show the symbols for back, pause and forward. A small pause symbol stays while the slideshow is paused.
+- In the other layouts, tap once to show the symbols for back, pause and forward.
+- A small pause symbol stays while the slideshow is paused. In the grid, click or tap it to go on, or hold a finger on the screen again.
 - A long touch doesn't open the browser's own menu or select text, except in fields for text and on the admin page.
 - Begin swipes away from the edge of the screen, where the swipes of the system begin.
 - In the grid, forward changes all photos at once, and back returns up to 10 pages. A large grid with an empty cache can take a while to load.

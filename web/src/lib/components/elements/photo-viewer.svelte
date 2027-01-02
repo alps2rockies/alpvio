@@ -1614,7 +1614,8 @@
 
 	const inMenu = (event: Event) => !!(event.target as Element | null)?.closest?.('[data-quick-settings], [data-bar]');
 
-	// In the gallery, pressing and holding a tile selects it for those who may do that
+	// In the gallery, pressing and holding a tile selects it for those who may do that, and in the grid of the
+	// slideshow it pauses
 	const isHeld = (event: Event) => !!(event.target as Element | null)?.closest?.('[data-hold]');
 
 	// Only for a long press. In here, a right click opens the menu of the browser, as on any page.
