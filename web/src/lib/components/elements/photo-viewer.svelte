@@ -23,7 +23,7 @@
 	import { configStore } from '$lib/stores/config.store';
 	import { authSecretStore, clientIdentifierStore, playDelayStore, playKenBurnsStore, playTransitionStore } from '$lib/stores/persist.store';
 	import { shieldPending } from '$lib/stores/shield.store';
-	import { adminOpen, adminReturns, chosenFound, deleteProblem, deletingMany, fileWanted, folderQuestionOpen, galleryOpen, markChanged, markChoice, namesHeld, oneListOpen, playingPhotos, removedPhotos, searchOpen, videoControls, videoPlace, videosLeaving, viewedPhoto, viewedVideo, wallOpen, wallPhotos, wheelTaken, type Found, type ViewedPhoto } from '$lib/stores/viewer.store';
+	import { chosenFound, deleteProblem, deletingMany, fileWanted, folderQuestionOpen, galleryOpen, markChanged, markChoice, namesHeld, oneListOpen, playingPhotos, removedPhotos, rightHeldAt, searchOpen, videoControls, videoPlace, videosLeaving, viewedPhoto, viewedVideo, wallOpen, wallPhotos, wheelTaken, type Found, type ViewedPhoto } from '$lib/stores/viewer.store';
 
 	const LONG_PRESS_MS = 500;
 	const LONG_PRESS_MOVE = 10; // in pixels. More is not a press but a swipe.
@@ -236,10 +236,6 @@
 			if ($viewedPhoto) canDelete = can;
 		});
 	}
-
-	$effect(() => {
-		if ($adminReturns && untrack(() => $viewedPhoto)) api.canDeletePhotos().then((can) => (canDelete = can && !!$viewedPhoto));
-	});
 
 	// A photo or video that was chosen by its name opens over what is on screen. A photo grows from the middle.
 	$effect(() => {
@@ -501,7 +497,7 @@
 	// The play button goes through the same photos as the arrows. Holding it opens a menu, which it waits for.
 	let playMenu = $state(false);
 	let asking: { title: string; plan?: api.DeletePlan; problem?: string } | undefined = $state.raw(); // whether to delete its folder
-	const questionOpen = $derived(!!asking || $folderQuestionOpen || !!$markChoice || $adminOpen);
+	const questionOpen = $derived(!!asking || $folderQuestionOpen || !!$markChoice);
 	const playDelay = $derived(playDelays.find((x) => x === Number($playDelayStore)) ?? 2);
 	const playTransition = $derived(playTransitions.find(([id]) => id === $playTransitionStore)?.[0] ?? 'fade');
 	let holdTimer: number | undefined;
@@ -903,20 +899,25 @@
 		}
 	}
 
-	// Holding the symbol for favorites opens the list of types
-	function chooseMark() {
+	// Holding the symbol for favorites opens the list of types, and so does holding the right button anywhere
+	function chooseMark(at = document.getElementById('favorite-photo')?.getBoundingClientRect(), heldOn: 'symbol' | 'picture' = 'symbol') {
 		const photo = $viewedPhoto;
-		const button = document.getElementById('favorite-photo');
-		if (!photo || !button || mark === undefined || busy || invisible || questionOpen) return;
+		if (!photo || !at || mark === undefined || busy || invisible || questionOpen) return;
 		endPress();
 		$markChoice = {
-			at: button.getBoundingClientRect(),
+			at,
+			heldOn,
 			mark,
 			photo: photo.id,
 			video: false,
 			onchoose: (type) => setMark(() => type)
 		};
 	}
+
+	$effect(() => {
+		const at = $rightHeldAt;
+		if (at) untrack(() => chooseMark(at, 'picture'));
+	});
 
 	async function deleteFolder(plan: string) {
 		const question = asking;
@@ -1731,7 +1732,7 @@
 					<div class="size-11"></div>
 				{:else}
 					<div class:invisible={!heartShown}>
-						{@render round('favorite-photo', markLabel(mark, $configStore.favoriteTypes), '', changeMark, flight ? flight.before : mark, flash === 'on' && !flight, false, { opens: true, onhold: chooseMark, of: $viewedPhoto.id })}
+						{@render round('favorite-photo', markLabel(mark, $configStore.favoriteTypes), '', changeMark, flight ? flight.before : mark, flash === 'on' && !flight, false, { opens: true, onhold: () => chooseMark(), of: $viewedPhoto.id })}
 					</div>
 				{/if}
 				{#if canDelete}

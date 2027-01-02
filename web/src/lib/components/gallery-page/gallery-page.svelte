@@ -445,6 +445,7 @@
 		if (!button) return;
 		$markChoice = {
 			at: button.getBoundingClientRect(),
+			heldOn: 'symbol',
 			mark,
 			photo: isFolder ? undefined : id,
 			video,
