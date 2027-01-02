@@ -309,12 +309,15 @@ screen says so. Of the videos, only the Default video source shows. Without one,
 | Mark as a [favorite](#favorites) | Symbol at the top, or F, J, P, S | Symbol at the top |
 | Show the photo's folder and the one above it | "i" at the top, or I. Hold the right button to see them until you let go | "i" at the bottom right |
 | [Delete](#delete-photos-and-videos) | Trash can, or Delete | Trash can |
+| Film strip, once it is on | Move the mouse to the bottom, then scroll with the wheel and click a photo | Shows with the buttons. Swipe it and tap a photo |
 
 - **Play,** in the middle, goes through the same photos and starts over at the end. Hold it for half a second to choose the transition (fade, slide,
   flip, scale or random) and the time (1, 2, 3 or 5 seconds). It starts with a fade and 2 seconds, and each browser remembers its choice. Zooming pauses it, and the button
   isn't there while zoomed in. A photo stays until the next one is ready.
 - **Ken Burns,** the symbol beside the heart, slowly moves around each large photo and zooms a little, while playing and also while you look at it yourself. It is off at first, and each browser
   remembers it. It stops while you zoom, and doesn't show on a device that is set to reduce motion.
+- **Film strip,** the symbol beside that of Ken Burns, shows small pictures of the photos that the arrows go through, along the bottom. The open photo has a frame. It is off at first, and each
+  browser remembers it. The wheel over the strip only scrolls the strip. In a folder that isn't indexed yet, the pictures can take a moment the first time.
 - The names have no background. They are white over a dark spot of the picture and nearly black over a bright one, and follow a video or Ken Burns. The name of a video does the same.
 - While zoomed in, the first two-finger tap goes back to normal size. Zooming loads your original file, so it can take a moment to get sharp.
 - The slideshow waits meanwhile. Without input, the photo closes after 30 seconds, but not while it plays.
