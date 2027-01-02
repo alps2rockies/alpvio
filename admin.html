@@ -331,7 +331,6 @@ const GROUPS = {
     ["openIn", "Open the app in", [["slideshow", "Slideshow"], ["gallery", "Photo Folders"], ["wall", "Picture wall"]]],
   ],
   "Phones and tablets": [
-    ["fullscreenOnTap", "Fullscreen on first tap", "checkbox"],
     ["keepAwake", "Keep screen on (HTTPS)", "checkbox"],
   ],
 };
@@ -563,7 +562,7 @@ for (const [title, fields] of Object.entries(GROUPS)) {
   if (title === "Phones and tablets") {
     box.classList.add("pair");
     set.append(Object.assign(document.createElement("p"), { className: "hint", textContent:
-      "Phones and tablets only. No full screen on iPhones. Screen on needs HTTPS." }));
+      "Phones and tablets only. Needs HTTPS." }));
     if (isAndroid) set.append(chromeSettingRow());
   }
 }

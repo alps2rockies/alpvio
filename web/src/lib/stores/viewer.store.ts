@@ -167,9 +167,6 @@ export const videosLeaving = writable<ReadonlySet<string>>(new Set());
 // Ids of photos deleted here, which the slideshow must not show again
 export const removedPhotos = writable<ReadonlySet<string>>(new Set());
 
-// Full screen was ended with its button in the menu, so a tap doesn't bring it back
-export const leftFullscreen = writable(false);
-
 // Escape has nothing to close or to go up to in the gallery, so two quick presses turn on the shield
 export const galleryAtTop = writable(false);
 

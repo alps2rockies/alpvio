@@ -1,1 +1,0 @@
-import{o}from"../chunks/DGRq7ONM.js";import{_ as l}from"../chunks/DGRq7ONM.js";const r=({url:e})=>o(e),n=Object.freeze(Object.defineProperty({__proto__:null,load:r},Symbol.toStringTag,{value:"Module"}));export{l as component,n as universal};

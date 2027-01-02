@@ -26,7 +26,7 @@ DEFAULTS = {
     "showAlbumName": False, "style": "none", "language": "en",
     "baseFontSize": None, "theme": "night", "background": "blur", "borderSize": 2,
     "gridWideCells": True, "accent": "contrast",
-    "fullscreenOnTap": True, "keepAwake": True, "openIn": "slideshow", "gallerySize": 8, "galleryNames": True, "wallSize": 160, "wallVideos": False, "wallMotion": False, "favoritesFlat": False,
+    "keepAwake": True, "openIn": "slideshow", "gallerySize": 8, "galleryNames": True, "wallSize": 160, "wallVideos": False, "wallMotion": False, "favoritesFlat": False,
     "favoriteTypes": ["favorite", "jewelry", "landscape", "transportation"], "favoriteOrder": [], "favoriteFilter": [],
     "cacheLimit": 0, "maxImageSize": 2560, "rescanSeconds": 300, "photosProcessed": 4,
     "sourcesOff": [], "defaultSource": "", "destructive": False,
@@ -2228,7 +2228,7 @@ def byte_range(header, size):
     return start, end - start + 1
 
 
-BOOLEANS = ("galleryNames", "favoritesFlat", "destructive", "defaultOnly", "fullscreenOnTap", "keepAwake", "gridWideCells", "kenBurns", "imageFill", "wallVideos", "wallMotion", "showAlbumName")
+BOOLEANS = ("galleryNames", "favoritesFlat", "destructive", "defaultOnly", "keepAwake", "gridWideCells", "kenBurns", "imageFill", "wallVideos", "wallMotion", "showAlbumName")
 NUMBERS = {"gridSpeed": (1, 500), "photoTime": (1, 3600), "fadeTime": (0, 5), "photosAtOnce": (1, 40),
            "interval": (1, 3600), "transitionDuration": (0, 5), "gridInterval": (0.1, 5), "gridChangeCount": (1, 30),
            "gridColumns": (1, 20), "gridRows": (1, 20), "gridSize": (1, 22), "gallerySize": (2, 24), "wallSize": (10, 1500),
@@ -2254,7 +2254,8 @@ OPTIONAL = ("baseFontSize",)
 RETIRED = ("primaryColor", "secondaryColor",  # replaced by the day and night looks
            "showProgressBar", "showPhotoDate", "photoDateFormat",  # the bar and the date are gone
            "gridZoom", "gridPan",  # one beta had these for the grid
-           "gallery")  # every screen has it now
+           "gallery",  # every screen has it now
+           "fullscreenOnTap")  # only the buttons ask for full screen
 
 
 def convert_favorites(own):
@@ -2447,7 +2448,7 @@ class Devices:
             known = dict(item["settings"])
             newer = {k: known.pop(k) for k in (
                 "theme", "background", "borderSize", "gridWideCells", "gridSize", "gridShape",
-                "accentColor", "fullscreenOnTap", "keepAwake", "photoTime", "fadeTime", "photosAtOnce",
+                "accentColor", "keepAwake", "photoTime", "fadeTime", "photosAtOnce",
                 "gridSpeed", "accent", "transition", "defaultOnly", "openIn", "gallerySize", "galleryNames", "wallSize", "wallVideos", "wallMotion", "favoritesFlat", "favoriteFilter", "kenBurns") if k in known}
             if known.get("layout") == "quadview":
                 newer["layout"], known["layout"] = "quadview", "tripleview"

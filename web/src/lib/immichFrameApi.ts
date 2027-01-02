@@ -190,7 +190,6 @@ export type ClientSettingsDto = {
     background?: string;
     borderSize?: number;
     accent?: string;
-    fullscreenOnTap?: boolean;
     keepAwake?: boolean;
     openIn?: 'slideshow' | 'gallery' | 'wall';
     gallerySize?: number;

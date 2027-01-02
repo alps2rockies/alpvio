@@ -27,7 +27,7 @@
 	import { gridSpeeds, gridTiming, photoTime, slideFade } from '$lib/constants/timing';
 	import { shieldPending, shieldPressed, shieldProblem } from '$lib/stores/shield.store';
 	import { gridPhotoCount } from '$lib/stores/grid.store';
-	import { adminOpen, colorsTried, galleryAtTop, galleryBars, galleryOpen, holdingShield, leftFullscreen, menuButtonShown, namesHeld, rightHeldAt, rightPressedAt, viewedPhoto, viewedVideo, wallSize } from '$lib/stores/viewer.store';
+	import { adminOpen, colorsTried, galleryAtTop, galleryBars, galleryOpen, holdingShield, menuButtonShown, namesHeld, rightHeldAt, rightPressedAt, viewedPhoto, viewedVideo, wallSize } from '$lib/stores/viewer.store';
 	import { accentColors, accentNames } from '$lib/hooks/accent';
 	import { backgroundColors, backgrounds, inGallery } from '$lib/hooks/useTheme';
 	import { currentMode } from '$lib/modes';
@@ -239,10 +239,9 @@
 	async function toggleFullscreen() {
 		try {
 			if (document.fullscreenElement) {
-				byButton = $leftFullscreen = true;
+				byButton = true;
 				await document.exitFullscreen();
 			} else {
-				$leftFullscreen = false;
 				await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
 			}
 			close();

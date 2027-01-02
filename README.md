@@ -26,7 +26,7 @@ It is originally based on the [ImmichFrame](https://github.com/immichFrame/Immic
 - **Large view:** zoom, swipe, or play the photos of a folder.
 - **Looks:** six transitions, Day, Night and Automatic mode, seven backgrounds and eleven accent colors.
 - **Settings for each screen,** in a menu on the slideshow or on the admin page.
-- **Phones and tablets:** touch gestures, full screen on the first tap, and the screen can be kept on.
+- **Phones and tablets:** touch gestures, full screen, and the screen can be kept on.
 - **Image cache:** photos are resized once and then load quickly. You can limit its size.
 - **Access control:** a token for the screens and a separate password for the admin page.
 - **New photos appear by themselves,** and every photo is shown once before any repeats.
@@ -162,21 +162,19 @@ Other browsers get a name such as "Screen 3F2A" when they first open the slidesh
 
 ### Phones and tablets
 
-- **Full screen** opens on the first tap, and on the next one after it was lost. To leave it, use its button in the menu. iPhones
-  don't offer it to web pages. Android shows its own bar for a moment when you swipe from the edge.
+- **Full screen** opens and closes with its button in the menu, and videos have their own. After you switch apps, you may have to
+  press it again. iPhones don't offer it to web pages. Android shows its own bar for a moment when you swipe from the edge.
 - **Keeping the screen on** works over HTTPS only, which needs a reverse proxy with a certificate that the device trusts.
-  Otherwise, set the device itself to stay on.
-
-Both can be turned off on the admin page. Computers and TVs ignore them.
+  Otherwise, set the device itself to stay on. You can turn this off on the admin page. Computers and TVs ignore it.
 
 Phones show the round buttons over photos and videos smaller, as large as the search button and the "i". The area to touch is as large as on a tablet.
 
-**Install it on Android** to open it in full screen without the address bar and without a tap:
+**Install it on Android** to open it in full screen without the address bar and without pressing a button:
 
 1. Open the slideshow over HTTPS in a normal Chrome tab, not an Incognito one. The icon left of the address has to say that the connection is
    secure, or Chrome only makes a shortcut.
 2. Remove any older icon. In Chrome's menu, choose **Add to Home screen**, then **Install**. The admin page can't be installed.
-3. If a strip stays at the top until the first tap, open `chrome://flags/#web-app-short-edges-cutout-mode`, choose
+3. If a strip stays at the top, open `chrome://flags/#web-app-short-edges-cutout-mode`, choose
    **Enabled** and **Relaunch**, then close and open the slideshow twice. This is an experimental setting of Chrome. On Android, the admin page has a button
    that copies the address.
 
@@ -598,7 +596,6 @@ The admin page is the easiest way to change settings. They are stored in `/confi
 
 | Setting | Default | Values |
 | --- | --- | --- |
-| `fullscreenOnTap` | `true` | Opens full screen on the first tap |
 | `keepAwake` | `true` | Keeps the screen on, over HTTPS only |
 
 ### Photos and cache settings

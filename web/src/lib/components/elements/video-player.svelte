@@ -25,7 +25,7 @@
 	import { readable } from '$lib/hooks/readable';
 	import { galleryState, onStep } from '$lib/hooks/galleryHistory';
 	import { configStore } from '$lib/stores/config.store';
-	import { chosenFound, folderQuestionOpen, rightHeldAt, galleryAmong, galleryOpen, leftFullscreen, markChanged, markChoice, namesHeld, searchOpen, videoControls, videoPlace, videoPlaying, videosLeaving, viewedVideo, type HeldOn, type ViewedVideo } from '$lib/stores/viewer.store';
+	import { chosenFound, folderQuestionOpen, rightHeldAt, galleryAmong, galleryOpen, markChanged, markChoice, namesHeld, searchOpen, videoControls, videoPlace, videoPlaying, videosLeaving, viewedVideo, type HeldOn, type ViewedVideo } from '$lib/stores/viewer.store';
 
 	const CONTROLS_MS = 2500; // without any movement of the mouse
 	const TOUCH_CONTROLS_MS = 3500; // after a tap
@@ -371,11 +371,9 @@
 	async function toggleFullscreen() {
 		try {
 			if (document.fullscreenElement) {
-				$leftFullscreen = true;
 				enteredFullscreen = false;
 				await document.exitFullscreen();
 			} else if (document.fullscreenEnabled) {
-				$leftFullscreen = false;
 				await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
 				enteredFullscreen = true;
 			} else (video as HTMLVideoElement & { webkitEnterFullscreen?: () => void }).webkitEnterFullscreen?.();

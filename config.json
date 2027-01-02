@@ -16,7 +16,6 @@
   "background": "blur",
   "borderSize": 2,
   "accent": "contrast",
-  "fullscreenOnTap": true,
   "keepAwake": true,
   "gridWideCells": true,
   "cacheLimit": 0

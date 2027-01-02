@@ -30,7 +30,6 @@
 		'background',
 		'borderSize',
 		'accent',
-		'fullscreenOnTap',
 		'keepAwake',
 		'openIn',
 		'gallerySize',
