@@ -197,6 +197,10 @@ never empties that folder.
 
 - **An open photo or video:** press Delete or the trash can at the top right. There is no question, and the next one of the folder follows.
   The picture crumples into a paper ball and flies into the trash can. Devices that can't draw that, or are too slow, show it shrink into the trash can.
+- **With the right mouse button,** on an open photo or video: hold it anywhere on the picture, move to **Delete photo**, **Delete folder** or **Delete video** in the list and let go.
+  Only the folder asks first. They are below the types of [favorites](#favorites), or above them when the list opens above the mouse.
+- **In the slideshow and on the picture wall:** hold the right mouse button on a photo or a video, move to **Delete photo** or **Delete video** and let go. It always asks first, and there is nothing for
+  whole folders there. Undo shows for 3 seconds after a photo.
 - **In the gallery:** press the trash can at the top right of a photo, video or folder. With a mouse, it shows when you point at the
   tile, and on a touch screen while the "i" is on.
 - **The folder of a photo:** hold the trash can for 2 seconds, on an open photo or in the gallery. It fills with red, and on touch
@@ -245,6 +249,7 @@ this order. The one of the current mode is filled. The videos only have one if t
 | Pause and go on | Click in the middle, Space, Up or Down | Swipe up or down |
 | Fewer or more photos | Scroll wheel, up for fewer, also with Ctrl. Pinch on a touchpad | Pinch, apart for fewer |
 | Open a photo | Click it (not in single view) | Press and hold it (not in single view) |
+| Mark a photo as a [favorite](#favorites) or [delete it](#delete-photos-and-videos) | Hold the right button on it, move to an entry of the list and let go. The slideshow waits meanwhile, and the photo has an outline | Open it first |
 | Open the [filter menu](#filter-menu) | Magnifying glass at the top left, or Alt | Magnifying glass |
 | Open another [mode](#modes) or the quick settings | Buttons at the top right | The same |
 
@@ -292,10 +297,11 @@ screen says so. Of the videos, only the Default video source shows. Without one,
 
 | | Mouse or keyboard | Touch |
 | --- | --- | --- |
-| **Turn it on** | Right click, the mouse's back button (not in the gallery), or Escape three times. In the gallery, Escape twice at the top of "Photo Folders" or "Video Folders" | Three quick taps in one place |
+| **Turn it on** | Right click (not on an open photo or video), the mouse's back button (not in the gallery), or Escape three times. In the gallery, Escape twice at the top of "Photo Folders" or "Video Folders" | Three quick taps in one place |
 | **Turn it off** | Hold the button of the mouse wheel for 3 seconds, or Ctrl, Shift and the left button | Hold two fingers still for 3 seconds |
 
 - The button in the filter menu does both. A double click on the opening picture turns it on, and so does the address `/shield`.
+- In the slideshow and on the picture wall, holding the right button opens a list instead. Letting go without moving the mouse closes it and still turns on the shield.
 - The presses must come within half a second of each other. A shield flashes when it turns on, and a ring fills while you turn it off.
 - With only one photo source, counting those that are turned off, there is no shield. While none is marked as Default, right click and back work as usual in the browser.
 
@@ -309,7 +315,7 @@ screen says so. Of the videos, only the Default video source shows. Without one,
 | Close | X, click, right click, Escape, or four clicks of the wheel out with Ctrl | Tap beside the photo, or on it while the buttons show. Tap with two fingers, or pinch together at normal size |
 | Mark as a [favorite](#favorites) | Symbol at the top, or F, J, P, S. Or hold the right button anywhere, move to a type and let go | Symbol at the top |
 | Show the photo's folder and the one above it | "i" at the top, or I. They also show while you hold the right button | "i" at the bottom right |
-| [Delete](#delete-photos-and-videos) | Trash can, or Delete | Trash can |
+| [Delete](#delete-photos-and-videos) | Trash can, or Delete. Or hold the right button anywhere, and let go on Delete photo or Delete folder | Trash can |
 | Film strip, once it is on | Move the mouse to the bottom, then scroll with the wheel and click a photo | Shows with the buttons. Swipe it and tap a photo |
 
 - **Play,** in the middle, goes through the same photos and starts over at the end. Hold it for half a second to choose the transition (fade, slide,
@@ -367,6 +373,7 @@ each time, with the same sources, shield and filter. The wall has no end: after 
 | Move | Drag, arrow keys, or two fingers on a touchpad | Drag with one finger |
 | Change the size, 10 to 1500 pixels | Scroll wheel, + and -, or the slider at the bottom right | Pinch, or the slider after a tap |
 | Open a photo | Click it | Press and hold it |
+| Mark a photo or video as a [favorite](#favorites) or [delete it](#delete-photos-and-videos) | Hold the right button on it, move to an entry of the list and let go. The wall stands still meanwhile | Open it first |
 
 - The size is that of the longer side of each frame. Each screen remembers it.
 - The quick settings have the picture size, frame shape, border size and fill. The last three are shared with the slideshow. Turn on Fill for a wall without empty space beside upright photos.
@@ -402,7 +409,7 @@ close the video. In a browser that doesn't offer this to pages, the button is hi
 | Up, Down | Volume |
 | M | Sound off or on |
 | I, or hold the right mouse button | Name of the file |
-| Hold the right mouse button | Opens the list of [favorite](#favorites) types at the mouse. Move to one and let go |
+| Hold the right mouse button | Opens the list of [favorite](#favorites) types at the mouse, with Delete video below them. Move to one and let go |
 | Page Up, Page Down | Previous or next video |
 | Delete | [Delete the video](#delete-photos-and-videos) |
 | F, J, P, S | Mark as a [favorite](#favorites) |
@@ -423,8 +430,8 @@ Any screen with the access token can mark, and all screens share the marks.
 - **All types in a list:** hold the symbol for half a second, on an open photo or video or on a tile in the gallery. Choose a type, or None to
   remove the mark.
 - **Without a second click:** hold the symbol, move to a type and let go. With a mouse, on an open photo or video, you can hold the right button anywhere on the picture
-  instead. Letting go beside the list changes nothing.
-- **The folder of a photo or video:** in that list, hold a type for 2 seconds, or rest on it while you still hold the button. It fills with its color, and then asks whether to mark the folder as
+  instead, and in the slideshow and on the picture wall on a photo. Letting go beside the list changes nothing.
+- **The folder of a photo or video:** in the list of an open photo or video or of a tile, hold a type for 2 seconds, or rest on it while you still hold the button. It fills with its color, and then asks whether to mark the folder as
   that. Hold None, or the type that the folder already is, to remove its mark. Undo shows for 10 seconds. The folder gets one mark, which counts for everything in it,
   also in folders inside and for what you add later. The photos keep marks of their own, and their symbols don't change. Letting go early or moving your finger does nothing.
 - **Several:** [select them](#select-several), then press the symbol at the top right and choose a type or None.

@@ -1,6 +1,7 @@
 <script lang="ts">
-	import { mdiClose } from '@mdi/js';
+	import { mdiClose, mdiTrashCanOutline } from '@mdi/js';
 	import type { FavoriteType } from '$lib/constants/favorites';
+	import type { DeleteEntry } from '$lib/stores/viewer.store';
 	import { holdButton } from '$lib/hooks/holdButton';
 	import Icon from '../elements/icon.svelte';
 
@@ -13,9 +14,13 @@
 		onhold?: (type: string) => void;
 		/** It isn't below a button, but in a place of its own */
 		alone?: boolean;
+		deletes?: DeleteEntry[];
+		ondelete?: (entry: DeleteEntry) => void;
+		/** They come before the types */
+		deletesFirst?: boolean;
 	}
 	const NO_TYPE = 'rgb(115 115 115)';
-	let { types, current, onchoose, onhold, alone = false }: Props = $props();
+	let { types, current, onchoose, onhold, alone = false, deletes = [], ondelete, deletesFirst = false }: Props = $props();
 	const keepFocus = (event: MouseEvent) => event.preventDefault();
 </script>
 
@@ -27,9 +32,21 @@
 {/snippet}
 
 <div id="mark-menu" role="group" aria-label="Types of favorites" class:alone class="bg-frame-panel text-frame-panel-text">
+	<div class="types">
 	{#each types as { id, name, icon, colors } (id)}{@render row(id, name, icon, colors[0])}{/each}
 	{@render row('', 'None', mdiClose, NO_TYPE)}
 	{#if onhold}<p>Hold one for the whole folder</p>{/if}
+	</div>
+	{#if deletes.length}
+		<div class="deletes" class:first={deletesFirst}>
+			{#each deletes as entry, i (entry.text)}
+				<button type="button" data-delete={i} onmousedown={keepFocus} onclick={() => ondelete?.(entry)}>
+					<Icon path={mdiTrashCanOutline} size="1.3rem" ariaHidden />
+					{entry.text}
+				</button>
+			{/each}
+		</div>
+	{/if}
 </div>
 
 <style>
@@ -42,12 +59,33 @@
 		flex-direction: column;
 		min-width: 10rem;
 		max-height: calc(100dvh - 5rem);
-		overflow-y: auto;
-		overscroll-behavior: contain;
 		padding: 0.4rem;
 		border-radius: 0.75rem;
 		box-shadow: 0 8px 24px rgb(0 0 0 / 40%);
 		font-size: 1rem;
+	}
+	.types {
+		display: flex;
+		flex-direction: column;
+		min-height: 2.75rem;
+		overflow-y: auto;
+		overscroll-behavior: contain;
+	}
+	/* Letting go in the gap does nothing */
+	.deletes {
+		display: flex;
+		flex-direction: column;
+		flex: none;
+		margin-top: 0.6rem;
+		padding-top: 0.6rem;
+		border-top: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+	}
+	.deletes.first {
+		order: -1;
+		margin: 0 0 0.6rem;
+		padding: 0 0 0.6rem;
+		border-top: 0;
+		border-bottom: 1px solid color-mix(in srgb, currentColor 30%, transparent);
 	}
 	#mark-menu.alone {
 		position: static;
@@ -79,9 +117,17 @@
 	button:global(.pointed) {
 		background: color-mix(in srgb, currentColor 14%, transparent);
 	}
+	.deletes button:global(.pointed) {
+		background: #b91c1c;
+		color: #fff;
+	}
 	@media (hover: hover) {
 		button:hover {
 			background: color-mix(in srgb, currentColor 14%, transparent);
+		}
+		.deletes button:hover {
+			background: #b91c1c;
+			color: #fff;
 		}
 	}
 </style>

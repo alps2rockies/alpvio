@@ -27,7 +27,7 @@
 	import { gridSpeeds, gridTiming, photoTime, slideFade } from '$lib/constants/timing';
 	import { shieldPending, shieldPressed, shieldProblem } from '$lib/stores/shield.store';
 	import { gridPhotoCount } from '$lib/stores/grid.store';
-	import { colorsTried, galleryAtTop, galleryBars, galleryOpen, holdingShield, leftFullscreen, menuButtonShown, namesHeld, rightHeldAt, viewedPhoto, viewedVideo, wallSize } from '$lib/stores/viewer.store';
+	import { adminOpen, colorsTried, galleryAtTop, galleryBars, galleryOpen, holdingShield, leftFullscreen, menuButtonShown, namesHeld, rightHeldAt, rightPressedAt, viewedPhoto, viewedVideo, wallSize } from '$lib/stores/viewer.store';
 	import { accentColors, accentNames } from '$lib/hooks/accent';
 	import { backgroundColors, backgrounds, inGallery } from '$lib/hooks/useTheme';
 	import { currentMode } from '$lib/modes';
@@ -193,6 +193,7 @@
 		const at = `${event.screenX},${event.screenY}`;
 		if (at === mouseAt) return;
 		mouseAt = at;
+		if (rightAt && !(event.buttons & 2)) endRightPress(); // it was let go outside of the window
 		onWindowActivity(event);
 	}
 
@@ -406,6 +407,7 @@
 
 	function onEscape(event: KeyboardEvent) {
 		if (event.key !== 'Escape' || event.repeat || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
+		rightAt = undefined; // letting go does nothing more
 		countEscape();
 	}
 	// Already here, because the filter menu keeps the key from listeners that are added after its own
@@ -416,28 +418,45 @@
 	let onPhoto = false; // where the last press of the right button was
 	let namesTimer: number | undefined;
 
+	// In the slideshow and on the wall, holding it opens the list too. A click turns on the shield when it is let go, also a
+	// slow one. Once the mouse has moved, it was for the list.
+	let onScreen = false;
+	let rightAt: { x: number; y: number } | undefined; // while it is down
+	let rightWasHeld = false;
+
 	function onRightPress(event: PointerEvent) {
 		endRightPress();
-		onPhoto = !!($viewedPhoto || $viewedVideo) && event.pointerType !== 'touch' && event.button === 2;
-		if (!onPhoto || (event.target as Element).closest('[data-quick-settings], input')) return (onPhoto = false);
+		onPhoto = onScreen = rightWasHeld = false;
+		const { clientX: x, clientY: y } = event;
+		if (event.pointerType === 'touch' || event.button !== 2 || (event.target as Element).closest('[data-quick-settings], input')) return;
+		onPhoto = !!($viewedPhoto || $viewedVideo);
+		onScreen = !onPhoto && !$galleryOpen && !$adminOpen;
+		if (!onPhoto && !onScreen) return;
+		rightAt = { x, y };
+		if (onScreen) $rightPressedAt = new DOMRect(x, y);
 		namesTimer = window.setTimeout(() => {
 			namesTimer = undefined;
-			$namesHeld = !!$viewedPhoto || !!$viewedVideo;
-			$rightHeldAt = new DOMRect(event.clientX, event.clientY);
+			rightWasHeld = true;
+			$namesHeld = onPhoto;
+			$rightHeldAt = new DOMRect(x, y);
 		}, NAMES_AFTER_MS);
 	}
 
 	function onRightRelease(event: PointerEvent) {
 		if (event.button !== 2) return;
-		if (namesTimer) $viewedPhoto = $viewedVideo = undefined; // it was a click
+		const from = rightAt;
+		if (onPhoto && namesTimer) $viewedPhoto = $viewedVideo = undefined; // it was a click
 		endRightPress();
+		if (!onScreen || !from || !shieldReady()) return;
+		if (Math.hypot(event.clientX - from.x, event.clientY - from.y) <= HOLD_MOVE) shieldOn(insideScreen(event.clientX, event.clientY));
 	}
 
 	function endRightPress() {
 		window.clearTimeout(namesTimer);
 		namesTimer = undefined;
+		rightAt = undefined;
 		$namesHeld = false;
-		$rightHeldAt = undefined;
+		$rightHeldAt = $rightPressedAt = undefined;
 	}
 
 	// A long press on a touch screen sends a contextmenu event too, but opens a photo
@@ -446,6 +465,11 @@
 	function onContextMenu(event: MouseEvent) {
 		if (offPress) return event.preventDefault(); // on a Mac, Control and a click
 		if (onPhoto) return event.preventDefault();
+		if (onScreen) {
+			// Without a shield, a click opens the menu of the browser, where that comes after letting go
+			if (rightAt || rightWasHeld || shieldReady()) event.preventDefault();
+			return;
+		}
 		const isRight = rightPress;
 		rightPress = false;
 		if (!isRight || !($viewedPhoto || $viewedVideo || shieldReady())) return;

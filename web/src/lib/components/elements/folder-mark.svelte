@@ -2,7 +2,7 @@
 	import { onMount, untrack } from 'svelte';
 	import * as api from '$lib/index';
 	import { favoriteType } from '$lib/constants/favorites';
-	import { folderLineShown, folderQuestionOpen, folderToMark, galleryOpen, markChanged, markChoice, stripLift, undoLineShown, viewedPhoto, viewedVideo } from '$lib/stores/viewer.store';
+	import { folderLineShown, folderQuestionOpen, folderToMark, galleryOpen, markChanged, markChoice, stripLift, toSay, undoLineShown, viewedPhoto, viewedVideo } from '$lib/stores/viewer.store';
 	import Question from '../gallery-page/question.svelte';
 	import Icon from './icon.svelte';
 	import MarkChoice from './mark-choice.svelte';
@@ -43,6 +43,10 @@
 		if (held) untrack(() => ask(held));
 	});
 	$effect(() => folderLineShown.set(!!text));
+	$effect(() => {
+		const message = $toSay;
+		if (message) untrack(() => (say(message), ($toSay = '')));
+	});
 
 	async function ask({ photo, type, video }: NonNullable<typeof $folderToMark>) {
 		$folderToMark = undefined;
