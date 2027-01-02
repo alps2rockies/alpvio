@@ -97,4 +97,5 @@ export function stepTarget(settings: ClientSettingsDto, move: number, width: num
 
 /** How long something takes to shrink into the trash can, and how long a heart is red after it was given, in ms */
 export const TRASH_MS = 330;
+export const DELETE_RED = 'rgb(220 38 38)'; // fills a trash can that is held down
 export const RED_MS = 1000;

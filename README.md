@@ -199,8 +199,8 @@ never empties that folder.
   The picture crumples into a paper ball and flies into the trash can. Devices that can't draw that, or are too slow, show it shrink into the trash can.
 - **In the gallery:** press the trash can at the top right of a photo, video or folder. With a mouse, it shows when you point at the
   tile, and on a touch screen while the "i" is on.
-- **The folder of a photo:** with a mouse, hold the photo's trash can for 2 seconds. Letting go between half a second
-  and 2 seconds deletes nothing.
+- **The folder of a photo:** hold the trash can for 2 seconds, on an open photo or in the gallery. It fills with red, and on touch
+  screens a ring fills around your finger. Letting go between half a second and 2 seconds deletes nothing, and neither does moving your finger or adding a second one.
 - **Several:** [select them](#select-several), then press Delete at the top right. At the top of the gallery, folders from different
   sources have to be deleted separately.
 
