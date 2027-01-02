@@ -6,21 +6,23 @@
 	import Mark from './mark.svelte';
 	import MarkFlight, { FLIGHT_MS } from './mark-flight.svelte';
 	import TrashCanIcon from './trash-can.svelte';
+	import DeleteQuestion from '$lib/components/gallery-page/delete-question.svelte';
 	import { markLabel, nextMark, typeOfKey, type FavoriteType } from '$lib/constants/favorites';
 	import PlayMenu from './play-menu.svelte';
 	import Icon from './icon.svelte';
 	import { cubicOut } from 'svelte/easing';
 	import { fade } from 'svelte/transition';
 	import { TrashCan } from '$lib/hooks/trashCan.svelte';
+	import { holdButton, type Hold } from '$lib/hooks/holdButton';
 	import { readable } from '$lib/hooks/readable';
 	import { galleryState, onStep } from '$lib/hooks/galleryHistory';
 	import { isNear, isNearTop } from '$lib/constants/near';
 	import { pickPlay, PLAY_MS, playDelays, playedMove, playFrames, playTransitions, wander, WHOLE, type PlayKind } from '$lib/constants/play';
-	import { isMouseWheel, mouseDetector, MAC_NOTCH, RED_MS, wheelClicks, WHEEL_CLOSES, WHEEL_PAUSE_MS, WHEEL_ROW_MS } from '$lib/constants/pinch';
+	import { DELETE_RED, isMouseWheel, mouseDetector, MAC_NOTCH, RED_MS, wheelClicks, WHEEL_CLOSES, WHEEL_PAUSE_MS, WHEEL_ROW_MS } from '$lib/constants/pinch';
 	import { configStore } from '$lib/stores/config.store';
 	import { authSecretStore, clientIdentifierStore, playDelayStore, playKenBurnsStore, playTransitionStore } from '$lib/stores/persist.store';
 	import { shieldPending } from '$lib/stores/shield.store';
-	import { chosenFound, deleteProblem, fileWanted, galleryOpen, markChanged, inFavorites, namesHeld, playingPhotos, removedPhotos, searchOpen, videoControls, videoPlace, videosLeaving, viewedPhoto, viewedVideo, wallOpen, wallPhotos, wheelTaken, type Found, type ViewedPhoto } from '$lib/stores/viewer.store';
+	import { chosenFound, deleteProblem, deletingMany, fileWanted, galleryOpen, markChanged, inFavorites, namesHeld, playingPhotos, removedPhotos, searchOpen, videoControls, videoPlace, videosLeaving, viewedPhoto, viewedVideo, wallOpen, wallPhotos, wheelTaken, type Found, type ViewedPhoto } from '$lib/stores/viewer.store';
 
 	const LONG_PRESS_MS = 500;
 	const LONG_PRESS_MOVE = 10; // in pixels. More is not a press but a swipe.
@@ -493,6 +495,8 @@
 
 	// The play button goes through the same photos as the arrows. Holding it opens a menu, which it waits for.
 	let playMenu = $state(false);
+	let asking: { title: string; plan?: api.DeletePlan; problem?: string } | undefined = $state.raw(); // whether to delete its folder
+	const questionOpen = $derived(!!asking);
 	const playDelay = $derived(playDelays.find((x) => x === Number($playDelayStore)) ?? 2);
 	const playTransition = $derived(playTransitions.find(([id]) => id === $playTransitionStore)?.[0] ?? 'fade');
 	let holdTimer: number | undefined;
@@ -530,7 +534,7 @@
 	$effect(() => {
 		const photo = $viewedPhoto;
 		const delay = 1000 * playDelay;
-		if (!photo || !$playingPhotos || playMenu) return;
+		if (!photo || !$playingPhotos || playMenu || questionOpen) return;
 		let timer = 0;
 		let over = false;
 		const later = (ms: number) => {
@@ -577,7 +581,7 @@
 	let handled = $state(false); // by two fingers, or one that goes through the photos
 	const kenBurns = $derived($playKenBurnsStore === 'on');
 	const drifts = $derived.by(() => kenBurns && !still && zoom === 1 && !handled);
-	const plays = $derived($playingPhotos && !playMenu);
+	const plays = $derived($playingPhotos && !playMenu && !questionOpen);
 	let drift: Animation | undefined;
 	let drifting: 'once' | 'always' | undefined; // one move, or around without an end
 	let driftPhoto: ViewedPhoto | undefined;
@@ -857,6 +861,51 @@
 		} finally {
 			busy = false;
 			gone = undefined;
+		}
+	}
+
+	// Holding the trash can down is for the folder of the photo
+	$effect(() => {
+		if (!$viewedPhoto || invisible) asking = undefined;
+	});
+
+	/** The press that has opened a question may end outside of this view */
+	function endPress() {
+		fingers.clear();
+		swipe = twoFingers = undefined;
+		dragging = onControl = false;
+		endScrub();
+	}
+
+	async function askFolder() {
+		const photo = $viewedPhoto;
+		if (!photo || busy || invisible || asking) return;
+		endPress();
+		try {
+			const { folder: name, parent: above, folderId } = await api.getPhotoAround(photo.id);
+			if ($viewedPhoto !== photo || busy || invisible || asking) return;
+			if (!folderId) return say("A whole photo source can't be deleted");
+			const title = `Delete the folder “${above ? `${above} / ` : ''}${name}”?`;
+			const question = (asking = { title });
+			try {
+				const plan = await api.planDelete([folderId], []);
+				if (asking === question) asking = { title, plan };
+			} catch (err) {
+				if (asking === question) asking = { title, problem: (err as Error).message };
+			}
+		} catch (err) {
+			if ($viewedPhoto === photo) say((err as Error).message);
+		}
+	}
+
+	async function deleteFolder(plan: string) {
+		const question = asking;
+		const photo = $viewedPhoto;
+		try {
+			$deletingMany = await api.deleteMany(plan);
+			if ($viewedPhoto === photo) close();
+		} catch (err) {
+			if (asking === question && question) asking = { ...question, problem: (err as Error).message };
 		}
 	}
 
@@ -1200,7 +1249,7 @@
 		window.clearTimeout(idleTimer);
 		if ($viewedPhoto) idleTimer = window.setTimeout(() => {
 			playMenu = false;
-			if (busy || $playingPhotos) onInput();
+			if (busy || $playingPhotos || asking) onInput();
 			else close();
 		}, IDLE_MS);
 	}
@@ -1426,6 +1475,10 @@
 	function onKey(event: KeyboardEvent) {
 		if ((event.target as Element | null)?.id === 'search-text') return; // the text is not for the photo
 		if (!$viewedPhoto) return openFocused(event);
+		if (asking) {
+			if (!inMenu(event)) event.stopPropagation(); // nothing behind the question gets it
+			return;
+		}
 		tabbed = event.key === 'Tab' || (tabbed && !!(event.target as Element | null)?.closest?.('[data-deleted-photos]'));
 		if (event.key === ' ') {
 			const at = event.target as Element | null;
@@ -1510,7 +1563,7 @@
 	</button>
 {/snippet}
 
-{#snippet round(id: string, label: string, path: string, action: () => void, type?: string, given = false, open = false)}
+{#snippet round(id: string, label: string, path: string, action: () => void, type?: string, given = false, open = false, hold?: Hold)}
 	<button
 		type="button"
 		{id}
@@ -1523,9 +1576,10 @@
 			: ''}"
 		aria-label={label}
 		aria-pressed={id === 'show-folder' ? nameShown : undefined}
-		title={(type !== undefined || ['ken-burns', 'show-folder'].includes(id)) && !isTouchDevice ? label : undefined}
+		title={id === 'delete-photo' && !isTouchDevice ? `${label}. Hold for 2 seconds to delete its folder.` : (type !== undefined || ['ken-burns', 'show-folder'].includes(id)) && !isTouchDevice ? label : undefined}
 		style:opacity={given || open ? 1 : undefined}
 		onmousedown={keepFocus}
+		use:holdButton={hold}
 		onclick={(event) => use(event, action)}
 	>
 		{#if id === 'delete-photo'}<TrashCanIcon size="1.5rem" {open} />{:else if type === undefined}<Icon {path} size={id === 'play-photos' ? '2.2rem' : '1.5rem'} ariaHidden />{:else}<Mark mark={type} size="1.5rem" {given} arrived={!still} />{/if}
@@ -1661,7 +1715,7 @@
 				{/if}
 				{#if canDelete}
 					<div class:invisible={!trashShown}>
-						{@render round('delete-photo', 'Delete this photo', '', remove, undefined, false, trash.open)}
+						{@render round('delete-photo', 'Delete this photo', '', remove, undefined, false, trash.open, { color: DELETE_RED, onhold: askFolder, of: $viewedPhoto.id })}
 					</div>
 				{/if}
 				<div class:invisible={!topShown}>
@@ -1714,6 +1768,9 @@
 			</p>
 		{/if}
 	</div>
+	{#if asking}
+		<DeleteQuestion title={asking.title} plan={asking.plan} problem={asking.problem} word="photo" oncancel={() => (asking = undefined)} ondelete={deleteFolder} />
+	{/if}
 {/if}
 
 <style>

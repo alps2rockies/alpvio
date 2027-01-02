@@ -34,7 +34,8 @@
 	import { ONE_BUTTON } from '$lib/constants/modeButtons';
 	import { modes } from '$lib/modes';
 	import { galleryState, goBackTo, onStep, push, putAt, settled, stayInGallery, type Step } from '$lib/hooks/galleryHistory';
-	import { MAC_NOTCH, RED_MS, TRASH_MS } from '$lib/constants/pinch';
+	import { DELETE_RED, MAC_NOTCH, RED_MS, TRASH_MS } from '$lib/constants/pinch';
+	import { holdButton } from '$lib/hooks/holdButton';
 	import { configStore } from '$lib/stores/config.store';
 	import { saveSizes, setSize, sizeOf } from '$lib/stores/folderSizes';
 	import { chosenFound, deletingMany, favoritesAgain, folderLineShown, folderToMark, folderWanted, galleryAtTop, galleryBars, galleryOpen, markChanged, holdingShield, inFavorites, photoDeleted, playingPhotos, removedPhotos, searchOpen, searchWanted, undoLineShown, videoPlaying, videosLeaving, videosOpen, viewedPhoto, viewedVideo, wheelTaken } from '$lib/stores/viewer.store';
@@ -49,7 +50,6 @@
 	const BARS_MS = 1600; // without any movement of the mouse, the controls go away
 	const TOP_AREA = 5.5; // where the mouse shows the bar at the top, in rem
 	const LONG_PRESS_MS = 500;
-	const TRASH_HOLD_MS = 2000; // on the trash can of a photo, for its folder
 	const HEADING = 2; // above the favorite folders and photos, in rem
 	const LONG_PRESS_MOVE = 10; // in pixels
 	const BARS_SCROLL = 10; // in pixels, that a finger scrolls until they go away or come back
@@ -595,27 +595,7 @@
 		noticeTimer = window.setTimeout(() => (notice = ''), 6000);
 	}
 
-	// With a mouse, holding the trash can of a photo down is for its folder
-	let holdingTrash = $state('');
-	let trashTimer: number | undefined;
-	let trashDownAt = -Infinity;
-
-	function onTrashDown(event: PointerEvent, id: string, where?: string) {
-		stopTrash();
-		if (event.pointerType === 'touch' || event.button !== 0) return;
-		trashDownAt = performance.now();
-		holdingTrash = id;
-		trashTimer = window.setTimeout(() => {
-			stopTrash();
-			askFolderOf(id, where);
-		}, TRASH_HOLD_MS);
-	}
-
-	function stopTrash() {
-		window.clearTimeout(trashTimer);
-		holdingTrash = '';
-	}
-
+	// For holding the trash can of a photo down
 	async function askFolderOf(photo: string, where?: string) {
 		try {
 			const { folder: name, folderId } = await api.getPhotoAround(photo);
@@ -628,9 +608,6 @@
 	}
 
 	async function deletePhoto(event: MouseEvent, id: string) {
-		const heldFor = event.detail ? performance.now() - trashDownAt : 0; // 0 is a key
-		trashDownAt = -Infinity;
-		if (heldFor > LONG_PRESS_MS && heldFor < Infinity) return;
 		// The second click of a double click would delete the photo that has moved here
 		if (event.detail > 1 || deletingPhoto || performance.now() - settledAt < SETTLE_MS) return;
 		deletingPhoto = id;
@@ -1053,7 +1030,6 @@
 		window.addEventListener('keydown', onKey, true);
 		window.addEventListener('pointerdown', onPress, true);
 		window.addEventListener('click', onAnyClick, true);
-		for (const name of ['pointerup', 'pointercancel']) window.addEventListener(name, stopTrash, true);
 		for (const name of ['pointerdown', 'pointermove'] as const) window.addEventListener(name, onPointer, true);
 		window.addEventListener('wheel', onWheel, { capture: true, passive: false });
 		const touches = ['touchstart', 'touchmove', 'touchend', 'touchcancel'] as const;
@@ -1087,9 +1063,8 @@
 			window.removeEventListener('keydown', onKey, true);
 			window.removeEventListener('pointerdown', onPress, true);
 			window.removeEventListener('click', onAnyClick, true);
-			for (const name of ['pointerup', 'pointercancel']) window.removeEventListener(name, stopTrash, true);
 			for (const name of ['pointerdown', 'pointermove'] as const) window.removeEventListener(name, onPointer, true);
-			for (const timer of [topTimer, zoomTimer, cacheTimer, noticeTimer, trashTimer, redTimer, closingTimer, hold?.timer]) window.clearTimeout(timer);
+			for (const timer of [topTimer, zoomTimer, cacheTimer, noticeTimer, redTimer, closingTimer, hold?.timer]) window.clearTimeout(timer);
 			$galleryBars = true;
 			window.removeEventListener('wheel', onWheel, true);
 			for (const name of touches) window.removeEventListener(name, onTouch, true);
@@ -1264,8 +1239,7 @@
 					<button
 						type="button"
 						class="corner trash of-photo"
-						class:holding={holdingTrash === id}
-						onpointerdown={video ? undefined : (event) => onTrashDown(event, id, where)}
+						use:holdButton={video ? undefined : { color: DELETE_RED, onhold: () => askFolderOf(id, where), of: id }}
 						data-bar
 						aria-label="Delete {name}"
 						title={video ? 'Delete this video' : 'Delete this photo. Hold for 2 seconds to delete its folder.'}
@@ -1700,19 +1674,8 @@
 		top: auto;
 		bottom: 0;
 	}
-	/* Fills while it is held down. A click is shorter than the wait before it. */
-	.trash::before {
-		position: absolute;
-		z-index: -1;
-		inset: 8%;
-		border-radius: 50%;
-		background: rgb(220 38 38);
-		content: '';
-		scale: 0;
-	}
-	.trash.holding::before {
-		scale: 1;
-		transition: scale 1.7s linear 0.3s;
+	.trash {
+		--hold-inset: 8%;
 	}
 	/* Room for the box */
 	.selecting .name {
