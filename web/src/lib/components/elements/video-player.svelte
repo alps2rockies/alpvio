@@ -25,7 +25,7 @@
 	import { readable } from '$lib/hooks/readable';
 	import { galleryState, onStep } from '$lib/hooks/galleryHistory';
 	import { configStore } from '$lib/stores/config.store';
-	import { chosenFound, galleryOpen, leftFullscreen, markChanged, markChoice, namesHeld, oneListOpen, searchOpen, videoControls, videoPlace, videoPlaying, videosLeaving, viewedVideo, type ViewedVideo } from '$lib/stores/viewer.store';
+	import { chosenFound, folderQuestionOpen, rightHeldAt, galleryOpen, leftFullscreen, markChanged, markChoice, namesHeld, oneListOpen, searchOpen, videoControls, videoPlace, videoPlaying, videosLeaving, viewedVideo, type ViewedVideo } from '$lib/stores/viewer.store';
 
 	const CONTROLS_MS = 2500; // without any movement of the mouse, or after a tap
 	const SKIP = 5; // seconds, with the arrow keys
@@ -188,12 +188,19 @@
 			say((err as Error).message);
 		}
 	}
-	// Holding the symbol opens the list of types
-	function chooseMark() {
-		const button = document.getElementById('favorite-video');
-		if (!$viewedVideo || !button || mark === undefined) return;
-		$markChoice = { at: button.getBoundingClientRect(), mark, photo: $viewedVideo.id, video: true, onchoose: setMark };
+	// Holding the symbol opens the list of types, and so does holding the right button anywhere
+	function chooseMark(at = document.getElementById('favorite-video')?.getBoundingClientRect(), heldOn: 'symbol' | 'picture' = 'symbol') {
+		if (!$viewedVideo || !at || mark === undefined || $markChoice || $folderQuestionOpen) return;
+		const onchoose = (type: string) => {
+			showPart('top');
+			setMark(type);
+		};
+		$markChoice = { at, heldOn, mark, photo: $viewedVideo.id, video: true, onchoose };
 	}
+	$effect(() => {
+		const at = $rightHeldAt;
+		if (at) untrack(() => chooseMark(at, 'picture'));
+	});
 	const changeMark = () => setMark(nextMark(mark ?? '', $configStore.favoriteTypes));
 
 	// On touch screens, a tap shows all controls for a moment. With a mouse, they show while it moves close
@@ -580,7 +587,7 @@
 					aria-label={markLabel(mark, $configStore.favoriteTypes)}
 					title={touch ? undefined : `${markLabel(mark, $configStore.favoriteTypes)}. ${HOLD_FOR_TYPES}`}
 					onmousedown={keepFocus}
-					use:holdButton={{ opens: true, onhold: chooseMark, of: $viewedVideo?.id }}
+					use:holdButton={{ opens: true, onhold: () => chooseMark(), of: $viewedVideo?.id }}
 					onclick={changeMark}
 				>
 					<Mark mark={flight ? flight.before : mark} size="1.5rem" given={given && !flight} arrived={!still} />

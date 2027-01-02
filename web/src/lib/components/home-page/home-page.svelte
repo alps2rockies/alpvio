@@ -18,7 +18,7 @@
 	import ClickControls from '../elements/click-controls.svelte';
 	import { followFavorites } from '$lib/hooks/favoriteFilter';
 	import { slideshowShown } from '$lib/stores/grid.store';
-	import { removedPhotos, showPause, slideshowWaits } from '$lib/stores/viewer.store';
+	import { adminOpen, removedPhotos, showPause, slideshowWaits } from '$lib/stores/viewer.store';
 	import { page } from '$app/state';
 	import { ProgressBarStatus } from '../elements/progress-bar.types';
 	import { photoTime } from '$lib/constants/timing';
@@ -543,7 +543,7 @@
 
 		// 30 second reload on error
 		refreshInterval = window.setInterval(() => {
-			if (error) window.location.reload();
+			if (error && !$adminOpen) window.location.reload();
 		}, RELOAD_ON_ERROR_MS);
 
 		unsubscribeRestart = restartProgress.subscribe((value) => {

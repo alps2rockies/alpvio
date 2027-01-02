@@ -5,26 +5,97 @@
 	import { folderToMark, markChoice, type MarkChoice } from '$lib/stores/viewer.store';
 	import MarkMenu from '../gallery-page/mark-menu.svelte';
 
-	// The list of types that holding the symbol for favorites opens
+	// The list of types that holding the symbol for favorites or the right button opens. That is still held then: letting go
+	// on a type chooses it, and resting on one is for the folder.
 
-	let { at, mark, photo, video, onchoose }: MarkChoice = $props();
+	let { at, mark, photo, video, onchoose, heldOn }: MarkChoice = $props();
 
+	const REST_MS = 2000; // like holding one, see holdButton
+	const NEAR = 10; // in pixels, around the symbol
 	const GAP = 8; // in pixels, around it
 	let dialog: HTMLDialogElement;
 	let place = $state('');
 
 	const close = () => ($markChoice = undefined);
 
+	function choose(type: string) {
+		const chosen = type !== mark && onchoose; // closing takes these away
+		close();
+		if (chosen) chosen(type);
+	}
+
+	function forFolder(type: string) {
+		$folderToMark = { photo: photo!, type, video };
+		close();
+	}
+
+	let pointed: HTMLElement | undefined; // the type that it is over
+	let restTimer: number | undefined;
+
+	function point(row: HTMLElement | undefined) {
+		if (row === pointed) return;
+		window.clearTimeout(restTimer);
+		pointed?.classList.remove('pointed', 'held-down');
+		pointed = row;
+		row?.classList.add('pointed');
+		if (!row || !photo) return;
+		row.classList.add('held-down'); // it fills
+		restTimer = window.setTimeout(() => {
+			letGo();
+			forFolder(row.dataset.mark!);
+		}, REST_MS);
+	}
+
+	// A finger that is down still belongs to what it has pressed, so the events don't tell what it is over
+	const under = ({ clientX, clientY }: MouseEvent) => document.elementFromPoint(clientX, clientY);
+
+	function onMove(event: PointerEvent) {
+		if (event.pointerType !== 'touch' && !event.buttons) return onEnd(event); // it was let go outside of the window
+		point(under(event)?.closest<HTMLElement>('#mark-choice [data-mark]') ?? undefined);
+	}
+
+	function onEnd(event: MouseEvent) {
+		if (event.type === 'mouseup' && event.button !== (heldOn === 'picture' ? 2 : 0)) return;
+		const row = pointed;
+		letGo();
+		if (event.type === 'pointercancel') return;
+		if (row) return choose(row.dataset.mark!);
+		const { clientX: x, clientY: y } = event;
+		const onSymbol = x > at.left - NEAR && x < at.right + NEAR && y > at.top - NEAR && y < at.bottom + NEAR;
+		const target = under(event);
+		const inList = target !== dialog && dialog.contains(target);
+		// It stays for a click if the symbol was let go at once
+		if (heldOn === 'picture' || !(onSymbol || inList)) close();
+	}
+
+	function letGo() {
+		point(undefined);
+		for (const [name, listener] of whileHeld) window.removeEventListener(name, listener, true);
+	}
+
+	const whileHeld = [
+		['pointermove', onMove],
+		['pointerup', onEnd],
+		['mouseup', onEnd], // of one of two buttons, which sends no pointerup
+		['pointercancel', onEnd],
+		['touchmove', (event) => event.cancelable && event.preventDefault()] // or the gallery would scroll
+	] as [string, (event: Event) => void][];
+
 	onMount(() => {
+		for (const [name, listener] of whileHeld) window.addEventListener(name, listener, { capture: true, passive: false });
 		dialog.showModal();
 		const { offsetWidth: width, offsetHeight: height } = dialog;
 		const { innerWidth, innerHeight } = window;
-		// Below the symbol, or above it if there is no room, or else where it fits
+		// Below it, or above it if there is no room, or else beside it. It must not be on it, or letting go would choose something.
 		const below = at.bottom + GAP;
 		const above = at.top - GAP - height;
 		const top = below + height + GAP <= innerHeight ? below : above >= GAP ? above : Math.max(GAP, innerHeight - height - GAP);
-		const left = Math.max(GAP, Math.min(innerWidth - width - GAP, at.left + at.width / 2 - width / 2));
+		const beside = top !== below && top !== above;
+		const right = at.right + GAP;
+		const wanted = !beside ? at.left + at.width / 2 - width / 2 : right + width + GAP <= innerWidth ? right : at.left - GAP - width;
+		const left = Math.max(GAP, Math.min(innerWidth - width - GAP, wanted));
 		place = `left: ${left}px; top: ${top}px`;
+		return letGo;
 	});
 </script>
 
@@ -48,17 +119,8 @@
 		types={favoriteTypes($configStore.favoriteTypes)}
 		current={mark}
 		alone
-		onchoose={(type) => {
-			const choose = type !== mark && onchoose; // closing takes these away
-			close();
-			if (choose) choose(type);
-		}}
-		onhold={photo
-			? (type) => {
-					$folderToMark = { photo: photo!, type, video };
-					close();
-				}
-			: undefined}
+		onchoose={choose}
+		onhold={photo ? forFolder : undefined}
 	/>
 </dialog>
 

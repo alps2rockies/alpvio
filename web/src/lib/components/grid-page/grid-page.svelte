@@ -8,7 +8,7 @@
 	import { gridTiming } from '$lib/constants/timing';
 	import { gridPhotoCount, gridSizeTried, slideshowShown } from '$lib/stores/grid.store';
 	import { followFavorites } from '$lib/hooks/favoriteFilter';
-	import { removedPhotos, showPause, slideshowWaits } from '$lib/stores/viewer.store';
+	import { adminOpen, removedPhotos, showPause, slideshowWaits } from '$lib/stores/viewer.store';
 	import { authSecretStore, clientIdentifierStore } from '$lib/stores/persist.store';
 	import { applyBaseFontSize } from '$lib/hooks/useTheme';
 	import { page } from '$app/state';
@@ -865,7 +865,7 @@
 		window.addEventListener('click', showCursor);
 
 		const retry = window.setInterval(() => {
-			if (failed) window.location.reload();
+			if (failed && !$adminOpen) window.location.reload();
 		}, 30000);
 
 		const reporting = window.setInterval(report, REPORT_MS);

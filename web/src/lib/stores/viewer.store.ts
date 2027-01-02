@@ -44,9 +44,15 @@ export const videoPlaying = writable(false);
 // Where that video is at the moment, while one is open
 export const videoPlace: { read?: () => Pick<ViewedVideo, 'at' | 'paused'> } = {};
 
+// Whether the admin page is over everything else, which waits and stays as it is
+export const adminOpen = writable(false);
+
+// How often it was closed. What can be done here may have changed there, such as deleting.
+export const adminReturns = writable(0);
+
 export const slideshowWaits = derived(
-	[viewedPhoto, viewedVideo, galleryOpen, wallOpen],
-	([photo, video, gallery, wall]) => !!photo || !!video || gallery || wall
+	[viewedPhoto, viewedVideo, galleryOpen, wallOpen, adminOpen],
+	([photo, video, gallery, wall, admin]) => !!photo || !!video || gallery || wall || admin
 );
 
 // Whether the controls over that video show. On touch screens, the symbol for the filter menu shows with them.
@@ -93,8 +99,13 @@ export interface MarkChoice {
 	photo?: string;
 	video: boolean;
 	onchoose: (type: string) => void;
+	/** What still holds the button or finger down: letting go on a type chooses it. Letting go at once leaves the list of the symbol open. */
+	heldOn: 'symbol' | 'picture';
 }
 export const markChoice = writable<MarkChoice | undefined>(undefined);
+
+// The right button is held here on a large photo or a video, which opens that list
+export const rightHeldAt = writable<DOMRect | undefined>(undefined);
 
 // A type was held in that list for the folder of this photo or video, which asks whether to mark it. Empty is for none.
 export const folderToMark = writable<{ photo: string; type: string; video: boolean } | undefined>(undefined);
