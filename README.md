@@ -412,10 +412,11 @@ Any screen with the access token can mark, and all screens share the marks.
 - **In the gallery,** press the symbol at the top left of a tile. Each press goes to the next type, and after the last one to none.
 - **On an open photo or video,** press the symbol at the top. F marks it as Favorite, J as Jewelry, P as Party and S as
   Fashion, if that type is in use. The same key again removes the mark.
-- **The folder of a photo or video:** hold its symbol for 2 seconds, in the gallery or when it is open. It fills with the color of the
-  type that it shows, and then asks whether to mark the folder as that. If the folder has a mark, it asks whether to remove or change it. Undo shows
-  for 10 seconds. The folder gets one mark, which counts for everything in it, also in folders inside and for what you add later. The
-  photos keep marks of their own, and their symbols don't change. Letting go early or moving your finger does nothing.
+- **All types in a list:** hold the symbol for half a second, on an open photo or video or on a tile in the gallery. Choose a type, or None to
+  remove the mark.
+- **The folder of a photo or video:** in that list, hold a type for 2 seconds. It fills with its color, and then asks whether to mark the folder as
+  that. Hold None, or the type that the folder already is, to remove its mark. Undo shows for 10 seconds. The folder gets one mark, which counts for everything in it,
+  also in folders inside and for what you add later. The photos keep marks of their own, and their symbols don't change. Letting go early or moving your finger does nothing.
 - **Several:** [select them](#select-several), then press the symbol at the top right and choose a type or None.
 - **A whole source** can't be marked. Marks that an older version gave to one don't count anymore, but stay in `favorites.json`.
 - **Favorites** at the top right of the gallery, a heart on phones, turns **Everything marked** in the [filter menu](#filter-menu) on and off. Like there, it also goes for the slideshow and the picture wall of that screen.

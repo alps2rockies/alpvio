@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { mdiClose } from '@mdi/js';
 	import type { FavoriteType } from '$lib/constants/favorites';
+	import { holdButton } from '$lib/hooks/holdButton';
 	import Icon from '../elements/icon.svelte';
 
 	interface Props {
@@ -8,21 +9,27 @@
 		/** The type that all selected ones are */
 		current: string;
 		onchoose: (type: string) => void;
+		/** One is held for 2 seconds, which is for the whole folder */
+		onhold?: (type: string) => void;
+		/** It isn't below a button, but in a place of its own */
+		alone?: boolean;
 	}
-	let { types, current, onchoose }: Props = $props();
+	const NO_TYPE = 'rgb(115 115 115)';
+	let { types, current, onchoose, onhold, alone = false }: Props = $props();
 	const keepFocus = (event: MouseEvent) => event.preventDefault();
 </script>
 
-{#snippet row(id: string, name: string, icon: string)}
-	<button type="button" data-mark={id} aria-pressed={!!id && id === current} onmousedown={keepFocus} onclick={() => onchoose(id)}>
+{#snippet row(id: string, name: string, icon: string, color: string)}
+	<button type="button" data-mark={id} aria-pressed={!!id && id === current} onmousedown={keepFocus} use:holdButton={onhold && { color, onhold: () => onhold(id), of: id }} onclick={() => onchoose(id)}>
 		<Icon path={icon} size="1.3rem" ariaHidden />
 		{name}
 	</button>
 {/snippet}
 
-<div id="mark-menu" role="group" aria-label="Types of favorites" class="bg-frame-panel text-frame-panel-text">
-	{#each types as { id, name, icon } (id)}{@render row(id, name, icon)}{/each}
-	{@render row('', 'None', mdiClose)}
+<div id="mark-menu" role="group" aria-label="Types of favorites" class:alone class="bg-frame-panel text-frame-panel-text">
+	{#each types as { id, name, icon, colors } (id)}{@render row(id, name, icon, colors[0])}{/each}
+	{@render row('', 'None', mdiClose, NO_TYPE)}
+	{#if onhold}<p>Hold one for the whole folder</p>{/if}
 </div>
 
 <style>
@@ -42,7 +49,20 @@
 		box-shadow: 0 8px 24px rgb(0 0 0 / 40%);
 		font-size: 1rem;
 	}
+	#mark-menu.alone {
+		position: static;
+		max-height: calc(100dvh - 1rem);
+	}
+	p {
+		padding: 0.35rem 0.6rem 0.3rem;
+		font-size: 0.8rem;
+		opacity: 0.75;
+	}
 	button {
+		--hold-radius: 0.5rem;
+		--hold-from: 0 1; /* from the left */
+		position: relative;
+		--hold-origin: left;
 		display: flex;
 		align-items: center;
 		flex: none;
