@@ -713,7 +713,7 @@
 			tabindex="-1"
 			class:fading
 			class:compact
-			style:max-height={isTouchDevice && !compact ? `calc(${visibleHeight}px - 5rem)` : undefined}
+			style:max-height={isTouchDevice && !compact ? `calc((${visibleHeight}px - 5rem) / var(--scale))` : undefined}
 			class="fixed top-16 left-3 z-1150 max-h-[calc(100dvh-5rem)] flex w-96 max-w-[calc(100vw-1.5rem)] flex-col gap-4 overflow-y-auto overscroll-contain rounded-xl bg-frame-panel/75 backdrop-blur-[10px] p-4 text-frame-panel-text shadow-2xl"
 			onpointermove={onPointerMove}
 			onscroll={onActivity}
@@ -887,6 +887,7 @@
 		transition: opacity 2.25s linear;
 	}
 	#filter-menu {
+		--scale: 1;
 		touch-action: pan-y;
 	}
 	/* Over the bar at the top, beside the button that closes it */
@@ -936,6 +937,23 @@
 	form button:disabled {
 		cursor: default;
 		opacity: 0.5;
+	}
+	/* Phones, upright or sideways: everything in it at 70%, in the same place. Not while typing. */
+	@media (pointer: coarse) and (max-width: 599px), (pointer: coarse) and (max-height: 599px) {
+		#filter-menu:not(.compact) {
+			--scale: 0.7;
+			top: calc(4rem / var(--scale));
+			left: calc(0.75rem / var(--scale));
+			max-height: calc((100dvh - 5rem) / var(--scale));
+			zoom: var(--scale);
+		}
+		/* What is typed is still 16px on the screen */
+		#filter-menu:not(.compact) #search-text {
+			font-size: calc(16px / var(--scale));
+		}
+		#filter-menu:not(.compact) #search-text::placeholder {
+			font-size: 1rem;
+		}
 	}
 	.switch {
 		display: flex;
