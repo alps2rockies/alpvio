@@ -31,7 +31,8 @@
 	import { accentColors, accentNames } from '$lib/hooks/accent';
 	import { backgroundColors, backgrounds, inGallery } from '$lib/hooks/useTheme';
 	import { currentMode } from '$lib/modes';
-	import { opening, openingShown } from '$lib/opening';
+	import { opening, openingDone, openingShown } from '$lib/opening';
+	import { openAdminPage } from '$lib/hooks/galleryHistory';
 	import { watchMouse } from '$lib/hooks/mouseOver';
 
 	const SAVE_DELAY_MS = 300;
@@ -648,7 +649,9 @@
 	async function openAdmin(event: MouseEvent) {
 		event.preventDefault();
 		await save();
-		window.location.href = '/admin#this-screen';
+		await openingDone(); // or what opens after it would open over the admin page
+		close();
+		await openAdminPage();
 	}
 
 	onMount(() => {

@@ -33,7 +33,7 @@
 	import { holdButton } from '$lib/hooks/holdButton';
 	import { configStore } from '$lib/stores/config.store';
 	import { saveSizes, setSize, sizeOf } from '$lib/stores/folderSizes';
-	import { chosenFound, deletingMany, folderLineShown, folderQuestionOpen, folderWanted, galleryAtTop, galleryBars, galleryOpen, markChanged, markChoice, holdingShield, oneListOpen, photoDeleted, playingPhotos, removedPhotos, searchOpen, searchWanted, undoLineShown, videoPlaying, videosLeaving, videosOpen, viewedPhoto, viewedVideo, wheelTaken } from '$lib/stores/viewer.store';
+	import { adminOpen, adminReturns, chosenFound, deletingMany, folderLineShown, folderQuestionOpen, folderWanted, galleryAtTop, galleryBars, galleryOpen, markChanged, markChoice, holdingShield, oneListOpen, photoDeleted, playingPhotos, removedPhotos, searchOpen, searchWanted, undoLineShown, videoPlaying, videosLeaving, videosOpen, viewedPhoto, viewedVideo, wheelTaken } from '$lib/stores/viewer.store';
 	import { Thumbnails } from './thumbnails';
 
 	const IDLE_MS = 10 * 60000; // without any input, the slideshow goes on
@@ -998,10 +998,20 @@
 		galleryAtTop.set(loaded && !chosen.size && !asking && !$folderQuestionOpen && !$markChoice && !indexing && !$viewedVideo && folder.path.length < 2)
 	);
 
+	// Sources, deleted files and the sign-in can have changed on the admin page
+	const returnsBefore = $adminReturns;
+	$effect(() => {
+		if ($adminReturns === returnsBefore) return;
+		untrack(() => show(id, true));
+		api.getRights().then((rights) => {
+			if (!stopped) ({ signedIn, canDelete } = rights);
+		});
+	});
+
 	let idleTimer: number | undefined;
 	function onInput() {
 		window.clearTimeout(idleTimer);
-		idleTimer = window.setTimeout(() => ($playingPhotos || $videoPlaying ? onInput() : ($galleryOpen = false)), IDLE_MS);
+		idleTimer = window.setTimeout(() => ($playingPhotos || $videoPlaying || $adminOpen ? onInput() : ($galleryOpen = false)), IDLE_MS);
 	}
 
 	// Buttons don't take the focus, so that the space bar stays for scrolling

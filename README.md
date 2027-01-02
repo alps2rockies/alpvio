@@ -451,7 +451,13 @@ Under "Settings for", choose **All screens** or one screen. A screen follows the
 You can also rename it, return it to the shared settings, or remove it. The button beside it switches between Day, Night and Automatic mode.
 
 **To save,** press Save or Ctrl+S (Cmd+S on a Mac). Back to Media, Sign out, Sign out all and choosing another screen save first too. If that fails,
-the page stays open and says why. Do the same again to go on without saving. If you close or reload the page with unsaved changes, most browsers ask first. Open
+the page stays open and says why. Do the same again to go on without saving.
+
+**Back to Media** and the back button of the browser return to where you opened Settings: the same slideshow, or the same folder at the same place.
+Full screen stays on, and the slideshow waits meanwhile. If you opened `/admin` directly or loaded it again, the app starts from its beginning.
+Some changes start the slideshow over, such as another layout.
+
+If you close or reload the page with unsaved changes, most browsers ask first. Open
 screens pick up changes within a minute.
 
 These are shared by all screens:

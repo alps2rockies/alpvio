@@ -44,9 +44,15 @@ export const videoPlaying = writable(false);
 // Where that video is at the moment, while one is open
 export const videoPlace: { read?: () => Pick<ViewedVideo, 'at' | 'paused'> } = {};
 
+// Whether the admin page is over everything else, which waits and stays as it is
+export const adminOpen = writable(false);
+
+// How often it was closed. What can be done here may have changed there, such as deleting.
+export const adminReturns = writable(0);
+
 export const slideshowWaits = derived(
-	[viewedPhoto, viewedVideo, galleryOpen, wallOpen],
-	([photo, video, gallery, wall]) => !!photo || !!video || gallery || wall
+	[viewedPhoto, viewedVideo, galleryOpen, wallOpen, adminOpen],
+	([photo, video, gallery, wall, admin]) => !!photo || !!video || gallery || wall || admin
 );
 
 // Whether the controls over that video show. On touch screens, the symbol for the filter menu shows with them.

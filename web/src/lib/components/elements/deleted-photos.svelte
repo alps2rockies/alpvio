@@ -11,7 +11,7 @@
 	import { watchMouse } from '$lib/hooks/mouseOver';
 	import { configStore } from '$lib/stores/config.store';
 	import { shieldPending, shieldPressed, shieldProblem } from '$lib/stores/shield.store';
-	import { chosenFound, deleteProblem, deletingMany, fileJobRunning, fileWanted, folderWanted, galleryOpen, menuButtonShown, photoDeleted, removedPhotos, searchOpen, searchWanted, type Found, undoLineShown, videosLeaving, videosOpen, viewedPhoto, viewedVideo, wallOpen } from '$lib/stores/viewer.store';
+	import { adminReturns, chosenFound, deleteProblem, deletingMany, fileJobRunning, fileWanted, folderWanted, galleryOpen, menuButtonShown, photoDeleted, removedPhotos, searchOpen, searchWanted, type Found, undoLineShown, videosLeaving, videosOpen, viewedPhoto, viewedVideo, wallOpen } from '$lib/stores/viewer.store';
 	import { forgetWaiting } from '$lib/hooks/deleteVideos';
 
 	interface Props {
@@ -396,12 +396,16 @@
 			const current = shieldChanges;
 			const total = await api.countDeletedPhotos();
 			if (current !== shieldChanges) return;
-			if (total === undefined) countedAt = Infinity; // not signed in, until the page is loaded again
+			if (total === undefined) countedAt = Infinity; // not signed in, until the admin page was open
 			count = total ?? 0;
 		} catch (err) {
 			console.warn('Could not count the deleted media:', err);
 		}
 	}
+
+	$effect(() => {
+		if ($adminReturns) countedAt = -Infinity;
+	});
 
 	async function putBack(item: string) {
 		const answer = await api.undeletePhoto(item);
