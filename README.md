@@ -257,7 +257,7 @@ this order. The one of the current mode is filled. The videos only have one if t
 
 ### Quick settings
 
-The menu at the top right changes the layout, timing or grid, transition, background, accent color, border size, zoom, pan, fill
+The menu at the top right changes the layout, timing or grid, transition, background, accent color, border size, fill, Ken Burns
 and Day / Night mode, for that screen only. The buttons beside the screen's name are Full screen (in browsers that allow it), Day / Night mode, and
 Settings, which opens the admin page. In the gallery and on the picture wall, it only has what applies there.
 
@@ -306,8 +306,8 @@ screen says so. Of the videos, only the Default video source shows. Without one,
 | Next or previous photo of the folder, or of the favorites | Arrows at the sides, arrow keys, scroll wheel, Space for next | Swipe. Drag and keep your finger down to pass several |
 | Zoom, up to 8 times | Ctrl and scroll wheel, and without Ctrl once zoomed in, then drag | Pinch, or double tap a spot, then drag |
 | Close | X, click, right click, Escape, or four clicks of the wheel out with Ctrl | Tap beside the photo, or on it while the buttons show. Tap with two fingers, or pinch together at normal size |
-| Mark as a [favorite](#favorites) | Symbol at the top, or F, J, P, S | Symbol at the top |
-| Show the photo's folder and the one above it | "i" at the top, or I. Hold the right button to see them until you let go | "i" at the bottom right |
+| Mark as a [favorite](#favorites) | Symbol at the top, or F, J, P, S. Or hold the right button anywhere, move to a type and let go | Symbol at the top |
+| Show the photo's folder and the one above it | "i" at the top, or I. They also show while you hold the right button | "i" at the bottom right |
 | [Delete](#delete-photos-and-videos) | Trash can, or Delete | Trash can |
 | Film strip, once it is on | Move the mouse to the bottom, then scroll with the wheel and click a photo | Shows with the buttons. Swipe it and tap a photo |
 
@@ -398,6 +398,7 @@ close the video. In a browser that doesn't offer this to pages, the button is hi
 | Up, Down | Volume |
 | M | Sound off or on |
 | I, or hold the right mouse button | Name of the file |
+| Hold the right mouse button | Opens the list of [favorite](#favorites) types at the mouse. Move to one and let go |
 | Page Up, Page Down | Previous or next video |
 | Delete | [Delete the video](#delete-photos-and-videos) |
 | F, J, P, S | Mark as a [favorite](#favorites) |
@@ -417,7 +418,9 @@ Any screen with the access token can mark, and all screens share the marks.
   Fashion, if that type is in use. The same key again removes the mark.
 - **All types in a list:** hold the symbol for half a second, on an open photo or video or on a tile in the gallery. Choose a type, or None to
   remove the mark.
-- **The folder of a photo or video:** in that list, hold a type for 2 seconds. It fills with its color, and then asks whether to mark the folder as
+- **Without a second click:** hold the symbol, move to a type and let go. With a mouse, on an open photo or video, you can hold the right button anywhere on the picture
+  instead. Letting go beside the list changes nothing.
+- **The folder of a photo or video:** in that list, hold a type for 2 seconds, or rest on it while you still hold the button. It fills with its color, and then asks whether to mark the folder as
   that. Hold None, or the type that the folder already is, to remove its mark. Undo shows for 10 seconds. The folder gets one mark, which counts for everything in it,
   also in folders inside and for what you add later. The photos keep marks of their own, and their symbols don't change. Letting go early or moving your finger does nothing.
 - **Several:** [select them](#select-several), then press the symbol at the top right and choose a type or None.
@@ -451,7 +454,13 @@ Under "Settings for", choose **All screens** or one screen. A screen follows the
 You can also rename it, return it to the shared settings, or remove it. The button beside it switches between Day, Night and Automatic mode.
 
 **To save,** press Save or Ctrl+S (Cmd+S on a Mac). Back to Media, Sign out, Sign out all and choosing another screen save first too. If that fails,
-the page stays open and says why. Do the same again to go on without saving. If you close or reload the page with unsaved changes, most browsers ask first. Open
+the page stays open and says why. Do the same again to go on without saving.
+
+**Back to Media** and the back button of the browser return to where you opened Settings: the same slideshow, or the same folder at the same place.
+Full screen stays on, and the slideshow waits meanwhile. If you opened `/admin` directly or loaded it again, the app starts from its beginning.
+Some changes start the slideshow over, such as another layout.
+
+If you close or reload the page with unsaved changes, most browsers ask first. Open
 screens pick up changes within a minute.
 
 These are shared by all screens:
@@ -520,7 +529,7 @@ The admin page is the easiest way to change settings. They are stored in `/confi
 | `photoTime` | `20` | How long photos stay, 1 to 3600 seconds. Not used in the grid |
 | `fadeTime` | `1` | Length of the transition, 0 to 5 seconds, but at most 70% of `photoTime`. Not used in the grid |
 | `transition` | `fade` | `fade`, `crossfade`, `slide`, `flip`, `scale` or `random`. See [Transitions](#transitions) |
-| `imageZoom`, `imagePan` | `true`, `false` | Slow movement while a photo is shown. In the grid, zoom is 20% and pan 10% of the frame up to `gridSize` 10, and 25% and 15% from 11 to 16. In larger grids photos stay still, because moving more at once is too much for many devices |
+| `kenBurns` | `true` | Ken Burns: each photo moves slowly and zooms while it is shown. Zoom is 25% and pan 12.5%, and in grids with a `gridSize` from 11 to 16, 31% and 19% of the frame. In larger grids photos stay still, because moving more at once is too much for many devices. It replaces `imageZoom` and `imagePan`, and is on if either of them was |
 | `imageFill` | `false` | Fill: `true` crops photos to fill their space |
 
 ### Grid

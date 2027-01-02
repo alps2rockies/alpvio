@@ -25,8 +25,7 @@
 		showTagsDesc: boolean;
 		showAlbumName: boolean;
 		imageFill: boolean;
-		imageZoom: boolean;
-		imagePan: boolean;
+		kenBurns: boolean;
 		interval: number;
 		split: boolean;
 		playAudio: boolean;
@@ -43,8 +42,7 @@
 		showTagsDesc,
 		showAlbumName,
 		imageFill,
-		imageZoom,
-		imagePan,
+		kenBurns,
 		interval,
 		split,
 		playAudio,
@@ -81,8 +79,6 @@
 	let hasPerson = $derived((asset[1].people?.filter((x) => x.name).length ?? 0) > 0);
 	let zoomIn = $derived(zoomEffect());
 	let panDirection = $derived(panEffect());
-	const enableZoom = $derived(imageZoom && !isVideo);
-	const enablePan = $derived(imagePan && !isVideo);
 
 	const thumbhashUrl = $derived(getThumbhashUrl());
 
@@ -147,36 +143,16 @@
 	}
 
 	function panEffect() {
-		const directions = ['left', 'right', 'up', 'down'];
+		const directions = ['left', 'right', 'up', 'down'] as const;
 		return directions[Math.floor(Math.random() * directions.length)];
 	}
 
-	function getScaleValues() {
-		if (imageZoom && imagePan) {
-			// When both zoom and pan are enabled make sure we have minimum zoom to cover pan offset
-			const minScale = 1.15;
-			const maxScale = 1.35;
-			return {
-				startScale: zoomIn ? minScale : maxScale,
-				endScale: zoomIn ? maxScale : minScale
-			};
-		} else if (imageZoom) {
-			// Original zoom behavior when only zoom is enabled
-			return {
-				startScale: zoomIn ? 1 : 1.3,
-				endScale: zoomIn ? 1.3 : 1
-			};
-		} else {
-			// No zoom but pan give pan slight scale to avoid edges
-			const panScale = imagePan ? 1.1 : 1;
-			return {
-				startScale: panScale,
-				endScale: panScale
-			};
-		}
-	}
-
-	let scaleValues = $derived(getScaleValues());
+	// Ken Burns. The photo is always large enough that no edge comes into view at the ends of the movement.
+	const PAN = 6.25; // in percent, to each side
+	const SMALL = 1.15;
+	const LARGE = 1.4;
+	const offsets = { left: [PAN, 0], right: [-PAN, 0], up: [0, PAN], down: [0, -PAN] };
+	const [panX, panY] = $derived(offsets[panDirection]);
 
 	export const pause = async () => {
 		if (!asset) return;
@@ -198,20 +174,18 @@
 </script>
 
 <div class="immichframe_image relative place-self-center overflow-hidden {imageFill ? 'w-full h-full' : ''}">
-	<!-- Container with zoom-effect -->
 	<div
-		class="relative w-full h-full {enableZoom ? 'zoom' : ''} {enablePan ? 'pan' : ''}"
+		class="relative w-full h-full"
+		class:ken-burns={kenBurns && !isVideo}
 		class:still={$slideshowWaits}
 		style="
 			--interval: {animationDuration + 2}s;
 			--originX: {hasPerson && !isVideo ? getFaceMetric(0, 'centerX') + '%' : 'center'};
 			--originY: {hasPerson && !isVideo ? getFaceMetric(0, 'centerY') + '%' : 'center'};
-			--start-scale: {scaleValues.startScale};
-			--end-scale: {scaleValues.endScale};
-			--pan-start-x: {panDirection === 'left' ? '5%' : panDirection === 'right' ? '-5%' : '0'};
-			--pan-end-x: {panDirection === 'left' ? '-5%' : panDirection === 'right' ? '5%' : '0'};
-			--pan-start-y: {panDirection === 'up' ? '5%' : panDirection === 'down' ? '-5%' : '0'};
-			--pan-end-y: {panDirection === 'up' ? '-5%' : panDirection === 'down' ? '5%' : '0'};"
+			--start-scale: {zoomIn ? SMALL : LARGE};
+			--end-scale: {zoomIn ? LARGE : SMALL};
+			--pan-x: {panX}%;
+			--pan-y: {panY}%;"
 	>
 		{#if debug}
 			{#each asset[2]?.map((x) => x.person?.name) ?? [] as _, i}
@@ -295,17 +269,8 @@
 {/if}
 
 <style>
-	.zoom {
-		animation: zoom var(--interval) ease-out forwards;
-		transform-origin: var(--originX, center) var(--originY, center);
-	}
-
-	.pan {
-		animation: pan var(--interval) ease-in-out forwards;
-	}
-
-	.zoom.pan {
-		animation: zoom-pan var(--interval) ease-in-out forwards;
+	.ken-burns {
+		animation: ken-burns var(--interval) ease-in-out forwards;
 		transform-origin: var(--originX, center) var(--originY, center);
 	}
 
@@ -314,34 +279,12 @@
 		animation-play-state: paused;
 	}
 
-	@keyframes zoom {
+	@keyframes ken-burns {
 		from {
-			transform: scale(var(--start-scale, 1));
+			transform: translate(var(--pan-x), var(--pan-y)) scale(var(--start-scale));
 		}
 		to {
-			transform: scale(var(--end-scale, 1.3));
-		}
-	}
-
-	@keyframes pan {
-		from {
-			transform: translateX(var(--pan-start-x, 0)) translateY(var(--pan-start-y, 0))
-				scale(var(--start-scale, 1));
-		}
-		to {
-			transform: translateX(var(--pan-end-x, 0)) translateY(var(--pan-end-y, 0))
-				scale(var(--end-scale, 1));
-		}
-	}
-
-	@keyframes zoom-pan {
-		from {
-			transform: translateX(var(--pan-start-x, 0)) translateY(var(--pan-start-y, 0))
-				scale(var(--start-scale, 1));
-		}
-		to {
-			transform: translateX(var(--pan-end-x, 0)) translateY(var(--pan-end-y, 0))
-				scale(var(--end-scale, 1.3));
+			transform: translate(calc(-1 * var(--pan-x)), calc(-1 * var(--pan-y))) scale(var(--end-scale));
 		}
 	}
 </style>

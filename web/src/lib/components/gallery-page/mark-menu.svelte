@@ -20,7 +20,7 @@
 </script>
 
 {#snippet row(id: string, name: string, icon: string, color: string)}
-	<button type="button" data-mark={id} aria-pressed={!!id && id === current} onmousedown={keepFocus} use:holdButton={onhold && { color, onhold: () => onhold(id), of: id }} onclick={() => onchoose(id)}>
+	<button type="button" data-mark={id} style:--hold-color={color} aria-pressed={!!id && id === current} onmousedown={keepFocus} use:holdButton={onhold && { color, onhold: () => onhold(id), of: id }} onclick={() => onchoose(id)}>
 		<Icon path={icon} size="1.3rem" ariaHidden />
 		{name}
 	</button>
@@ -76,6 +76,9 @@
 		background: color-mix(in srgb, currentColor 14%, transparent);
 	}
 	/* A touch screen would show it on the one that opens under the finger */
+	button:global(.pointed) {
+		background: color-mix(in srgb, currentColor 14%, transparent);
+	}
 	@media (hover: hover) {
 		button:hover {
 			background: color-mix(in srgb, currentColor 14%, transparent);

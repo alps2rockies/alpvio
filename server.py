@@ -22,7 +22,7 @@ WEB = HERE / "web" / "build"
 DEFAULTS = {
     "photoTime": 20, "fadeTime": 1, "transition": "fade", "gridSpeed": 4, "layout": "splitview",
     "gridSize": 5, "gridShape": "4:3",
-    "imageZoom": True, "imagePan": False, "imageFill": False,
+    "kenBurns": True, "imageFill": False,
     "showAlbumName": False, "style": "none", "language": "en",
     "baseFontSize": None, "theme": "night", "background": "blur", "borderSize": 2,
     "gridWideCells": True, "accent": "contrast",
@@ -2214,7 +2214,7 @@ def byte_range(header, size):
     return start, end - start + 1
 
 
-BOOLEANS = ("galleryNames", "favoritesFlat", "destructive", "defaultOnly", "fullscreenOnTap", "keepAwake", "gridWideCells", "imageZoom", "imagePan", "imageFill", "wallVideos", "wallMotion", "showAlbumName")
+BOOLEANS = ("galleryNames", "favoritesFlat", "destructive", "defaultOnly", "fullscreenOnTap", "keepAwake", "gridWideCells", "kenBurns", "imageFill", "wallVideos", "wallMotion", "showAlbumName")
 NUMBERS = {"gridSpeed": (1, 500), "photoTime": (1, 3600), "fadeTime": (0, 5), "photosAtOnce": (1, 40),
            "interval": (1, 3600), "transitionDuration": (0, 5), "gridInterval": (0.1, 5), "gridChangeCount": (1, 30),
            "gridColumns": (1, 20), "gridRows": (1, 20), "gridSize": (1, 22), "gallerySize": (2, 24), "wallSize": (10, 1500),
@@ -2310,6 +2310,17 @@ def validate(changes):
     return clean
 
 
+OLD_MOTION = {"imageZoom": True, "imagePan": False}  # what they were at first
+
+
+def convert_motion(own, shared=OLD_MOTION):
+    """Zoom and Pan were two settings. Ken Burns is on if either was. Returns whether there was anything to convert."""
+    old = {k: own.pop(k) for k in OLD_MOTION if k in own}
+    if old and "kenBurns" not in own:
+        own["kenBurns"] = any(v is True for v in {**shared, **old}.values())
+    return bool(old)
+
+
 OLD_GRID = ("gridColumns", "gridRows")  # kept in the files for older versions, but no longer used
 
 
@@ -2366,7 +2377,7 @@ def convert_accent(old):
 
 # What a screen's own menu may change. It needs only the access token, not the admin password.
 QUICK_SETTINGS = ("transition", "gridSpeed", "photoTime", "fadeTime", "layout", "gridSize", "gridShape",
-                  "imageZoom", "imagePan", "imageFill", "theme", "background", "accent",
+                  "kenBurns", "imageFill", "theme", "background", "accent",
                   "borderSize", "gridWideCells", "defaultOnly", "gallerySize", "galleryNames", "wallSize", "wallVideos", "wallMotion",
                   "favoritesFlat", "favoriteFilter")
 
@@ -2405,6 +2416,9 @@ class Devices:
         for key, value in settings.items():
             if key in RETIRED:
                 continue
+            if key in OLD_MOTION:  # converted at the start, when the shared settings are known
+                clean[key] = value
+                continue
             try:
                 clean.update(validate({key: value}))
             except ValueError:
@@ -2420,7 +2434,7 @@ class Devices:
             newer = {k: known.pop(k) for k in (
                 "theme", "background", "borderSize", "gridWideCells", "gridSize", "gridShape",
                 "accentColor", "fullscreenOnTap", "keepAwake", "photoTime", "fadeTime", "photosAtOnce",
-                "gridSpeed", "accent", "transition", "defaultOnly", "openIn", "gallerySize", "galleryNames", "wallSize", "wallVideos", "wallMotion", "favoritesFlat", "favoriteFilter") if k in known}
+                "gridSpeed", "accent", "transition", "defaultOnly", "openIn", "gallerySize", "galleryNames", "wallSize", "wallVideos", "wallMotion", "favoritesFlat", "favoriteFilter", "kenBurns") if k in known}
             if known.get("layout") == "quadview":
                 newer["layout"], known["layout"] = "quadview", "tripleview"
             for number, low, high in (("gridColumns", 1, 16), ("gridRows", 1, 16), ("gridChangeCount", 1, 10),
@@ -3149,6 +3163,16 @@ def main():
         low, high = NUMBERS[key]
         user[key] = min(high, max(low, value))
     devices = Devices(args.config.with_name("devices.json"))
+    # A screen may have changed only one of them
+    motion = {k: user.get(k, user.get("kenBurns", v)) for k, v in OLD_MOTION.items()}
+    if convert_motion(user):
+        moved["kenBurns"] = user["kenBurns"]
+    converted = [x["settings"] for x in devices.items.values() if convert_motion(x["settings"], motion)]
+    for own in converted:
+        if own["kenBurns"] == user.get("kenBurns", DEFAULTS["kenBurns"]):
+            del own["kenBurns"]  # only what differs is stored
+    if converted:
+        devices.save()
     for item in devices.items.values():
         convert_grid(item["settings"], user)
     convert_grid(user, {})

@@ -19,23 +19,22 @@ const LARGEST_MOVING = 16; // more photos than this shows are too much to move a
 export const frameShape = (settings: ClientSettingsDto) =>
 	FRAME_SHAPES.find((x) => x.value === settings.gridShape) ?? FRAME_SHAPES[6];
 
-/** Whether zoom and pan work: in every layout, but only in grids with large photos. */
+/** Whether Ken Burns works: in every layout, but only in grids with large photos. */
 export const canMove = (settings: ClientSettingsDto) =>
 	settings.layout !== 'grid' || (settings.gridSize ?? 5) <= LARGEST_MOVING;
 
 // Small photos move a little more, or it would hardly show
 const movingAmounts = (gridSize: number) =>
-	gridSize <= 10 ? { zoom: 0.2, pan: 10 } : { zoom: 0.25, pan: 15 };
+	gridSize <= 10 ? { zoom: 0.25, pan: 12.5 } : { zoom: 0.3125, pan: 18.75 };
 
 /** Where a photo in the grid starts and ends its slow movement, or nothing if it stays still. */
 export function gridMovement(settings: ClientSettingsDto, zoomIn: boolean, direction: number) {
-	const { imageZoom, imagePan } = settings;
-	if (!canMove(settings) || !(imageZoom || imagePan)) return;
+	if (!settings.kenBurns || !canMove(settings)) return;
 	const { zoom, pan } = movingAmounts(settings.gridSize ?? 5); // pan is in percent of the frame
-	// A photo that pans is always a little larger than its frame, so that no edge comes into it
-	const small = imagePan ? 1.02 + pan / 100 : 1;
-	const large = imageZoom ? small + zoom : small;
-	const half = imagePan ? pan / 2 : 0;
+	// The photo is always a little larger than its frame, so that no edge comes into it
+	const small = 1.02 + pan / 100;
+	const large = small + zoom;
+	const half = pan / 2;
 	const [x, y] = [[half, 0], [-half, 0], [0, half], [0, -half]][direction];
 	return {
 		from: `translate(${x}%, ${y}%) scale(${zoomIn ? small : large})`,

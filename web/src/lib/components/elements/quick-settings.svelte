@@ -27,11 +27,12 @@
 	import { gridSpeeds, gridTiming, photoTime, slideFade } from '$lib/constants/timing';
 	import { shieldPending, shieldPressed, shieldProblem } from '$lib/stores/shield.store';
 	import { gridPhotoCount } from '$lib/stores/grid.store';
-	import { colorsTried, galleryAtTop, galleryBars, galleryOpen, holdingShield, leftFullscreen, menuButtonShown, namesHeld, viewedPhoto, viewedVideo, wallSize } from '$lib/stores/viewer.store';
+	import { colorsTried, galleryAtTop, galleryBars, galleryOpen, holdingShield, leftFullscreen, menuButtonShown, namesHeld, rightHeldAt, viewedPhoto, viewedVideo, wallSize } from '$lib/stores/viewer.store';
 	import { accentColors, accentNames } from '$lib/hooks/accent';
 	import { backgroundColors, backgrounds, inGallery } from '$lib/hooks/useTheme';
 	import { currentMode } from '$lib/modes';
-	import { opening, openingShown } from '$lib/opening';
+	import { opening, openingDone, openingShown } from '$lib/opening';
+	import { openAdminPage } from '$lib/hooks/galleryHistory';
 	import { watchMouse } from '$lib/hooks/mouseOver';
 
 	const SAVE_DELAY_MS = 300;
@@ -410,8 +411,8 @@
 	// Already here, because the filter menu keeps the key from listeners that are added after its own
 	window.addEventListener('keydown', onEscape, true);
 
-	// On a large photo or a video, a right click goes back to the slideshow or the gallery, and holding the button shows
-	// the names of its folders, or that of the video. Browsers send contextmenu when it is pressed or only when it is released.
+	// On a large photo or a video, a right click goes back to the slideshow or the gallery, and holding the button opens
+	// the list of types there and shows the names of its folders, or that of the video. Browsers send contextmenu when it is pressed or only when it is released.
 	let onPhoto = false; // where the last press of the right button was
 	let namesTimer: number | undefined;
 
@@ -422,6 +423,7 @@
 		namesTimer = window.setTimeout(() => {
 			namesTimer = undefined;
 			$namesHeld = !!$viewedPhoto || !!$viewedVideo;
+			$rightHeldAt = new DOMRect(event.clientX, event.clientY);
 		}, NAMES_AFTER_MS);
 	}
 
@@ -435,6 +437,7 @@
 		window.clearTimeout(namesTimer);
 		namesTimer = undefined;
 		$namesHeld = false;
+		$rightHeldAt = undefined;
 	}
 
 	// A long press on a touch screen sends a contextmenu event too, but opens a photo
@@ -646,7 +649,9 @@
 	async function openAdmin(event: MouseEvent) {
 		event.preventDefault();
 		await save();
-		window.location.href = '/admin#this-screen';
+		await openingDone(); // or what opens after it would open over the admin page
+		close();
+		await openAdminPage();
 	}
 
 	onMount(() => {
@@ -731,7 +736,7 @@
 	});
 </script>
 
-{#snippet checkbox(key: 'imageZoom' | 'imagePan' | 'imageFill' | 'wallMotion', text: string, disabled = false)}
+{#snippet checkbox(key: 'kenBurns' | 'imageFill' | 'wallMotion', text: string, disabled = false)}
 	<label class="flex items-center gap-3" class:opacity-50={disabled}>
 		<input
 			class="size-5"
@@ -1005,13 +1010,12 @@
 			</label>
 			{#if values.layout !== 'single'}{@render borderSizes()}{/if}
 			<div>
-				<div class="flex flex-wrap justify-between gap-3">
-					{@render checkbox('imageZoom', 'Zoom', !canMove(values))}
-					{@render checkbox('imagePan', 'Pan', !canMove(values))}
+				<div class="flex flex-wrap gap-6">
 					{@render checkbox('imageFill', 'Fill')}
+					{@render checkbox('kenBurns', 'Ken Burns', !canMove(values))}
 				</div>
 				{#if !canMove(values)}
-					<p class="mt-1 text-sm opacity-75">Zoom and Pan are off at grid size 17 and up</p>
+					<p class="mt-1 text-sm opacity-75">Ken Burns is off at grid size 17 and up</p>
 				{/if}
 			</div>
 			{#if isGrid}

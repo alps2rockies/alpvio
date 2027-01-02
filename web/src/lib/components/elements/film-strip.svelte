@@ -174,7 +174,9 @@
 		event.stopPropagation(); // beside the pictures too, it doesn't close the photo
 		if (!first) return;
 		const id = ids[Math.floor((event.clientX - first.getBoundingClientRect().left) / step)]; // also between two pictures
-		if (id && id !== spot.id) onchoose(id);
+		if (!id || id === spot.id) return;
+		scrolledAway = false; // so that it follows again
+		onchoose(id);
 	}
 
 	function picture(node: HTMLImageElement, id: string) {

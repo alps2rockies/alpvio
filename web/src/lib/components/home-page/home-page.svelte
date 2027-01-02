@@ -18,7 +18,7 @@
 	import ClickControls from '../elements/click-controls.svelte';
 	import { followFavorites } from '$lib/hooks/favoriteFilter';
 	import { slideshowShown } from '$lib/stores/grid.store';
-	import { removedPhotos, showPause, slideshowWaits } from '$lib/stores/viewer.store';
+	import { adminOpen, removedPhotos, showPause, slideshowWaits } from '$lib/stores/viewer.store';
 	import { page } from '$app/state';
 	import { ProgressBarStatus } from '../elements/progress-bar.types';
 	import { photoTime } from '$lib/constants/timing';
@@ -506,7 +506,7 @@
 		}
 
 		let faces: api.AssetFaceResponseDto[] = [];
-		if (!isVideoAsset(assetResponse) && ($configStore.imageZoom || $configStore.imagePan)) {
+		if (!isVideoAsset(assetResponse) && $configStore.kenBurns) {
 			const facesRequest = await api.getAssetFaces(assetResponse.id, {
 				clientIdentifier: $clientIdentifierStore
 			});
@@ -543,7 +543,7 @@
 
 		// 30 second reload on error
 		refreshInterval = window.setInterval(() => {
-			if (error) window.location.reload();
+			if (error && !$adminOpen) window.location.reload();
 		}, RELOAD_ON_ERROR_MS);
 
 		unsubscribeRestart = restartProgress.subscribe((value) => {
@@ -619,8 +619,7 @@
 				showAlbumName={$configStore.showAlbumName}
 				{...assetsState}
 				imageFill={$configStore.imageFill}
-				imageZoom={$configStore.imageZoom}
-				imagePan={$configStore.imagePan}
+				kenBurns={$configStore.kenBurns}
 				bind:this={assetComponent}
 				playAudio={$configStore.playAudio}
 				onVideoWaiting={async () => {
