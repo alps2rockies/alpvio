@@ -27,7 +27,8 @@
 	import { configStore } from '$lib/stores/config.store';
 	import { chosenFound, folderQuestionOpen, rightHeldAt, galleryAmong, galleryOpen, leftFullscreen, markChanged, markChoice, namesHeld, searchOpen, videoControls, videoPlace, videoPlaying, videosLeaving, viewedVideo, type HeldOn, type ViewedVideo } from '$lib/stores/viewer.store';
 
-	const CONTROLS_MS = 2500; // without any movement of the mouse, or after a tap
+	const CONTROLS_MS = 2500; // without any movement of the mouse
+	const TOUCH_CONTROLS_MS = 3500; // after a tap
 	const SKIP = 5; // seconds, with the arrow keys
 	const LOUDER = 0.1;
 	const BAR_KEYS = [' ', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'm']; // these show the bar
@@ -225,7 +226,7 @@
 			if (!touch && document.querySelector('#video-player :is(button, input):hover, #filter-button:hover')) return hideLater();
 			controls = moving = false;
 			keyed = undefined;
-		}, CONTROLS_MS);
+		}, touch ? TOUCH_CONTROLS_MS : CONTROLS_MS);
 	}
 
 	function showControls() {

@@ -44,6 +44,7 @@
 	const SETTLE_MS = 300; // a photo that has just appeared can't be deleted yet
 	const MESSAGE_MS = 6000;
 	const CONTROLS_MS = 2000; // like the symbols of the slideshow
+	const TOUCH_CONTROLS_MS = 3000; // after a tap
 	const IDLE_MS = 30000; // without any input, the slideshow goes on
 	const DOUBLE_CLICK_MS = 500;
 	const DOUBLE_TAP_MS = 300; // from the end of one tap to the next one's
@@ -1479,7 +1480,7 @@
 		controlsTimer = window.setTimeout(() => {
 			if (onControl) showControls();
 			else controls = false;
-		}, CONTROLS_MS);
+		}, TOUCH_CONTROLS_MS);
 	}
 	// While it plays, the mouse often stays on the play button, which is over the photo. It can't be seen then,
 	// but a click still pauses.
