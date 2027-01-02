@@ -25,7 +25,7 @@ export const wallOpen = writable(false);
 export const wallSize = writable(0);
 
 // Finds the photo of the wall at a point, while it is open. It is one large image, so the page has no places for them.
-export const wallPhotos: { at?: (x: number, y: number) => ViewedPhoto | undefined } = {};
+export const wallPhotos: { at?: (x: number, y: number, held?: boolean) => ViewedPhoto | undefined } = {};
 
 // Whether the gallery is open over the slideshow
 export const galleryOpen = writable(false);
@@ -53,9 +53,13 @@ export const adminOpen = writable(false);
 // How often it was closed. What can be done here may have changed there, such as deleting.
 export const adminReturns = writable(0);
 
+// The right button was pressed on this photo or video of the slideshow or the wall. Both wait then, until its list and the
+// question about deleting it are closed.
+export const pictureHeld = writable<ViewedPhoto | undefined>(undefined);
+
 export const slideshowWaits = derived(
-	[viewedPhoto, viewedVideo, galleryOpen, wallOpen, adminOpen],
-	([photo, video, gallery, wall, admin]) => !!photo || !!video || gallery || wall || admin
+	[viewedPhoto, viewedVideo, galleryOpen, wallOpen, adminOpen, pictureHeld],
+	([photo, video, gallery, wall, admin, held]) => !!photo || !!video || gallery || wall || admin || !!held
 );
 
 // Whether the controls over that video show. On touch screens, the symbol for the filter menu shows with them.
@@ -105,10 +109,19 @@ export interface MarkChoice {
 	onchoose: (type: string) => void;
 	/** What still holds the button or finger down: letting go on a type chooses it. Letting go at once leaves the list of the symbol open. */
 	heldOn: 'symbol' | 'picture';
+	/** Below the types, or above them if the list is above the mouse */
+	deletes?: DeleteEntry[];
+}
+export interface DeleteEntry {
+	text: string;
+	action: () => void;
 }
 export const markChoice = writable<MarkChoice | undefined>(undefined);
 
-// The right button is held here on a large photo or a video, which opens that list
+// The right button was pressed here in the slideshow or on the wall, and is still down
+export const rightPressedAt = writable<DOMRect | undefined>(undefined);
+
+// It is held here, also on a large photo or a video, which opens that list
 export const rightHeldAt = writable<DOMRect | undefined>(undefined);
 
 // A type was held in that list for the folder of this photo or video, which asks whether to mark it. Empty is for none.
@@ -116,6 +129,9 @@ export const folderToMark = writable<{ photo: string; type: string; video: boole
 
 // From then on until that question is answered
 export const folderQuestionOpen = writable(false);
+
+// Something to say in that line, such as how a photo of the slideshow was marked
+export const toSay = writable('');
 
 // The line at the bottom that says so afterwards, with Undo, is there
 export const folderLineShown = writable(false);

@@ -45,6 +45,7 @@
 			Object.assign(copies[i].style, { animation: 'none', transition: 'none', transform, opacity });
 			copies[i].removeAttribute('id');
 			copies[i].removeAttribute('data-photo');
+			copies[i].removeAttribute('data-single');
 			if (element instanceof HTMLImageElement) copies[i].replaceWith(painted(element, copies[i]));
 		});
 		copy.querySelectorAll('button, [role]').forEach((element) => element.remove());

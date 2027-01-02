@@ -82,6 +82,16 @@ export class WallMovement {
 		this.speed = { x: 0, y: 0 };
 	}
 
+	/** Stays just as it is now */
+	halt() {
+		this.stop();
+		this.keys.clear();
+		const size = this.options.limit(this.view.size / this.zoomed);
+		if (Math.abs(size - this.goal) < 0.01) return;
+		this.goal = size;
+		this.options.onsize(size);
+	}
+
 	/** Forgets what is pressed */
 	end() {
 		this.pointers.clear();

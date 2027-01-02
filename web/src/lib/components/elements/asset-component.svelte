@@ -145,6 +145,7 @@
 				<div
 					id="image_default"
 					data-photo={$configStore.layout === 'single' ? undefined : assets[0][1].id}
+					data-single={assets[0][1].id}
 					class="relative grid h-dvh-safe w-screen"
 				>
 						<Asset

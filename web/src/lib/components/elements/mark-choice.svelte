@@ -2,19 +2,20 @@
 	import { onMount } from 'svelte';
 	import { favoriteTypes } from '$lib/constants/favorites';
 	import { configStore } from '$lib/stores/config.store';
-	import { folderToMark, markChoice, type MarkChoice } from '$lib/stores/viewer.store';
+	import { folderToMark, markChoice, type DeleteEntry, type MarkChoice } from '$lib/stores/viewer.store';
 	import MarkMenu from '../gallery-page/mark-menu.svelte';
 
 	// The list of types that holding the symbol for favorites or the right button opens. That is still held then: letting go
 	// on a type chooses it, and resting on one is for the folder.
 
-	let { at, mark, photo, video, onchoose, heldOn }: MarkChoice = $props();
+	let { at, mark, photo, video, onchoose, heldOn, deletes = [] }: MarkChoice = $props();
 
 	const REST_MS = 2000; // like holding one, see holdButton
 	const NEAR = 10; // in pixels, around the symbol
 	const GAP = 8; // in pixels, around it
 	let dialog: HTMLDialogElement;
 	let place = $state('');
+	let deletesFirst = $state(false); // so that they aren't the nearest ones to the mouse
 
 	const close = () => ($markChoice = undefined);
 
@@ -29,7 +30,12 @@
 		close();
 	}
 
-	let pointed: HTMLElement | undefined; // the type that it is over
+	function remove(entry: DeleteEntry) {
+		close();
+		entry.action();
+	}
+
+	let pointed: HTMLElement | undefined; // the entry that it is over
 	let restTimer: number | undefined;
 
 	function point(row: HTMLElement | undefined) {
@@ -38,7 +44,7 @@
 		pointed?.classList.remove('pointed', 'held-down');
 		pointed = row;
 		row?.classList.add('pointed');
-		if (!row || !photo) return;
+		if (!row || !photo || row.dataset.mark === undefined) return;
 		row.classList.add('held-down'); // it fills
 		restTimer = window.setTimeout(() => {
 			letGo();
@@ -51,7 +57,7 @@
 
 	function onMove(event: PointerEvent) {
 		if (event.pointerType !== 'touch' && !event.buttons) return onEnd(event); // it was let go outside of the window
-		point(under(event)?.closest<HTMLElement>('#mark-choice [data-mark]') ?? undefined);
+		point(under(event)?.closest<HTMLElement>('#mark-choice :is([data-mark], [data-delete])') ?? undefined);
 	}
 
 	function onEnd(event: MouseEvent) {
@@ -59,6 +65,7 @@
 		const row = pointed;
 		letGo();
 		if (event.type === 'pointercancel') return;
+		if (row?.dataset.delete) return remove(deletes[Number(row.dataset.delete)]);
 		if (row) return choose(row.dataset.mark!);
 		const { clientX: x, clientY: y } = event;
 		const onSymbol = x > at.left - NEAR && x < at.right + NEAR && y > at.top - NEAR && y < at.bottom + NEAR;
@@ -91,6 +98,7 @@
 		const above = at.top - GAP - height;
 		const top = below + height + GAP <= innerHeight ? below : above >= GAP ? above : Math.max(GAP, innerHeight - height - GAP);
 		const beside = top !== below && top !== above;
+		deletesFirst = top === above || (beside && at.top > innerHeight / 2);
 		const right = at.right + GAP;
 		const wanted = !beside ? at.left + at.width / 2 - width / 2 : right + width + GAP <= innerWidth ? right : at.left - GAP - width;
 		const left = Math.max(GAP, Math.min(innerWidth - width - GAP, wanted));
@@ -120,6 +128,9 @@
 		current={mark}
 		alone
 		onchoose={choose}
+		{deletes}
+		{deletesFirst}
+		ondelete={remove}
 		onhold={photo ? forFolder : undefined}
 	/>
 </dialog>

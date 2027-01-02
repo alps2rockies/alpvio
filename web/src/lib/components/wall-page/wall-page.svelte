@@ -6,7 +6,7 @@
 	import { frameShape } from '$lib/constants/grid';
 	import { limitSize, Wall, WALL_SIZE, wallFrame, wrap } from '$lib/constants/wall';
 	import { configStore } from '$lib/stores/config.store';
-	import { galleryOpen, holdingShield, menuButtonShown, removedPhotos, videosLeaving, viewedPhoto, viewedVideo, wallPhotos, wallSize, wheelTaken, type ViewedPhoto } from '$lib/stores/viewer.store';
+	import { galleryOpen, holdingShield, menuButtonShown, pictureHeld, removedPhotos, videosLeaving, viewedPhoto, viewedVideo, wallPhotos, wallSize, wheelTaken, type ViewedPhoto } from '$lib/stores/viewer.store';
 	import { WallMovement } from '$lib/hooks/wallMovement.svelte';
 	import SizeBar from './size-bar.svelte';
 	import { WallImages, type View } from './wall-images';
@@ -248,12 +248,12 @@
 	/** The next step of it. Returns whether it moves. */
 	function drift(passed: number) {
 		const wanted = !!$configStore.wallMotion;
-		const free = wanted && !covered && !!wall && !movement.keys.size && !movement.gliding && !movement.pointers.size;
+		const free = wanted && !covered && !$pictureHeld && !!wall && !movement.keys.size && !movement.gliding && !movement.pointers.size;
 		const goes = free && !resting;
 		const aim = goes ? 1 : free ? CRAWL : 0;
 		if (!wanted) movement.zoomed = 1;
 		const change = (1 - CRAWL) * passed;
-		pace = covered ? 0 : pace < aim ? Math.min(aim, pace + change / FASTER_MS) : Math.max(aim, pace - change / SLOWER_MS);
+		pace = covered || $pictureHeld ? 0 : pace < aim ? Math.min(aim, pace + change / FASTER_MS) : Math.max(aim, pace - change / SLOWER_MS);
 		if (!aim && !pace) {
 			times = [];
 			return false;
@@ -348,7 +348,7 @@
 		}
 		wasOn = isOn;
 		// Also when what was over the wall is closed
-		if (isOn && !covered) untrack(start);
+		if (isOn && !covered && !$pictureHeld) untrack(start);
 	});
 
 	// The first frame after a pause has nothing to catch up with
@@ -393,8 +393,9 @@
 	});
 
 	// For the large view
-	function photoAt(clientX: number, clientY: number): ViewedPhoto | undefined {
-		if (!images || movement.hasStopped || movement.dragging || document.elementFromPoint(clientX, clientY) !== canvas) return;
+	function photoAt(clientX: number, clientY: number, held = false): ViewedPhoto | undefined {
+		if (held) movement.halt(); // it must stay under the mouse
+		if (!images || (movement.hasStopped && !held) || movement.dragging || document.elementFromPoint(clientX, clientY) !== canvas) return;
 		const { across, down } = pitch();
 		const at = movement.fromMiddle({ x: clientX, y: clientY });
 		const [column, row] = [Math.floor(view.x + at.x / across), Math.floor(view.y + at.y / down)];

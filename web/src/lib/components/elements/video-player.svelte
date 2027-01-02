@@ -195,7 +195,8 @@
 			showPart('top');
 			setMark(type);
 		};
-		$markChoice = { at, heldOn, mark, photo: $viewedVideo.id, video: true, onchoose };
+		const deletes = canDelete && heldOn === 'picture' ? [{ text: 'Delete video', action: remove }] : [];
+		$markChoice = { at, heldOn, mark, photo: $viewedVideo.id, video: true, onchoose, deletes };
 	}
 	$effect(() => {
 		const at = $rightHeldAt;

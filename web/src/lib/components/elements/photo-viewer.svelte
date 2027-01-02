@@ -5,6 +5,7 @@
 	import DeletedPhotos from './deleted-photos.svelte';
 	import FilmStrip, { type Spot } from './film-strip.svelte';
 	import FolderMark from './folder-mark.svelte';
+	import PictureHeld from './picture-held.svelte';
 	import FolderView from './folder-view.svelte';
 	import Mark from './mark.svelte';
 	import MarkFlight, { FLIGHT_MS } from './mark-flight.svelte';
@@ -69,32 +70,34 @@
 		return { left: (width - w) / 2, top: (height - h) / 2, width: w, height: h };
 	});
 
-	const placeAt = (x: number, y: number) =>
+	// In single view, a click doesn't open the photo, but the right button can be held on it
+	const placeAt = (x: number, y: number, held = false) =>
 		document
 			.elementsFromPoint(x, y)
-			.map((element) => element.closest<HTMLElement>('[data-photo]'))
+			.map((element) => element.closest<HTMLElement>(held ? '[data-photo], [data-single]' : '[data-photo]'))
 			// Not one of the slideshow under the gallery
 			.find((element) => element && (!$galleryOpen || element.closest('#gallery')));
 
 	// Finds the photo at a point, also under the symbols. On a border it takes one beside it, because
 	// the pause symbol is often right on one.
-	function photoAt(x: number, y: number): ViewedPhoto | undefined {
-		if ($wallOpen && !$galleryOpen) return wallPhotos.at?.(x, y);
+	function photoAt(x: number, y: number, held = false): ViewedPhoto | undefined {
+		if ($wallOpen && !$galleryOpen) return wallPhotos.at?.(x, y, held);
 		const d = MAX_BORDER / 2 + 1;
 		const around = [[0, 0], [-d, 0], [d, 0], [0, -d], [0, d], [-d, -d]];
-		const place = around.map(([dx, dy]) => placeAt(x + dx, y + dy)).find((element) => element);
+		const place = around.map(([dx, dy]) => placeAt(x + dx, y + dy, held)).find((element) => element);
 		const image = place?.querySelector<HTMLImageElement>('img:not([alt=""])');
 		if (!place || !image?.naturalWidth) return;
 		const ratio = image.naturalWidth / image.naturalHeight;
 		let from = place.getBoundingClientRect();
-		if (!$configStore.imageFill && !$galleryOpen) {
+		const isCropped = held && getComputedStyle(image).objectFit === 'cover';
+		if (!$configStore.imageFill && !$galleryOpen && !isCropped) {
 			const w = Math.min(from.width, from.height * ratio);
 			const h = w / ratio;
 			from = new DOMRect(from.x + (from.width - w) / 2, from.y + (from.height - h) / 2, w, h);
 		}
 		const { left, top } = from;
 		return {
-			id: place.dataset.photo!,
+			id: place.dataset.photo ?? place.dataset.single!,
 			src: image.src,
 			ratio,
 			from: { left, top, width: from.width, height: from.height }
@@ -206,6 +209,7 @@
 	});
 
 	let canDelete = $state(false);
+	let folderId = ''; // empty at the top of a source, which can't be deleted
 	let message = $state('');
 	let messageTimer: number | undefined;
 
@@ -221,7 +225,7 @@
 		trash.clear();
 		growFrom = undefined;
 		busy = canDelete = controls = others = tabbed = onControl = false;
-		folder = parent = '';
+		folder = parent = folderId = '';
 		spot = undefined;
 		openedAt = performance.now();
 		onInput();
@@ -236,7 +240,7 @@
 				if ($viewedPhoto !== photo) return;
 				({ mark } = names);
 				others = !!next;
-				({ folder, parent } = names);
+				({ folder, parent, folderId } = names);
 				spot = { id: photo.id, position: names.position, count: names.count };
 			},
 			() => {}
@@ -472,7 +476,7 @@
 						if ($viewedPhoto !== photo) return;
 						({ mark } = names);
 						others = !!next;
-						({ folder, parent } = names);
+						({ folder, parent, folderId } = names);
 						spot = { id, position: names.position, count: names.count };
 						keepOnly([next, previous]);
 						if (next) loadBeside(next);
@@ -1007,6 +1011,10 @@
 	function chooseMark(at = document.getElementById('favorite-photo')?.getBoundingClientRect(), heldOn: 'symbol' | 'picture' = 'symbol') {
 		const photo = $viewedPhoto;
 		if (!photo || !at || mark === undefined || busy || invisible || questionOpen) return;
+		// Other photos are there too, and it would be for the open one
+		if (heldOn === 'picture' && (wholeFolder || document.elementFromPoint(at.x, at.y)?.closest('#film-strip'))) return;
+		const deletes = [{ text: 'Delete photo', action: () => void remove() }];
+		if (folderId) deletes.push({ text: 'Delete folder', action: () => void askFolder() });
 		endPress();
 		$markChoice = {
 			at,
@@ -1014,7 +1022,8 @@
 			mark,
 			photo: photo.id,
 			video: false,
-			onchoose: (type) => setMark(() => type)
+			onchoose: (type) => setMark(() => type),
+			deletes: canDelete && heldOn === 'picture' ? deletes : []
 		};
 	}
 
@@ -1720,6 +1729,7 @@
 
 <DeletedPhotos bind:this={deletedPhotos} symbol={filterShown} onundo={showAgain} />
 <FolderMark />
+<PictureHeld photoAt={(x, y) => photoAt(x, y, true)} />
 
 {#snippet arrow(way: 'previous' | 'next', label: string, path: string, position: string)}
 	<!-- Larger than the symbol, so that it is easy to hit. The same as those of the slideshow. -->
