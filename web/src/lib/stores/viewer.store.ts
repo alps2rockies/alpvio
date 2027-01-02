@@ -119,6 +119,9 @@ export const folderLineShown = writable(false);
 // The line at the bottom of the gallery with Undo or the progress is there
 export const undoLineShown = writable(false);
 
+// How far the film strip moves up what is at the bottom of a large photo, in rem
+export const stripLift = writable(0);
+
 // A photo that was just deleted with the trash can on its tile
 export const photoDeleted = writable<{ item: string; photo: string; count: number } | undefined>(undefined);
 

@@ -1,8 +1,9 @@
 <script lang="ts">
 	import * as api from '$lib/index';
 	import { onMount, tick, untrack } from 'svelte';
-	import { mdiChevronLeft, mdiChevronRight, mdiClose, mdiImageMove, mdiInformationVariant, mdiPause, mdiPlay, } from '@mdi/js';
+	import { mdiChevronLeft, mdiChevronRight, mdiClose, mdiFilmstrip, mdiImageMove, mdiInformationVariant, mdiPause, mdiPlay, } from '@mdi/js';
 	import DeletedPhotos from './deleted-photos.svelte';
+	import FilmStrip, { type Spot } from './film-strip.svelte';
 	import FolderMark from './folder-mark.svelte';
 	import Mark from './mark.svelte';
 	import MarkFlight, { FLIGHT_MS } from './mark-flight.svelte';
@@ -21,9 +22,9 @@
 	import { pickPlay, PLAY_MS, playDelays, playedMove, playFrames, playTransitions, wander, WHOLE, type PlayKind } from '$lib/constants/play';
 	import { DELETE_RED, isMouseWheel, mouseDetector, MAC_NOTCH, RED_MS, wheelClicks, WHEEL_CLOSES, WHEEL_PAUSE_MS, WHEEL_ROW_MS } from '$lib/constants/pinch';
 	import { configStore } from '$lib/stores/config.store';
-	import { authSecretStore, clientIdentifierStore, playDelayStore, playKenBurnsStore, playTransitionStore } from '$lib/stores/persist.store';
+	import { authSecretStore, clientIdentifierStore, filmStripStore, playDelayStore, playKenBurnsStore, playTransitionStore } from '$lib/stores/persist.store';
 	import { shieldPending } from '$lib/stores/shield.store';
-	import { chosenFound, deleteProblem, deletingMany, fileWanted, folderQuestionOpen, galleryOpen, markChanged, markChoice, namesHeld, oneListOpen, playingPhotos, removedPhotos, rightHeldAt, searchOpen, videoControls, videoPlace, videosLeaving, viewedPhoto, viewedVideo, wallOpen, wallPhotos, wheelTaken, type Found, type ViewedPhoto } from '$lib/stores/viewer.store';
+	import { chosenFound, deleteProblem, deletingMany, fileWanted, folderQuestionOpen, galleryOpen, markChanged, markChoice, namesHeld, oneListOpen, playingPhotos, removedPhotos, rightHeldAt, searchOpen, stripLift, videoControls, videoPlace, videosLeaving, viewedPhoto, viewedVideo, wallOpen, wallPhotos, wheelTaken, type Found, type ViewedPhoto } from '$lib/stores/viewer.store';
 
 	const LONG_PRESS_MS = 500;
 	const LONG_PRESS_MOVE = 10; // in pixels. More is not a press but a swipe.
@@ -130,7 +131,9 @@
 	let preview: Preview | undefined = $state.raw(); // a small copy, over the photo that is open
 	let position = $state(''); // such as 37 of 412
 
-	const lookAround = (id: string) => api.getPhotoAround(id, $chosenFound?.search || ($galleryOpen && ($searchOpen || ($oneListOpen && 'all'))) || 'filter');
+	/** Which photos the arrows go through */
+	const among = () => $chosenFound?.search || ($galleryOpen && ($searchOpen || ($oneListOpen && 'all'))) || 'filter';
+	const lookAround = (id: string) => api.getPhotoAround(id, among());
 
 	let mark: string | undefined = $state(); // the type of favorite that it is or empty for none, once it is known
 
@@ -192,6 +195,7 @@
 					if ($viewedPhoto !== photo || around !== asked) return;
 					({ mark } = names);
 					others = !!names.next;
+					spot = { id: photo.id, position: names.position, count: names.count };
 				},
 				() => {}
 			);
@@ -214,6 +218,7 @@
 		trash.clear();
 		busy = canDelete = controls = others = tabbed = onControl = false;
 		folder = parent = '';
+		spot = undefined;
 		openedAt = performance.now();
 		onInput();
 		message = '';
@@ -228,6 +233,7 @@
 				({ mark } = names);
 				others = !!next;
 				({ folder, parent } = names);
+				spot = { id: photo.id, position: names.position, count: names.count };
 			},
 			() => {}
 		);
@@ -462,6 +468,7 @@
 						({ mark } = names);
 						others = !!next;
 						({ folder, parent } = names);
+						spot = { id, position: names.position, count: names.count };
 						keepOnly([next, previous]);
 						if (next) loadBeside(next);
 						if (previous) loadBeside(previous);
@@ -1297,17 +1304,17 @@
 	const NAME_RIGHT = 3.35; // in rem
 	let pointer: Point | undefined = $state.raw(); // the mouse
 	const nameStyle = $derived.by(() => {
-		if (isTouchDevice) return `right: ${NAME_RIGHT}rem; bottom: calc(${BOTTOM} + 1.05rem); max-width: calc(100vw - ${NAME_RIGHT + 0.75}rem)`;
+		if (isTouchDevice) return `right: ${NAME_RIGHT}rem; bottom: calc(${BOTTOM} + ${1.05 + lift}rem); max-width: calc(100vw - ${NAME_RIGHT + 0.75}rem)`;
 		const top = 'max(0.6rem, env(safe-area-inset-top, 0px))';
 		if (width < 60 * rem) return `top: calc(${top} + 4.5rem); max-width: calc(100vw - 1.5rem)`;
-		return `top: calc(${top} + 1.375rem); max-width: calc(100vw - ${2 * (3.5 * (canDelete ? 5 : 4) + 1.5)}rem)`;
+		return `top: calc(${top} + 1.375rem); max-width: calc(100vw - ${2 * (3.5 * (canDelete ? 6 : 5) + 1.5)}rem)`;
 	});
-	const middles = $derived({
+	const middles = $derived.by(() => ({
 		previous: { x: 3 * rem, y: height / 2 },
 		next: { x: width - 3 * rem, y: height / 2 },
-		folder: { x: width - 1.8 * rem, y: height - 1.8 * rem },
+		folder: { x: width - 1.8 * rem, y: height - (1.8 + lift) * rem },
 		play: { x: width / 2, y: height / 2 }
-	});
+	}));
 	const shows = (button: keyof typeof middles) => {
 		if (!controls || !pointer) return controls;
 		const { x, y } = middles[button];
@@ -1370,6 +1377,11 @@
 		hideWhenStill();
 	}
 
+	// Out of the window at the bottom, the mouse isn't on the strip anymore
+	function onPointerLeave(event: PointerEvent) {
+		if (event.pointerType !== 'touch' && !event.relatedTarget && stripShown) controls = false;
+	}
+
 	// The symbol for deleted media and its list are beside this, not in it
 	function onDeletedMove(event: Event) {
 		if ($viewedPhoto && (event.target as Element | null)?.closest?.('[data-deleted-photos]')) onPointerMove(event as PointerEvent);
@@ -1387,6 +1399,40 @@
 	// gives it to this screen, because it is from the default source.
 	let hidden = $state(false);
 	const invisible = $derived(hidden || $shieldPending !== undefined);
+
+	// The film strip shows while the mouse is at the bottom, and on touch screens with the buttons
+	const STRIP = isTouchDevice ? 4.25 : 6; // its height in rem. With a mouse, it ends below the line with Undo.
+	let spot: Spot | undefined = $state.raw();
+	const filmStrip = $derived($filmStripStore === 'on');
+	const stripShown = $derived(
+		filmStrip && others && controls && !dragging && !invisible && (!pointer || pointer.y > height - STRIP * rem)
+	);
+	// What else is at the bottom of a touch screen moves up
+	const lift = $derived(stripShown && isTouchDevice ? STRIP : 0);
+	$effect(() => {
+		$stripLift = $viewedPhoto ? lift : 0;
+	});
+
+	/** Goes to any photo of the strip. The last one counts when several are chosen before they are loaded. */
+	let chosen = '';
+	async function choose(id: string) {
+		const waits = chosen;
+		chosen = id;
+		if (waits) return;
+		while (busy && $viewedPhoto) await new Promise((resolve) => window.setTimeout(resolve, 50));
+		while (chosen && $viewedPhoto && !invisible) {
+			const wanted = chosen;
+			busy = true;
+			try {
+				if (!(await goTo(wanted, 'next')) && $viewedPhoto?.id !== wanted) say("This photo can't be shown.");
+			} finally {
+				busy = false;
+			}
+			if (chosen === wanted) break;
+		}
+		chosen = '';
+	}
+
 	let shieldBefore = '';
 	$effect(() => {
 		if (invisible) untrack(endScrub);
@@ -1597,8 +1643,8 @@
 			? 'opacity-60 active:opacity-100'
 			: ''}"
 		aria-label={label}
-		aria-pressed={id === 'show-folder' ? nameShown : undefined}
-		title={id === 'delete-photo' && !isTouchDevice ? `${label}. Hold for 2 seconds to delete its folder.` : id === 'favorite-photo' && !isTouchDevice ? `${label}. ${HOLD_FOR_TYPES}` : (type !== undefined || ['ken-burns', 'show-folder'].includes(id)) && !isTouchDevice ? label : undefined}
+		aria-pressed={id === 'show-folder' ? nameShown : id === 'film-strip-button' ? filmStrip : undefined}
+		title={id === 'delete-photo' && !isTouchDevice ? `${label}. Hold for 2 seconds to delete its folder.` : id === 'favorite-photo' && !isTouchDevice ? `${label}. ${HOLD_FOR_TYPES}` : (type !== undefined || ['film-strip-button', 'ken-burns', 'show-folder'].includes(id)) && !isTouchDevice ? label : undefined}
 		style:opacity={given || open ? 1 : undefined}
 		onmousedown={keepFocus}
 		use:holdButton={hold}
@@ -1626,6 +1672,7 @@
 			onPointerMove(event);
 		}}
 		onclick={onClick}
+		onpointerleave={onPointerLeave}
 		out:fade={{ duration: 200 }}
 	>
 		<div class="backdrop absolute inset-0" in:fade={{ duration: GROW_MS }}></div>
@@ -1653,6 +1700,11 @@
 				in:grow={$viewedPhoto.from}
 			/>
 		</div>
+		{#if filmStrip && others && spot && !invisible}
+			{#key `${filterNow} ${among()}`}
+				<FilmStrip {spot} shown={stripShown} height="{STRIP}rem" list={(id, from, count) => api.getPhotoList(id, among(), from, count)} onchoose={choose} onuse={() => isTouchDevice && showControls()} />
+			{/key}
+		{/if}
 		{#if others && shows('previous')}
 			{@render arrow('previous', 'Previous photo in this folder', mdiChevronLeft, 'left-0')}
 		{/if}
@@ -1662,7 +1714,7 @@
 		{#if isTouchDevice && folder && shows('folder')}
 			<!-- A click just beside it does nothing. -->
 			<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-			<div data-control="bottom" class="absolute right-0 bottom-0 pt-6 pr-3 pl-6" style="padding-bottom: {BOTTOM}" onclick={(event) => use(event)} out:fade={leave}>
+			<div data-control="bottom" class="absolute right-0 bottom-0 pt-6 pr-3 pl-6" style="padding-bottom: {BOTTOM}; bottom: {lift}rem" onclick={(event) => use(event)} out:fade={leave}>
 				<button
 					type="button"
 					id="show-folder"
@@ -1715,11 +1767,14 @@
 			<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 			<div
 				data-control="top"
-				class="absolute top-0 right-0 flex gap-3 pr-3 pb-3 pl-3"
+				class="absolute top-0 right-0 flex gap-3 pr-3 pb-3 pl-3 max-[27rem]:gap-1.5"
 				style="padding-top: max(0.6rem, env(safe-area-inset-top, 0px))"
 				onclick={(event) => use(event)}
 				out:fade={leave}
 			>
+				<div class:invisible={!topShown}>
+					{@render round('film-strip-button', filmStrip ? 'Turn the film strip off' : 'Turn the film strip on', mdiFilmstrip, () => ($filmStripStore = filmStrip ? 'off' : 'on'))}
+				</div>
 				<div class="ken-burns" class:on={kenBurns} class:invisible={!topShown}>
 					{@render round('ken-burns', kenBurns ? 'Turn Ken Burns off' : 'Turn Ken Burns on', mdiImageMove, () => ($playKenBurnsStore = kenBurns ? 'off' : 'on'))}
 				</div>
@@ -1784,7 +1839,7 @@
 				id="photo-message"
 				role="status"
 				class="pointer-events-none absolute left-1/2 w-max max-w-[90vw] -translate-x-1/2 rounded-lg bg-frame-panel px-4 py-2 text-center text-frame-panel-text"
-				style="bottom: {deletedPhotos?.isLineShown() ? 11 : 6}rem"
+				style="bottom: {(deletedPhotos?.isLineShown() ? 11 : 6.25) + lift}rem"
 			>
 				{message}
 			</p>
@@ -1808,7 +1863,8 @@
 		mix-blend-mode: plus-lighter;
 	}
 	.ken-burns.on :global(button),
-	:global(#photo-viewer #show-folder[aria-pressed='true']) {
+	:global(#photo-viewer #show-folder[aria-pressed='true']),
+	:global(#film-strip-button[aria-pressed='true']) {
 		background: var(--primary-color);
 		color: var(--secondary-color);
 	}

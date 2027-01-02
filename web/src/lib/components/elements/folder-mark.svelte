@@ -2,7 +2,7 @@
 	import { onMount, untrack } from 'svelte';
 	import * as api from '$lib/index';
 	import { favoriteType } from '$lib/constants/favorites';
-	import { folderLineShown, folderQuestionOpen, folderToMark, galleryOpen, markChanged, markChoice, undoLineShown, viewedPhoto, viewedVideo } from '$lib/stores/viewer.store';
+	import { folderLineShown, folderQuestionOpen, folderToMark, galleryOpen, markChanged, markChoice, stripLift, undoLineShown, viewedPhoto, viewedVideo } from '$lib/stores/viewer.store';
 	import Question from '../gallery-page/question.svelte';
 	import Icon from './icon.svelte';
 	import MarkChoice from './mark-choice.svelte';
@@ -167,7 +167,7 @@
 			id="folder-mark-line"
 			role="status"
 			class:in-gallery={$galleryOpen && !$viewedPhoto && !$viewedVideo}
-			style:--lift="{($viewedVideo ? 4.5 : 0) + ($undoLineShown ? 3.6 : 0)}rem"
+			style:--lift="{($viewedVideo ? 4.5 : $stripLift) + ($undoLineShown ? 3.6 : 0)}rem"
 			class="fixed left-1/2 z-1150 flex w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-4 rounded-lg px-4 py-1"
 		>
 			<span class="min-w-0 py-2 wrap-anywhere">{text}</span>

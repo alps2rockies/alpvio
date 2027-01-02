@@ -231,6 +231,25 @@ export const getPhotoAround = async (id: string, among = 'folder', videos = fals
 	return res.json();
 };
 
+/** A part of the list that a photo is in */
+export interface PhotoList {
+	ids: string[];
+	from: number; // the place of the first one in the whole list, from 0
+	position: number; // of the photo that was asked for, from 1
+	count: number; // of the whole list
+}
+
+/** The same photos that getPhotoAround goes through. Without `from`, the photo is in the middle of them. At most 5000 at once. */
+export const getPhotoList = async (id: string, among: string, from?: number, count = 5000): Promise<PhotoList> => {
+	const query = new URLSearchParams({ clientIdentifier: get(clientIdentifierStore), among, count: String(count) });
+	if (from !== undefined) query.set('from', String(from));
+	const res = await fetch(`/api/Asset/${encodeURIComponent(id)}/List?${query}`, {
+		headers: { Authorization: 'Bearer ' + get(authSecretStore) }
+	});
+	if (!res.ok) throw new Error(await res.text());
+	return res.json();
+};
+
 // Only a browser that is signed in to the admin page can delete photos. The page keeps this.
 const adminRequest = (path: string, body?: string) => {
 	const session = localStorage.getItem('adminSession') ?? sessionStorage.getItem('adminSession');
