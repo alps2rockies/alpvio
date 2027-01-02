@@ -208,6 +208,22 @@ img.icon-weather {
 	order: 1;
 }
 
+/* See noTouchMenu */
+html[data-touch] {
+	-webkit-touch-callout: none;
+	-webkit-user-select: none;
+	user-select: none;
+}
+html[data-touch] :is(input, textarea) {
+	-webkit-touch-callout: default;
+	-webkit-user-select: text;
+	user-select: text;
+}
+/* Then there is no picture under the finger that a browser could offer its menu for */
+html[data-touch] #gallery .cell img {
+	pointer-events: none;
+}
+
 /* A long press opens the photo, instead of the browser's own menu or a text selection */
 [data-photo],
 [data-video] {

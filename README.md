@@ -197,8 +197,8 @@ never empties that folder.
 
 - **An open photo or video:** press Delete or the trash can at the top right. There is no question, and the next one of the folder follows.
   The picture crumples into a paper ball and flies into the trash can. Devices that can't draw that, or are too slow, show it shrink into the trash can.
-- **With the right mouse button,** on an open photo or video: hold it anywhere on the picture, move to **Delete photo**, **Delete folder** or **Delete video** in the list and let go.
-  Only the folder asks first. They are below the types of [favorites](#favorites), or above them when the list opens above the mouse.
+- **With the right mouse button or a finger,** on an open photo or video: hold it still anywhere on the picture for a moment, move to **Delete photo**, **Delete folder** or **Delete video** in the list and let go.
+  Only the folder asks first. They are below the types of [favorites](#favorites), or above them when the list opens above the mouse or your finger. You can also lift your finger first and then tap an entry.
 - **In the slideshow and on the picture wall:** hold the right mouse button on a photo or a video, move to **Delete photo** or **Delete video** and let go. It always asks first, and there is nothing for
   whole folders there. Undo shows for 3 seconds after a photo.
 - **In the gallery:** press the trash can at the top right of a photo, video or folder. With a mouse, it shows when you point at the
@@ -254,6 +254,7 @@ this order. The one of the current mode is filled. The videos only have one if t
 | Open another [mode](#modes) or the quick settings | Buttons at the top right | The same |
 
 - Tap once to show the symbols for back, pause and forward, except in the grid. A small pause symbol stays while the slideshow is paused.
+- A long touch doesn't open the browser's own menu or select text, except in fields for text and on the admin page.
 - Begin swipes away from the edge of the screen, where the swipes of the system begin.
 - In the grid, forward changes all photos at once, and back returns up to 10 pages. A large grid with an empty cache can take a while to load.
 - The scroll wheel and pinching go through single, split, triple and quad view, then the grid from large to small frames. A label shows what you get.
@@ -313,9 +314,9 @@ screen says so. Of the videos, only the Default video source shows. Without one,
 | Zoom, up to 8 times | Ctrl and scroll wheel, and without Ctrl once zoomed in, then drag | Pinch, or double tap a spot, then drag |
 | See all photos of the folder | Symbol with the small squares at the top | The same |
 | Close | X, click, right click, Escape, or four clicks of the wheel out with Ctrl | Tap beside the photo, or on it while the buttons show. Tap with two fingers, or pinch together at normal size |
-| Mark as a [favorite](#favorites) | Symbol at the top, or F, J, P, S. Or hold the right button anywhere, move to a type and let go | Symbol at the top |
+| Mark as a [favorite](#favorites) | Symbol at the top, or F, J, P, S. Or hold the right button anywhere, move to a type and let go | Symbol at the top. Or hold a finger still on the photo for half a second, then move to a type and let go, or lift it and tap one |
 | Show the photo's folder and the one above it | "i" at the top, or I. They also show while you hold the right button | "i" at the bottom right |
-| [Delete](#delete-photos-and-videos) | Trash can, or Delete. Or hold the right button anywhere, and let go on Delete photo or Delete folder | Trash can |
+| [Delete](#delete-photos-and-videos) | Trash can, or Delete. Or hold the right button anywhere, and let go on Delete photo or Delete folder | Trash can. Or hold a finger on the photo, and choose Delete photo or Delete folder |
 | Film strip, once it is on | Move the mouse to the bottom, then scroll with the wheel and click a photo | Shows with the buttons. Swipe it and tap a photo |
 
 - **Play,** in the middle, goes through the same photos and starts over at the end. Hold it for half a second to choose the transition (fade, slide,
@@ -409,7 +410,7 @@ close the video. In a browser that doesn't offer this to pages, the button is hi
 | Up, Down | Volume |
 | M | Sound off or on |
 | I, or hold the right mouse button | Name of the file |
-| Hold the right mouse button | Opens the list of [favorite](#favorites) types at the mouse, with Delete video below them. Move to one and let go |
+| Hold the right mouse button, or a finger still on the video | Opens the list of [favorite](#favorites) types at the mouse, with Delete video. Move to one and let go. A finger can also lift and then tap one |
 | Page Up, Page Down | Previous or next video |
 | Delete | [Delete the video](#delete-photos-and-videos) |
 | F, J, P, S | Mark as a [favorite](#favorites) |
@@ -430,7 +431,7 @@ Any screen with the access token can mark, and all screens share the marks.
 - **All types in a list:** hold the symbol for half a second, on an open photo or video or on a tile in the gallery. Choose a type, or None to
   remove the mark.
 - **Without a second click:** hold the symbol, move to a type and let go. With a mouse, on an open photo or video, you can hold the right button anywhere on the picture
-  instead, and in the slideshow and on the picture wall on a photo. Letting go beside the list changes nothing.
+  instead, and in the slideshow and on the picture wall on a photo. On a touch screen, hold a finger still on an open photo or video. Letting go beside the list changes nothing.
 - **The folder of a photo or video:** in the list of an open photo or video or of a tile, hold a type for 2 seconds, or rest on it while you still hold the button. It fills with its color, and then asks whether to mark the folder as
   that. Hold None, or the type that the folder already is, to remove its mark. Undo shows for 10 seconds. The folder gets one mark, which counts for everything in it,
   also in folders inside and for what you add later. The photos keep marks of their own, and their symbols don't change. Letting go early or moving your finger does nothing.

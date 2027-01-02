@@ -28,7 +28,7 @@
 	import { configStore } from '$lib/stores/config.store';
 	import { authSecretStore, clientIdentifierStore, filmStripStore, playDelayStore, playKenBurnsStore, playTransitionStore } from '$lib/stores/persist.store';
 	import { shieldPending } from '$lib/stores/shield.store';
-	import { chosenFound, deleteProblem, deletingMany, fileWanted, folderQuestionOpen, folderViewOpen, galleryAmong, galleryOpen, markChanged, markChoice, namesHeld, playingPhotos, removedPhotos, rightHeldAt, searchOpen, stripLift, videoControls, videoPlace, videosLeaving, viewedPhoto, viewedVideo, wallOpen, wallPhotos, wheelTaken, type Found, type ViewedPhoto } from '$lib/stores/viewer.store';
+	import { chosenFound, deleteProblem, deletingMany, fileWanted, folderQuestionOpen, folderViewOpen, galleryAmong, galleryOpen, markChanged, markChoice, namesHeld, playingPhotos, removedPhotos, rightHeldAt, searchOpen, stripLift, videoControls, videoPlace, videosLeaving, viewedPhoto, viewedVideo, wallOpen, wallPhotos, wheelTaken, type Found, type HeldOn, type ViewedPhoto } from '$lib/stores/viewer.store';
 
 	const LONG_PRESS_MS = 500;
 	const LONG_PRESS_MOVE = 10; // in pixels. More is not a press but a swipe.
@@ -328,6 +328,7 @@
 		trash.clear();
 		stopPassing();
 		window.clearTimeout(holdTimer);
+		window.clearTimeout(fingerTimer);
 		window.clearTimeout(closeTimer);
 		lastTap = undefined;
 		stopScrub();
@@ -1008,11 +1009,11 @@
 	}
 
 	// Holding the symbol for favorites opens the list of types, and so does holding the right button anywhere
-	function chooseMark(at = document.getElementById('favorite-photo')?.getBoundingClientRect(), heldOn: 'symbol' | 'picture' = 'symbol') {
+	function chooseMark(at = document.getElementById('favorite-photo')?.getBoundingClientRect(), heldOn: HeldOn = 'symbol') {
 		const photo = $viewedPhoto;
 		if (!photo || !at || mark === undefined || busy || invisible || questionOpen) return;
 		// Other photos are there too, and it would be for the open one
-		if (heldOn === 'picture' && (wholeFolder || document.elementFromPoint(at.x, at.y)?.closest('#film-strip'))) return;
+		if (heldOn !== 'symbol' && (wholeFolder || document.elementFromPoint(at.x, at.y)?.closest('#film-strip'))) return;
 		const deletes = [{ text: 'Delete photo', action: () => void remove() }];
 		if (folderId) deletes.push({ text: 'Delete folder', action: () => void askFolder() });
 		endPress();
@@ -1023,8 +1024,26 @@
 			photo: photo.id,
 			video: false,
 			onchoose: (type) => setMark(() => type),
-			deletes: canDelete && heldOn === 'picture' ? deletes : []
+			deletes: canDelete && heldOn !== 'symbol' ? deletes : []
 		};
+	}
+
+	// So does a finger that stays still on the photo. The buttons have their own, such as the menu of the play button.
+	const FINGER = 20; // in pixels, around its middle
+	let fingerTimer: number | undefined;
+
+	function holdPhoto(event: PointerEvent) {
+		window.clearTimeout(fingerTimer);
+		if (event.pointerType !== 'touch' || !event.isPrimary || gestured || (event.target as Element).closest('button, a, [data-control], #film-strip')) return;
+		const { clientX: x, clientY: y } = event;
+		const photo = $viewedPhoto;
+		const open = () => {
+			if (gestured || fingers.size !== 1 || $viewedPhoto !== photo) return;
+			if (mark === undefined) return void (fingerTimer = window.setTimeout(open, 100)); // the server hasn't told yet
+			chooseMark(new DOMRect(x - FINGER, y - FINGER, 2 * FINGER, 2 * FINGER), 'finger');
+			if ($markChoice) gestured = true; // so that letting go is not a tap
+		};
+		fingerTimer = window.setTimeout(open, LONG_PRESS_MS);
 	}
 
 	$effect(() => {
@@ -1310,6 +1329,7 @@
 			handled = true;
 		}
 		startGesture();
+		holdPhoto(event);
 	}
 
 	function onDrag(event: PointerEvent) {
@@ -1719,7 +1739,7 @@
 			for (const [name, listener] of listeners) window.removeEventListener(name, listener, true);
 			stopPress();
 			window.clearTimeout(messageTimer);
-			for (const timer of [holdTimer, controlsTimer, flashTimer, glideTimer]) window.clearTimeout(timer);
+			for (const timer of [holdTimer, fingerTimer, controlsTimer, flashTimer, glideTimer]) window.clearTimeout(timer);
 			close();
 		};
 	});

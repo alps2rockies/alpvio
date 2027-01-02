@@ -108,10 +108,12 @@ export interface MarkChoice {
 	video: boolean;
 	onchoose: (type: string) => void;
 	/** What still holds the button or finger down: letting go on a type chooses it. Letting go at once leaves the list of the symbol open. */
-	heldOn: 'symbol' | 'picture';
+	heldOn: HeldOn;
 	/** Below the types, or above them if the list is above the mouse */
 	deletes?: DeleteEntry[];
 }
+/** The symbol, or the picture with the right button or a finger */
+export type HeldOn = 'symbol' | 'picture' | 'finger';
 export interface DeleteEntry {
 	text: string;
 	action: () => void;
