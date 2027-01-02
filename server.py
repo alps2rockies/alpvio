@@ -217,8 +217,8 @@ class Library:
                 return name, found[key]
         raise ValueError(f"That {self.WORD} isn't there anymore")
 
-    def beside(self, key, default_only, wanted=(), search=None, flat=False, themselves=False):
-        """The photos before and after this one in its folder, by file name. After the last comes the first.
+    def among(self, key, default_only, wanted=(), search=None, flat=False, themselves=False):
+        """The ids of the photos in the folder of this one, by file name, and the place of this one in them, from 0.
 
         With `wanted`, there are only photos of these types of favorites, unless none are. With `flat` too, it is in
         the list of all of these. With `themselves`, only those that are marked themselves are. With `search`, it is in what was found with that text.
@@ -256,7 +256,20 @@ class Library:
             at = ids.index(key)
         else:  # vanished meanwhile, so where it would be
             at = sum(natural(os.path.basename(known[k])) < natural(os.path.basename(path)) for k in ids)
-            ids.insert(at, key)
+            ids = [*ids[:at], key, *ids[at:]]
+        return ids, at
+
+    def part(self, key, start, size, *among):
+        """A part of that list. Without a start, this photo is in the middle of it."""
+        ids, at = self.among(key, *among)
+        start = max(0, min(at - size // 2, len(ids) - size)) if start is None else start
+        return {"ids": list(ids[start:start + size]), "from": start, "position": at + 1, "count": len(ids)}
+
+    def beside(self, key, default_only, *among):
+        """The photos before and after this one in that list. After the last comes the first."""
+        ids, at = self.among(key, default_only, *among)
+        source, path = self.find(key, default_only)
+        folder = os.path.normpath(os.path.dirname(path))
         steps = range(1, min(NEARBY, len(ids) - 1) + 1)
         before, after = [ids[at - i] for i in steps], [ids[(at + i) % len(ids)] for i in steps]
         root = os.path.normpath(self.roots[source])
@@ -1191,6 +1204,7 @@ def version_of(path):
 
 
 LISTED = 50  # deleted media that can be put back on the screen
+LONGEST_PART = 5000  # of the list that they are in, in one answer
 NEARBY = 30  # photos on each side that a screen gets to go through
 TIDY_AFTER = 10  # seconds after a delete, when its undo is over
 TIDY_MANY_AFTER = 15  # the same for many files at once, whose undo shows longer
@@ -3071,11 +3085,16 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                     assets = (describe(k, p) for k, p in library.batch(client, self.default_only(client), self.wanted(client)))
                     return self.json([a for a in assets if a])
                 if len(parts) == 4 and parts[:2] == ["api", "Asset"]:
-                    if parts[3] == "Beside":
+                    if parts[3] in ("Beside", "List"):
                         try:
-                            among = parse_qs(url.query).get("among", [""])[0]
+                            query = parse_qs(url.query)
+                            among = query.get("among", [""])[0]
                             shielded, wanted = self.default_only(client), self.wanted(client)
-                            beside = shown.beside(parts[2], shielded, () if among == "folder" else wanted, self.search_in(among), among == "all", among == "marked")
+                            which = (shielded, () if among == "folder" else wanted, self.search_in(among), among == "all", among == "marked")
+                            if parts[3] == "List":
+                                start, size = (int(x) if x.isdecimal() else None for x in (query.get(k, [""])[0] for k in ("from", "count")))
+                                return self.json(shown.part(parts[2], start, min(size or LONGEST_PART, LONGEST_PART), *which))
+                            beside = shown.beside(parts[2], *which)
                             beside["folderHidden"] = self.hidden_in(shown, [beside["folderId"]], client, query.get("page", [""])[0]) if among == "folder" else 0
                         except ValueError as error:
                             return self.send(str(error).encode(), "text/plain", 404)

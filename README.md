@@ -305,16 +305,23 @@ screen says so. Of the videos, only the Default video source shows. Without one,
 | --- | --- | --- |
 | Next or previous photo of the folder, or of the favorites | Arrows at the sides, arrow keys, scroll wheel, Space for next | Swipe. Drag and keep your finger down to pass several |
 | Zoom, up to 8 times | Ctrl and scroll wheel, and without Ctrl once zoomed in, then drag | Pinch, or double tap a spot, then drag |
+| See all photos of the folder | Symbol with the small squares at the top | The same |
 | Close | X, click, right click, Escape, or four clicks of the wheel out with Ctrl | Tap beside the photo, or on it while the buttons show. Tap with two fingers, or pinch together at normal size |
 | Mark as a [favorite](#favorites) | Symbol at the top, or F, J, P, S. Or hold the right button anywhere, move to a type and let go | Symbol at the top |
 | Show the photo's folder and the one above it | "i" at the top, or I. They also show while you hold the right button | "i" at the bottom right |
 | [Delete](#delete-photos-and-videos) | Trash can, or Delete | Trash can |
+| Film strip, once it is on | Move the mouse to the bottom, then scroll with the wheel and click a photo | Shows with the buttons. Swipe it and tap a photo |
 
 - **Play,** in the middle, goes through the same photos and starts over at the end. Hold it for half a second to choose the transition (fade, slide,
   flip, scale or random) and the time (1, 2, 3 or 5 seconds). It starts with a fade and 2 seconds, and each browser remembers its choice. Zooming pauses it, and the button
   isn't there while zoomed in. A photo stays until the next one is ready.
 - **Ken Burns,** the symbol beside the heart, slowly moves around each large photo and zooms a little, while playing and also while you look at it yourself. It is off at first, and each browser
   remembers it. It stops while you zoom, and doesn't show on a device that is set to reduce motion.
+- **Film strip,** the symbol beside that of Ken Burns, shows small pictures of the photos that the arrows go through, along the bottom. The open photo has a frame. It is off at first, and each
+  browser remembers it. The wheel over the strip only scrolls the strip. In a folder that isn't indexed yet, the pictures can take a moment the first time.
+- **The whole folder:** the symbol with the small squares shrinks the photo into its place among all photos that the arrows go through, by file name. Click or tap one to open it. The scroll
+  wheel zooms at the mouse, and on a touch screen you pinch. The slider at the bottom right does it too. Drag to move, or use the arrow keys or two fingers on a touchpad. The photo you came from has a frame,
+  and the same symbol, X, Escape or Back returns to it. A right click closes both. Large folders open with pictures of 60 pixels, and can be zoomed out to 10. Like the photo, it closes after 30 seconds without input.
 - The names have no background. They are white over a dark spot of the picture and nearly black over a bright one, and follow a video or Ken Burns. The name of a video does the same.
 - While zoomed in, the first two-finger tap goes back to normal size. Zooming loads your original file, so it can take a moment to get sharp.
 - The slideshow waits meanwhile. Without input, the photo closes after 30 seconds, but not while it plays.
