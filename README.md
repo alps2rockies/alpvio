@@ -412,7 +412,12 @@ Any screen with the access token can mark, and all screens share the marks.
 - **In the gallery,** press the symbol at the top left of a tile. Each press goes to the next type, and after the last one to none.
 - **On an open photo or video,** press the symbol at the top. F marks it as Favorite, J as Jewelry, P as Party and S as
   Fashion, if that type is in use. The same key again removes the mark.
+- **The folder of a photo or video:** hold its symbol for 2 seconds, in the gallery or when it is open. It fills with the color of the
+  type that it shows, and then asks whether to mark the folder as that. If the folder has a mark, it asks whether to remove or change it. Undo shows
+  for 10 seconds. The folder gets one mark, which counts for everything in it, also in folders inside and for what you add later. The
+  photos keep marks of their own, and their symbols don't change. Letting go early or moving your finger does nothing.
 - **Several:** [select them](#select-several), then press the symbol at the top right and choose a type or None.
+- **A whole source** can't be marked. Marks that an older version gave to one don't count anymore, but stay in `favorites.json`.
 - **Favorites** at the top right of the gallery, a heart on phones, shows only what is marked. **All photos** there also shows every photo inside of marked folders, up to 50,000, without the folders. Each screen
   remembers which of the two it showed. With the shield on, only favorites from the default source show.
 

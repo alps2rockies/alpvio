@@ -2,7 +2,7 @@
 	import { onMount, untrack } from 'svelte';
 	import * as api from '$lib/index';
 	import { favoriteType } from '$lib/constants/favorites';
-	import { folderLineShown, folderToMark, galleryOpen, markChanged, undoLineShown, viewedPhoto, viewedVideo } from '$lib/stores/viewer.store';
+	import { folderLineShown, folderQuestionOpen, folderToMark, galleryOpen, markChanged, undoLineShown, viewedPhoto, viewedVideo } from '$lib/stores/viewer.store';
 	import Question from '../gallery-page/question.svelte';
 	import Icon from './icon.svelte';
 
@@ -44,9 +44,12 @@
 
 	async function ask({ photo, type, video }: NonNullable<typeof $folderToMark>) {
 		$folderToMark = undefined;
-		if (asking) return;
+		if ($folderQuestionOpen) return;
+		$folderQuestionOpen = true;
+		const behind = (shownBehind = nowBehind);
 		try {
 			const around = await api.getPhotoAround(photo, 'folder', video);
+			if (nowBehind !== behind) return;
 			if (!around.folderId) return say("A whole source can't be marked");
 			const before = around.folderMark;
 			asking = {
@@ -60,8 +63,22 @@
 			};
 		} catch (err) {
 			say((err as Error).message);
+		} finally {
+			if (!asking) $folderQuestionOpen = false;
 		}
 	}
+
+	function cancel() {
+		asking = undefined;
+		$folderQuestionOpen = false;
+	}
+
+	// The button for back can close what is behind the question
+	const nowBehind = $derived(`${$viewedPhoto?.id} ${$viewedVideo?.id} ${$galleryOpen}`);
+	let shownBehind = '';
+	$effect(() => {
+		if (nowBehind !== shownBehind && asking) untrack(cancel);
+	});
 
 	function say(message: string, ms = MESSAGE_MS) {
 		changed = undefined;
@@ -89,7 +106,7 @@
 		const folder = asking;
 		if (!folder || working) return;
 		const done = await mark(folder, folder.now);
-		asking = undefined;
+		cancel();
 		if (!done) return;
 		say(folder.now ? `“${folder.name}” marked as ${nameOf(folder.now)}` : `“${folder.name}” no longer marked`, UNDO_MS);
 		changed = folder;
@@ -105,7 +122,7 @@
 </script>
 
 {#if asking}
-	<Question id="folder-mark-question" {title} oncancel={() => (asking = undefined)}>
+	<Question id="folder-mark-question" {title} oncancel={cancel}>
 		<p>
 			It has {asking.count.toLocaleString()}
 			{asking.video ? 'video' : 'photo'}{asking.count === 1 ? '' : 's'}{asking.nested ? ', counting the folders inside it' : ''}.
@@ -117,7 +134,7 @@
 		</p>
 		<div class="buttons">
 			<!-- svelte-ignore a11y_autofocus -->
-			<button type="button" id="cancel-folder-mark" autofocus onclick={() => (asking = undefined)}>Cancel</button>
+			<button type="button" id="cancel-folder-mark" autofocus onclick={cancel}>Cancel</button>
 			<button type="button" id="confirm-folder-mark" disabled={working} onclick={confirm}>
 				<span class="flex items-center gap-2">
 					{#if asking.now}<Icon path={favoriteType(asking.now)!.icon} size="1.2rem" ariaHidden />{/if}

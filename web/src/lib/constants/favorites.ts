@@ -68,6 +68,8 @@ export const pageFilter = (filter: string[] | undefined) => (filter ?? []).filte
 
 export const favoriteType = (id: string | undefined) => ALL.find((x) => x.id === id);
 
+export const HOLD_TO_MARK = 'Hold for 2 seconds to mark its folder.';
+
 /** What holding the symbol makes of the folder: the type that it shows, which is the first one if there is none */
 export const shownType = (mark: string, inUse: string[] | undefined) => favoriteType(mark) ?? favoriteTypes(inUse)[0];
 

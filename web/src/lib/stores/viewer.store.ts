@@ -88,6 +88,9 @@ export const markChanged = writable<{ photo: string; mark: string } | undefined>
 // The symbol for favorites was held on this photo or video, which asks whether to make its folder this type too
 export const folderToMark = writable<{ photo: string; type: string; video: boolean } | undefined>(undefined);
 
+// From then on until that question is answered
+export const folderQuestionOpen = writable(false);
+
 // The line at the bottom that says so afterwards, with Undo, is there
 export const folderLineShown = writable(false);
 
