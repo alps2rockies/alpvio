@@ -25,7 +25,7 @@
 	import { readable } from '$lib/hooks/readable';
 	import { galleryState, onStep } from '$lib/hooks/galleryHistory';
 	import { configStore } from '$lib/stores/config.store';
-	import { chosenFound, galleryOpen, leftFullscreen, markChanged, markChoice, namesHeld, oneListOpen, searchOpen, videoControls, videoPlace, videoPlaying, videosLeaving, viewedVideo, type ViewedVideo } from '$lib/stores/viewer.store';
+	import { adminOpen, adminReturns, chosenFound, galleryOpen, leftFullscreen, markChanged, markChoice, namesHeld, oneListOpen, searchOpen, videoControls, videoPlace, videoPlaying, videosLeaving, viewedVideo, type ViewedVideo } from '$lib/stores/viewer.store';
 
 	const CONTROLS_MS = 2500; // without any movement of the mouse, or after a tap
 	const SKIP = 5; // seconds, with the arrow keys
@@ -438,7 +438,6 @@
 		document.addEventListener('fullscreenchange', onFullscreen);
 		video.addEventListener('enterpictureinpicture', () => (floating = true));
 		video.addEventListener('leavepictureinpicture', () => (floating = false));
-		api.canDeletePhotos().then((can) => (canDelete = can));
 		const stopSteps = onStep(() => {
 			if (!galleryState().photo) close();
 		});
@@ -460,11 +459,27 @@
 		};
 	});
 
+	$effect(() => {
+		if ($adminReturns >= 0) api.canDeletePhotos().then((can) => (canDelete = can));
+	});
+
+	// It waits behind the admin page, and then goes on if it was playing
+	let goesOn = false;
+	$effect(() => {
+		if ($adminOpen) {
+			goesOn = !video.paused;
+			video.pause();
+		} else if (goesOn) {
+			goesOn = false;
+			video.play().catch(() => {});
+		}
+	});
+
 	// The gallery has a time like this of its own
 	let idleTimer: number | undefined;
 	function waitIdle() {
 		window.clearTimeout(idleTimer);
-		if (!$galleryOpen) idleTimer = window.setTimeout(() => ($videoPlaying ? waitIdle() : close()), IDLE_MS);
+		if (!$galleryOpen) idleTimer = window.setTimeout(() => ($videoPlaying || $adminOpen ? waitIdle() : close()), IDLE_MS);
 	}
 
 	const keepFocus = (event: MouseEvent) => event.preventDefault();

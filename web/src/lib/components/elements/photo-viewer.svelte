@@ -23,7 +23,7 @@
 	import { configStore } from '$lib/stores/config.store';
 	import { authSecretStore, clientIdentifierStore, playDelayStore, playKenBurnsStore, playTransitionStore } from '$lib/stores/persist.store';
 	import { shieldPending } from '$lib/stores/shield.store';
-	import { chosenFound, deleteProblem, deletingMany, fileWanted, folderQuestionOpen, galleryOpen, markChanged, markChoice, namesHeld, oneListOpen, playingPhotos, removedPhotos, searchOpen, videoControls, videoPlace, videosLeaving, viewedPhoto, viewedVideo, wallOpen, wallPhotos, wheelTaken, type Found, type ViewedPhoto } from '$lib/stores/viewer.store';
+	import { adminOpen, adminReturns, chosenFound, deleteProblem, deletingMany, fileWanted, folderQuestionOpen, galleryOpen, markChanged, markChoice, namesHeld, oneListOpen, playingPhotos, removedPhotos, searchOpen, videoControls, videoPlace, videosLeaving, viewedPhoto, viewedVideo, wallOpen, wallPhotos, wheelTaken, type Found, type ViewedPhoto } from '$lib/stores/viewer.store';
 
 	const LONG_PRESS_MS = 500;
 	const LONG_PRESS_MOVE = 10; // in pixels. More is not a press but a swipe.
@@ -236,6 +236,10 @@
 			if ($viewedPhoto) canDelete = can;
 		});
 	}
+
+	$effect(() => {
+		if ($adminReturns && untrack(() => $viewedPhoto)) api.canDeletePhotos().then((can) => (canDelete = can && !!$viewedPhoto));
+	});
 
 	// A photo or video that was chosen by its name opens over what is on screen. A photo grows from the middle.
 	$effect(() => {
@@ -497,7 +501,7 @@
 	// The play button goes through the same photos as the arrows. Holding it opens a menu, which it waits for.
 	let playMenu = $state(false);
 	let asking: { title: string; plan?: api.DeletePlan; problem?: string } | undefined = $state.raw(); // whether to delete its folder
-	const questionOpen = $derived(!!asking || $folderQuestionOpen || !!$markChoice);
+	const questionOpen = $derived(!!asking || $folderQuestionOpen || !!$markChoice || $adminOpen);
 	const playDelay = $derived(playDelays.find((x) => x === Number($playDelayStore)) ?? 2);
 	const playTransition = $derived(playTransitions.find(([id]) => id === $playTransitionStore)?.[0] ?? 'fade');
 	let holdTimer: number | undefined;

@@ -7,6 +7,7 @@
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <style>
   :root { color-scheme: light dark; accent-color: var(--accent); }
+  html { background: Canvas; } /* not what is behind it, see admin-page.svelte */
   :root[data-theme=day] { color-scheme: light; }
   :root[data-theme=night] { color-scheme: dark; }
   body { font: 16px system-ui, sans-serif; max-width: 32rem; margin: 2rem auto 1rem; padding: 0 16px; }
@@ -111,6 +112,7 @@
   <label>Admin password <input type="password" id="password" required autocomplete="current-password"></label>
   <label>Stay signed in on this browser <input type="checkbox" id="remember" checked></label>
   <button>Sign in</button>
+  <button type="button" id="open-signed-out">Back to Media</button>
 </form>
 <div id="panel" hidden>
   <form id="settings" novalidate>
@@ -994,7 +996,20 @@ $("theme").onclick = () => {
   runKeepingEdits(target ? "device" : "settings", target ? { id: target, settings: { theme } } : { theme },
     "Saved. Frames will update within a minute.");
 };
-$("open").onclick = () => saveBefore("go back", () => {
+// Also used by the page that this one is open over, for the back button of the browser
+function goBack(action) {
+  return $("panel").hidden ? action() : saveBefore("go back", action);
+}
+// It may be open over the slideshow or the gallery, which wait behind it. Otherwise, the app starts.
+const isOver = (() => {
+  try {
+    return window.frameElement?.id === "admin-page";
+  } catch {
+    return false; // in a page of another server
+  }
+})();
+$("open").onclick = $("open-signed-out").onclick = () => goBack(() => {
+  if (isOver) return parent.postMessage("close-admin", location.origin);
   leaving = true;
   location.href = "/";
 });
