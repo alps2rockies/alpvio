@@ -217,11 +217,11 @@ class Library:
                 return name, found[key]
         raise ValueError(f"That {self.WORD} isn't there anymore")
 
-    def beside(self, key, default_only, wanted=(), search=None, flat=False):
+    def beside(self, key, default_only, wanted=(), search=None, flat=False, themselves=False):
         """The photos before and after this one in its folder, by file name. After the last comes the first.
 
         With `wanted`, there are only photos of these types of favorites, unless none are. With `flat` too, it is in
-        the list of all of these. With `search`, it is in what was found with that text.
+        the list of all of these. With `themselves`, only those that are marked themselves are. With `search`, it is in what was found with that text.
         """
         source, path = self.find(key, default_only)
         folder = os.path.normpath(os.path.dirname(path))
@@ -243,7 +243,8 @@ class Library:
         ids = [k for k in cached[1] if k in known]
         playing = self.playable_favorites(default_only, wanted) if wanted else ()
         if playing:
-            ids = [k for k in ids if k in playing or k == key]
+            type_of = self.favorites.types.get
+            ids = [k for k in ids if k == key or (type_of(k) in wanted if themselves else k in playing)]
         listed = ()
         if search is not None:
             listed = self.find_named(search, default_only, wanted)[1]
@@ -323,7 +324,7 @@ class Library:
         return item
 
     def filtered(self, default_only, wanted):
-        """The folders and photos that the gallery shows with this filter, by source: (tree, {path inside it: {id: file}}).
+        """The folders and photos that are left with this filter, by source: (tree, {path inside it: {id: file}}).
 
         None without a filter, and also if it matches nothing at all, because everything shows then.
         """
@@ -343,12 +344,21 @@ class Library:
                 self.keep(self.filters, (default_only, wanted), known)
             return known[1]
 
-    def hidden_in(self, folders, default_only, wanted):
-        """How many photos in these folders, by their ids, the filter hides, also further inside."""
+    def hidden_in(self, folders, default_only, wanted, themselves=False):
+        """How many photos in these folders, by their ids, the filter hides, also further inside.
+
+        With `themselves`, it hides those too that only belong to it by their folder, like the pages of the gallery.
+        """
         shown = self.filtered(default_only, wanted)
         if shown is None:
             return 0
         hidden = 0
+        if themselves:
+            with self.lock:
+                sources = {}
+                for (source, inside), group in self.group_favorites(default_only, wanted, False).items():
+                    sources.setdefault(source, {})[inside] = group
+            shown = {source: (Tree(source, groups), groups) for source, groups in sources.items()}
         with self.lock:
             for source in self.visible(default_only):
                 tree = self.tree(source) if self.folders_in.get(source) else None
@@ -358,15 +368,17 @@ class Library:
                         hidden += tree.counts[inside] - (shown[source][0].counts.get(inside, 0) if source in shown else 0)
         return hidden
 
-    def browse(self, key, default_only, wanted=()):
+    def browse(self, key, default_only, wanted=(), whole=""):
         """What the gallery shows in a folder: the way to it, its folders, and its photos by file name.
 
-        With `wanted`, these are only photos of these types of favorites and folders with some in them, unless none are.
+        With `wanted`, these are only the folders and photos that are marked with these types themselves, unless nothing
+        is. With `whole`, the id of a folder, everything shows in that one and further inside.
 
         Without a key, it is the first level of all sources together. A path doesn't name the source, except the
         path of a source itself, which a search can find. Nothing on disk is read.
         """
-        shown = self.filtered(default_only, wanted)
+        is_filtered = self.filtered(default_only, wanted) is not None
+        type_of = self.favorites.types.get
         with self.lock:
             trees = {name: self.tree(name) for name in sorted(self.visible(default_only), key=natural) if self.folders_in.get(name)}
             path, from_source = [{"id": "", "name": self.TOP}], None
@@ -383,22 +395,24 @@ class Library:
                 places = [(source, inside)]
             else:
                 places = [(name, "") for name in trees]
+            is_whole = bool(whole) and is_filtered and whole in [x["id"] for x in path]
+            if is_whole:
+                is_filtered = False
+            in_marked = any(type_of(x["id"]) in wanted for x in path)
             folders, photos = [], []
             for source, inside in places:
                 found = self.sources[source]
-                if shown is not None and source not in shown:
-                    continue
-                tree, inner = shown[source] if shown is not None else (trees[source], self.folders_in[source])
+                tree, inner = trees[source], self.folders_in[source]
                 folders += [{**self.folder_tile(source, tree, x, inner), "source": readable(source)}
-                            for x in tree.children.get(inside, ())]
-                photos += [(k, os.path.basename(found[k])) for k in inner.get(inside, ()) if k in found]
+                            for x in tree.children.get(inside, ()) if not is_filtered or type_of(tree.ids[x]) in wanted]
+                photos += [(k, os.path.basename(found[k])) for k in inner.get(inside, ()) if not is_filtered or type_of(k) in wanted]
         folders.sort(key=lambda x: (natural(x["name"]), natural(x["source"])))
         photos.sort(key=lambda x: natural(x[1]))
         names = Counter(x["name"].lower() for x in folders)
         for folder in folders:  # the source only tells those with the same name apart
             if names[folder["name"].lower()] < 2:
                 del folder["source"]
-        return {"path": path, "from": from_source, "folders": folders, "filtered": shown is not None,
+        return {"path": path, "from": from_source, "folders": folders, "filtered": is_filtered, "whole": is_whole, "inMarked": in_marked,
                 "photos": [{"id": k, "name": readable(name), "mark": self.mark_of(k)} for k, name in photos]}
 
     @staticmethod
@@ -2626,6 +2640,12 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
             chosen = devices.settings(client).get("favoriteFilter", settings["favoriteFilter"])
             return tuple(x for x in library.types if x in chosen)
 
+        def hidden_in(self, source, folders, client, page):
+            """How many photos in these folders don't show, on the kind of page of the gallery that `among` names, or elsewhere."""
+            if page == "folder":  # it shows everything
+                return 0
+            return source.hidden_in(folders, self.default_only(client), self.wanted(client), page in ("marked", "all"))
+
         @staticmethod
         def search_in(page):
             """The text of a page with search results, or None for any other page."""
@@ -2751,7 +2771,7 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                     raise ValueError("Expected folders and photos")
                 try:
                     plan = source.plan_delete(*chosen, shielded)
-                    return self.json({**plan, "hidden": source.hidden_in(chosen[0], shielded, self.wanted(body["client"]))})
+                    return self.json({**plan, "hidden": self.hidden_in(source, chosen[0], body["client"], body.get("page"))})
                 except ValueError as error:
                     raise ValueError(source.words(str(error)))
             source.delete_many(body.get("plan"), shielded, self.after_delete)
@@ -3042,7 +3062,7 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                             limit = min(int(limit), FOUND_SHOWN) if limit.isdecimal() else FOUND_SHOWN
                             return self.json(shown.browse_found(folder, text, shielded, wanted, limit))
                         flat = not folder and self.config_for(client)["favoritesFlat"] and shown.browse_marked(shielded, wanted)
-                        return self.json(flat or shown.browse(folder, shielded, wanted))
+                        return self.json(flat or shown.browse(folder, shielded, wanted, query.get("whole", [""])[0]))
                     except ValueError as error:
                         return self.send(str(error).encode(), "text/plain", 404)
                 if parts == ["api", "Asset"]:
@@ -3055,8 +3075,8 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                         try:
                             among = parse_qs(url.query).get("among", [""])[0]
                             shielded, wanted = self.default_only(client), self.wanted(client)
-                            beside = shown.beside(parts[2], shielded, () if among == "folder" else wanted, self.search_in(among), among == "all")
-                            beside["folderHidden"] = shown.hidden_in([beside["folderId"]], shielded, wanted) if among == "folder" else 0
+                            beside = shown.beside(parts[2], shielded, () if among == "folder" else wanted, self.search_in(among), among == "all", among == "marked")
+                            beside["folderHidden"] = self.hidden_in(shown, [beside["folderId"]], client, query.get("page", [""])[0]) if among == "folder" else 0
                         except ValueError as error:
                             return self.send(str(error).encode(), "text/plain", 404)
                         return self.json({**beside, "destructive": settings["destructive"]})

@@ -423,7 +423,7 @@ Any screen with the access token can mark, and all screens share the marks.
 - **Several:** [select them](#select-several), then press the symbol at the top right and choose a type or None.
 - **A whole source** can't be marked. Marks that an older version gave to one don't count anymore, but stay in `favorites.json`.
 - **To see them,** turn on **Everything marked** or single types in the [filter menu](#filter-menu). In the photo and video folders, folders and photos then have sections of their own, and **All photos** (or **All videos**) shows there too:
-  - Off: what is marked in the open folder, and the folders with some of it inside.
+  - Off: the folders and photos on the open page that are marked themselves, also inside of a marked folder. If nothing is, a button shows what is marked in all folders, or the whole folder until you leave it.
   - On: everything that is marked in all folders, in one list with up to 50,000 photos. What is inside of a marked folder isn't listed by itself, because that folder is. Each screen remembers this switch.
 
 Files keep the types that you turn off, but these don't show. A mark belongs to the name and folder of a file. Moving or renaming it outside of Alpvio
@@ -439,9 +439,9 @@ Turn on types in the [filter menu](#filter-menu) for one screen, or under "Show 
   One that is on without a match is hidden and filters nothing, until something gets that mark. The list is up to date each time you open the menu. The admin page always lists all types in use.
 - **The slideshow** plays the photos of these types and those inside of folders marked with them, each once before any repeats, unless a grid has more frames. Changes show at once on that screen,
   and within a minute on others. If nothing matches, all photos play, or all of the default source with the shield on.
-- **The photo and video folders** show only what is marked with these types, what is inside of marked folders, and the folders with some of it. Their numbers count only that. What loses its mark gets
+- **The photo and video folders** show only what is marked with these types itself. The number on a folder counts everything in it. What loses its mark gets
   darker and stays until the folder is opened again. If nothing matches at all, everything shows. Deleting, marking or indexing a folder always means everything in it, and the first two questions say how much is hidden.
-- The arrows in the large view stay within the filter.
+- The arrows in the large view go through what shows where the photo was opened. From the slideshow and the picture wall, that includes everything inside of marked folders.
 
 ## Admin page
 

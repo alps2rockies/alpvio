@@ -835,7 +835,7 @@
 				{#if !names}
 					All are off, so everything shows on this screen.
 				{:else if $galleryOpen}
-					{everywhere ? 'Shows what is marked in all folders.' : 'Shows what is marked in the open folder, and the folders with some of it inside.'} The slideshow and the picture wall use the same types.
+					{everywhere ? 'Shows what is marked in all folders.' : 'Shows what is marked on the open page.'} The slideshow and the picture wall use the same types.
 				{:else}
 					Only what is marked with these shows here, in the folders and {$wallOpen ? 'in the slideshow' : 'on the picture wall'}.
 				{/if}

@@ -61,8 +61,9 @@ export const videoControls = writable(false);
 // Whether the controls over the gallery show
 export const galleryBars = writable(true);
 
-// Whether the gallery shows what is marked in all folders in one list, so that the large view goes through those
-export const oneListOpen = writable(false);
+// What the page of the gallery shows, so that the large view goes through the same: what is marked on that page,
+// what is marked in all folders, or a whole folder in spite of the filter
+export const galleryAmong = writable<'marked' | 'all' | 'folder'>('marked');
 
 // The id of the search whose results the gallery shows, or empty. The large view goes through those then.
 export const searchOpen = writable('');

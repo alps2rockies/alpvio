@@ -23,7 +23,7 @@
 	import { configStore } from '$lib/stores/config.store';
 	import { authSecretStore, clientIdentifierStore, playDelayStore, playKenBurnsStore, playTransitionStore } from '$lib/stores/persist.store';
 	import { shieldPending } from '$lib/stores/shield.store';
-	import { chosenFound, deleteProblem, deletingMany, fileWanted, folderQuestionOpen, galleryOpen, markChanged, markChoice, namesHeld, oneListOpen, playingPhotos, removedPhotos, rightHeldAt, searchOpen, videoControls, videoPlace, videosLeaving, viewedPhoto, viewedVideo, wallOpen, wallPhotos, wheelTaken, type Found, type ViewedPhoto } from '$lib/stores/viewer.store';
+	import { chosenFound, deleteProblem, deletingMany, fileWanted, folderQuestionOpen, galleryAmong, galleryOpen, markChanged, markChoice, namesHeld, playingPhotos, removedPhotos, rightHeldAt, searchOpen, videoControls, videoPlace, videosLeaving, viewedPhoto, viewedVideo, wallOpen, wallPhotos, wheelTaken, type Found, type ViewedPhoto } from '$lib/stores/viewer.store';
 
 	const LONG_PRESS_MS = 500;
 	const LONG_PRESS_MOVE = 10; // in pixels. More is not a press but a swipe.
@@ -130,7 +130,7 @@
 	let preview: Preview | undefined = $state.raw(); // a small copy, over the photo that is open
 	let position = $state(''); // such as 37 of 412
 
-	const lookAround = (id: string) => api.getPhotoAround(id, $chosenFound?.search || ($galleryOpen && ($searchOpen || ($oneListOpen && 'all'))) || 'filter');
+	const lookAround = (id: string) => api.getPhotoAround(id, $chosenFound?.search || ($galleryOpen && ($searchOpen || $galleryAmong)) || 'filter');
 
 	let mark: string | undefined = $state(); // the type of favorite that it is or empty for none, once it is known
 
