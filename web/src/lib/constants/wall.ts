@@ -14,8 +14,8 @@ export const wallSizes = [
 export const limitSize = (size: number) => Math.max(MIN_SIZE, Math.min(MAX_SIZE, size));
 
 /** Where a size is on a slider, from 0 to 1. Each step changes it by the same part. */
-export const placeOfSize = (size: number) => Math.log(size / MIN_SIZE) / Math.log(MAX_SIZE / MIN_SIZE);
-export const sizeAtPlace = (place: number) => MIN_SIZE * (MAX_SIZE / MIN_SIZE) ** place;
+export const placeOfSize = (size: number, least = MIN_SIZE, most = MAX_SIZE) => Math.log(size / least) / Math.log(most / least);
+export const sizeAtPlace = (place: number, least = MIN_SIZE, most = MAX_SIZE) => least * (most / least) ** place;
 
 export const SHEET_SIZES = [16, 32, 64, 128]; // of the copies that come many in one image
 const ENLARGED = 1.25; // how much larger than they are they can be shown
@@ -68,11 +68,21 @@ function shuffled(ids: string[]) {
 	return mixed;
 }
 
+/** Pictures in rows, in blocks of WHOLE_BLOCK both ways */
+export interface Places {
+	columns: number;
+	rows: number;
+	cells: string[];
+	index: (column: number, row: number) => number;
+	/** If it has an end: the columns and rows that are in use, and the pictures in the last row */
+	end?: { columns: number; rows: number; last: number };
+}
+
 /**
  * Which photo is where: a mixed order, in rows. The wall goes on with its first column after the last one, and
  * the same with the rows. Photos that are shown twice fill up the last rows.
  */
-export class Wall {
+export class Wall implements Places {
 	columns: number;
 	cells: string[];
 	private started: number; // photos at the beginning
