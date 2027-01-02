@@ -37,7 +37,7 @@
 	import { MAC_NOTCH, RED_MS, TRASH_MS } from '$lib/constants/pinch';
 	import { configStore } from '$lib/stores/config.store';
 	import { saveSizes, setSize, sizeOf } from '$lib/stores/folderSizes';
-	import { chosenFound, deletingMany, favoritesAgain, folderWanted, galleryAtTop, galleryBars, galleryOpen, markChanged, holdingShield, inFavorites, photoDeleted, playingPhotos, removedPhotos, searchOpen, searchWanted, undoLineShown, videoPlaying, videosLeaving, videosOpen, viewedPhoto, viewedVideo, wheelTaken } from '$lib/stores/viewer.store';
+	import { chosenFound, deletingMany, favoritesAgain, folderLineShown, folderToMark, folderWanted, galleryAtTop, galleryBars, galleryOpen, markChanged, holdingShield, inFavorites, photoDeleted, playingPhotos, removedPhotos, searchOpen, searchWanted, undoLineShown, videoPlaying, videosLeaving, videosOpen, viewedPhoto, viewedVideo, wheelTaken } from '$lib/stores/viewer.store';
 	import { Thumbnails } from './thumbnails';
 
 	const IDLE_MS = 10 * 60000; // without any input, the slideshow goes on
@@ -423,7 +423,7 @@
 		if (!change) return;
 		untrack(() => {
 			$markChanged = undefined;
-			setMarks(new Map([[change.photo, change.mark]]));
+			setMarks(new Map([change.photo, OTHER + change.photo].map((id) => [id, change.mark]))); // folders have both kinds of ids
 		});
 	});
 
@@ -446,11 +446,15 @@
 	let marking = $state(false); // the list of types is open
 
 	async function markChosen(mark: string) {
-		const { folders, photos } = chosenItems;
+		const { photos } = chosenItems;
+		const folders = chosenItems.folders.filter((x) => !x.whole);
+		const left = chosenItems.folders.length - folders.length; // whole sources, which can't be marked
 		marking = false;
+		if (!folders.length && !photos.length) return say("A whole source can't be marked");
 		if (!(await setMark(folders.map((x) => x.id), photos.map((x) => x.id), mark))) return;
 		const count = (folders.length + photos.length).toLocaleString();
-		say(mark ? `${count} marked as ${favoriteType(mark)?.name}` : `${count} no longer marked`);
+		const text = mark ? `${count} marked as ${favoriteType(mark)?.name}` : `${count} no longer marked`;
+		say(left ? `${text}, but not ${left > 1 ? 'the whole sources' : 'the whole source'}` : text);
 		clearChosen();
 	}
 
@@ -1135,7 +1139,7 @@
 <section
 	id="gallery"
 	class="fixed inset-0 z-150 bg-frame-secondary text-frame-primary"
-	class:undo-line={$undoLineShown}
+	class:undo-line={$undoLineShown || $folderLineShown}
 	style:--button-count={buttons}
 	class:index-line={indexLineShown}
 	aria-label="Gallery"
@@ -1165,7 +1169,7 @@
 				{/each}
 			{/if}
 			{#each folderTiles as { index, x, y, tile } (folder.folders[index].id)}
-				{@const { id, name, count, cover, mark, where, source, video } = folder.folders[index]}
+				{@const { id, name, count, cover, mark, where, source, video, whole } = folder.folders[index]}
 				<div class="cell" data-cell={id} data-hold class:leaving={isLeaving(mark)} class:trashed={trashed.has(id)} style="left: {x}px; top: {y}px; width: {tile}px; height: {tile}px;">
 				<button
 					type="button"
@@ -1188,19 +1192,21 @@
 					</span>
 				</button>
 				{@render checkbox(id, name)}
-				<button
-					type="button"
-					class="corner heart"
-					class:on={mark && (!$inFavorites || typesInUse.length > 1)}
-					class:given={justMarked.has(id)}
-					data-bar
-					aria-label={markLabel(mark, $configStore.favoriteTypes, name)}
-					title={markLabel(mark, $configStore.favoriteTypes)}
-					onmousedown={keepFocus}
-					onclick={() => setMark([id], [], nextMark(mark, $configStore.favoriteTypes))}
-				>
-					<Mark {mark} size="1.1rem" given={justMarked.has(id)} splash={justMarked.size === 1} />
-				</button>
+				{#if !whole}
+					<button
+						type="button"
+						class="corner heart"
+						class:on={mark && (!$inFavorites || typesInUse.length > 1)}
+						class:given={justMarked.has(id)}
+						data-bar
+						aria-label={markLabel(mark, $configStore.favoriteTypes, name)}
+						title={markLabel(mark, $configStore.favoriteTypes)}
+						onmousedown={keepFocus}
+						onclick={() => setMark([id], [], nextMark(mark, $configStore.favoriteTypes))}
+					>
+						<Mark {mark} size="1.1rem" given={justMarked.has(id)} splash={justMarked.size === 1} />
+					</button>
+				{/if}
 				{#if deletable && !video}
 					<button
 						type="button"

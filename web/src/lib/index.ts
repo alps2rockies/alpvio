@@ -72,8 +72,8 @@ export const getDevice = (): Promise<{ name: string }> => deviceRequest();
 export interface GalleryFolder {
 	path: { id: string; name: string }[]; // from the top to this folder, without its source
 	from?: { id: string; name: string } | null; // its source
-	/** The cover is the id of a photo. The source is only there if another folder has the same name. */
-	folders: GalleryItem<{ count: number; cover: string; source?: string }>[];
+	/** The cover is the id of a photo. The source is only there if another folder has the same name. A whole source can't be marked. */
+	folders: GalleryItem<{ count: number; cover: string; source?: string; whole: boolean }>[];
 	photos: GalleryItem[];
 	total?: number; // of the photos in the favorites or found by a search, which can be more than are listed
 	totalFolders?: number; // the same for the folders that a search has found
@@ -206,6 +206,9 @@ export interface PhotoAround {
 	version: string; // changes when the file does
 	folder: string; // only its name
 	folderId: string; // for the gallery, or empty at the top of a source
+	folderMark: string; // the type of favorite that the folder is, or empty
+	folderCount: number; // of the photos in it, also further inside
+	folderNested: boolean; // some of them are in folders inside of it
 	parent: string; // the name of the folder above it, or empty at the top of a source
 	mark: string; // the type of favorite that it is, or empty
 	name: string; // of the file

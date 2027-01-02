@@ -68,6 +68,9 @@ export const pageFilter = (filter: string[] | undefined) => (filter ?? []).filte
 
 export const favoriteType = (id: string | undefined) => ALL.find((x) => x.id === id);
 
+/** What holding the symbol makes of the folder: the type that it shows, which is the first one if there is none */
+export const shownType = (mark: string, inUse: string[] | undefined) => favoriteType(mark) ?? favoriteTypes(inUse)[0];
+
 export const typeOfKey = (key: string) => ALL.find((x) => x.key === key.toLowerCase());
 
 /** What a click makes of a photo: the first type, then the others, and after the last one none */
