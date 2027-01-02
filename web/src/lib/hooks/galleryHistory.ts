@@ -1,6 +1,6 @@
 import { pushState, replaceState } from '$app/navigation';
 import { page } from '$app/state';
-import { adminOpen, chosenFound, galleryOpen, videosOpen, viewedPhoto, viewedVideo, wallOpen } from '$lib/stores/viewer.store';
+import { adminOpen, chosenFound, folderViewOpen, galleryOpen, videosOpen, viewedPhoto, viewedVideo, wallOpen } from '$lib/stores/viewer.store';
 import { derived, get } from 'svelte/store';
 
 /*
@@ -8,6 +8,7 @@ import { derived, get } from 'svelte/store';
  * browser, and so does a photo that is open there. So all ways to go back lead one step up: the button
  * of the browser, the one on a mouse, and the gesture on Android. At the top, they stay there.
  * What was chosen from the list of names has an entry over the slideshow too, and so does a photo of the picture wall.
+ * The folder view of a photo has one too. Going back from it leads to the photo, which then gets its own again.
  */
 export interface Step {
 	id: string;
@@ -91,7 +92,7 @@ function returnFromFound() {
 
 function keepPhotoEntry() {
 	const { folder, start, trail, photo, gallery = 0 } = galleryState();
-	const needed = isViewing() && (get(galleryOpen) || get(wallOpen) || !!get(chosenFound));
+	const needed = isViewing() && (get(galleryOpen) || get(wallOpen) || get(folderViewOpen) || !!get(chosenFound));
 	if (needed && !photo) pushState('', { gallery: gallery + 1, folder, start, trail, photo: true } as App.PageState);
 	else if (photo && !needed) return pop(1);
 }
@@ -105,7 +106,7 @@ export function followGallery() {
 			if (!open && wasOpen) videosOpen.set(false); // it opens with the photos again
 			wasOpen = open;
 		}),
-		derived([viewedPhoto, viewedVideo], (viewed) => viewed).subscribe(() => {
+		derived([viewedPhoto, viewedVideo, folderViewOpen], (viewed) => viewed).subscribe(() => {
 			// Once one has made way for another one. Both of them have the same entry then.
 			queueMicrotask(returnFromFound);
 			inTurn(keepPhotoEntry);

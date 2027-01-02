@@ -12,6 +12,9 @@ export interface ViewedPhoto {
 // The photo that is open over the slideshow, which waits meanwhile
 export const viewedPhoto = writable<ViewedPhoto | undefined>(undefined);
 
+// Whether it is small between all photos of its folder at the moment
+export const folderViewOpen = writable(false);
+
 // The play button on the large photo was pressed, so it goes on to the next one by itself
 export const playingPhotos = writable(false);
 

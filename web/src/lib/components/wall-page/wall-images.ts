@@ -1,6 +1,6 @@
 import * as api from '$lib/index';
 import {
-	blockSide, fitted, PHOTO_SIZES, photoCopy, SHEET_SIZES, sheetFor, wallFrame, WHOLE_BLOCK, wrap, type Frame, type Wall
+	blockSide, fitted, PHOTO_SIZES, photoCopy, SHEET_SIZES, sheetFor, wallFrame, WHOLE_BLOCK, wrap, type Frame, type Places
 } from '$lib/constants/wall';
 import type { ClientSettingsDto } from '$lib/immichFrameApi';
 import { authSecretStore, clientIdentifierStore } from '$lib/stores/persist.store';
@@ -79,7 +79,7 @@ export class WallImages {
 	private changes = 0; // of the wall
 
 	constructor(
-		private wall: Wall,
+		private wall: Places,
 		private videos: ReadonlySet<string>,
 		private settings: ClientSettingsDto,
 		private density: number,
@@ -104,7 +104,7 @@ export class WallImages {
 	}
 
 	/** After photos were added or deleted */
-	setWall(wall: Wall, videos: ReadonlySet<string>, changed?: number[]) {
+	setWall(wall: Places, videos: ReadonlySet<string>, changed?: number[]) {
 		const moved = wall !== this.wall || !changed;
 		this.videos = videos;
 		this.wall = wall;
@@ -198,7 +198,8 @@ export class WallImages {
 	private copyOf = (id: string, copy: number) => (this.videos.has(id) ? Math.min(copy || VIDEO_COPY, VIDEO_COPY) : copy);
 
 	private photosIn(area: Area, wanted: number, view: View) {
-		return this.placesIn(area, 1, view).map(([column, row]): Job => {
+		const filled = ([column, row]: [number, number, number]) => !!this.wall.cells[this.wall.index(column, row)];
+		return this.placesIn(area, 1, view).filter(filled).map(([column, row]): Job => {
 			const id = this.wall.cells[this.wall.index(column, row)];
 			const video = this.videos.has(id);
 			const copy = this.copyOf(id, wanted);
@@ -212,8 +213,16 @@ export class WallImages {
 		});
 	}
 
+	/** The part of this area that has pictures, which is all of it on a wall without an end */
+	private inside({ left, top, right, bottom }: Area): Area {
+		const { end } = this.wall;
+		if (!end) return { left, top, right, bottom };
+		return { left: Math.max(0, left), top: Math.max(0, top), right: Math.min(end.columns, right), bottom: Math.min(end.rows, bottom) };
+	}
+
 	/** The blocks with a part in this area, those in the middle of the screen first */
-	private placesIn({ left, top, right, bottom }: Area, side: number, view: View) {
+	private placesIn(area: Area, side: number, view: View) {
+		const { left, top, right, bottom } = this.inside(area);
 		const places: [number, number, number][] = [];
 		for (let row = Math.floor(top / side); row * side < bottom; row++)
 			for (let column = Math.floor(left / side); column * side < right; column++)
@@ -401,13 +410,23 @@ export class WallImages {
 		const [across, down] = [frame.across * density, frame.down * density];
 		const left = (view.width * density) / 2 - view.x * across;
 		const top = (view.height * density) / 2 - view.y * down;
-		const area = this.areaOf(view, frame);
+		const area = this.inside(this.areaOf(view, frame));
 		const detail = (view.detail ?? view.size) * density;
 		const sheet = sheetFor(detail);
 		let complete = true;
 		ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
 		// The quick one is as good, unless a copy is much larger than its place
 		ctx.imageSmoothingQuality = quick && detail <= 800 ? 'low' : 'medium';
+		const { end } = this.wall;
+		if (end) {
+			// Blocks are full, so what is after the last picture is left out
+			ctx.save();
+			ctx.beginPath();
+			const border = across - frame.width * density;
+			ctx.rect(left, top, end.columns * across - border, (end.rows - 1) * down);
+			ctx.rect(left, top + (end.rows - 1) * down, end.last * across - border, down);
+			ctx.clip();
+		}
 		const side = sheet ? blockSide(sheet) : 1;
 		for (let row = Math.floor(area.top / side); row * side < area.bottom; row++) {
 			for (let column = Math.floor(area.left / side); column * side < area.right; column++) {
@@ -429,6 +448,7 @@ export class WallImages {
 				complete = this.drawBlocks(ctx, column, row, sheet, fromX, fromY, toX - fromX, toY - fromY) && complete;
 			}
 		}
+		if (end) ctx.restore();
 		return complete;
 	}
 
@@ -506,6 +526,7 @@ export class WallImages {
 		ctx: CanvasRenderingContext2D, column: number, row: number, copy: number, x: number, y: number, width: number, height: number, density: number
 	) {
 		const id = this.wall.cells[this.wall.index(column, row)];
+		if (!id) return true; // after the last one
 		const found = this.photoOf(id, copy);
 		if (found) {
 			this.place(ctx, found.image, 0, 0, found.image.width, found.image.height, x, y, width, height);
