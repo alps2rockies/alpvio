@@ -82,8 +82,17 @@ export const fileWanted = writable<{ found: Found; search: string } | undefined>
 // returns to the photo or video that was open before it. The gallery or the slideshow behind it just stays.
 export const chosenFound = writable<{ search: string; back: () => void } | undefined>(undefined);
 
-// A photo that was made another type of favorite in the large view, or none
+// A photo that was made another type of favorite in the large view, or none. Or the folder of one.
 export const markChanged = writable<{ photo: string; mark: string } | undefined>(undefined);
+
+// The symbol for favorites was held on this photo or video, which asks whether to make its folder this type too
+export const folderToMark = writable<{ photo: string; type: string; video: boolean } | undefined>(undefined);
+
+// From then on until that question is answered
+export const folderQuestionOpen = writable(false);
+
+// The line at the bottom that says so afterwards, with Undo, is there
+export const folderLineShown = writable(false);
 
 // The line at the bottom of the gallery with Undo or the progress is there
 export const undoLineShown = writable(false);

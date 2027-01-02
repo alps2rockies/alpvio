@@ -23,7 +23,7 @@
 	} from '@mdi/js';
 	import Mark from '../elements/mark.svelte';
 	import MarkMenu from './mark-menu.svelte';
-	import { favoriteType, favoriteTypes, markLabel, nextMark, pageFilter } from '$lib/constants/favorites';
+	import { HOLD_TO_MARK, shownType, favoriteType, favoriteTypes, markLabel, nextMark, pageFilter } from '$lib/constants/favorites';
 	import Icon from '../elements/icon.svelte';
 	import { deleteVideo } from '$lib/hooks/deleteVideos';
 	import { canPlay, lengthText } from '$lib/constants/video';
@@ -38,7 +38,7 @@
 	import { holdButton } from '$lib/hooks/holdButton';
 	import { configStore } from '$lib/stores/config.store';
 	import { saveSizes, setSize, sizeOf } from '$lib/stores/folderSizes';
-	import { chosenFound, deletingMany, favoritesAgain, folderWanted, galleryAtTop, galleryBars, galleryOpen, markChanged, holdingShield, inFavorites, photoDeleted, playingPhotos, removedPhotos, searchOpen, searchWanted, undoLineShown, videoPlaying, videosLeaving, videosOpen, viewedPhoto, viewedVideo, wheelTaken } from '$lib/stores/viewer.store';
+	import { chosenFound, deletingMany, favoritesAgain, folderLineShown, folderQuestionOpen, folderToMark, folderWanted, galleryAtTop, galleryBars, galleryOpen, markChanged, holdingShield, inFavorites, photoDeleted, playingPhotos, removedPhotos, searchOpen, searchWanted, undoLineShown, videoPlaying, videosLeaving, videosOpen, viewedPhoto, viewedVideo, wheelTaken } from '$lib/stores/viewer.store';
 	import { Thumbnails } from './thumbnails';
 
 	const IDLE_MS = 10 * 60000; // without any input, the slideshow goes on
@@ -423,7 +423,7 @@
 		if (!change) return;
 		untrack(() => {
 			$markChanged = undefined;
-			setMarks(new Map([[change.photo, change.mark]]));
+			setMarks(new Map([change.photo, OTHER + change.photo].map((id) => [id, change.mark]))); // folders have both kinds of ids
 		});
 	});
 
@@ -446,11 +446,15 @@
 	let marking = $state(false); // the list of types is open
 
 	async function markChosen(mark: string) {
-		const { folders, photos } = chosenItems;
+		const { photos } = chosenItems;
+		const folders = chosenItems.folders.filter((x) => !x.whole);
+		const left = chosenItems.folders.length - folders.length; // whole sources, which can't be marked
 		marking = false;
+		if (!folders.length && !photos.length) return say("A whole source can't be marked");
 		if (!(await setMark(folders.map((x) => x.id), photos.map((x) => x.id), mark))) return;
 		const count = (folders.length + photos.length).toLocaleString();
-		say(mark ? `${count} marked as ${favoriteType(mark)?.name}` : `${count} no longer marked`);
+		const text = mark ? `${count} marked as ${favoriteType(mark)?.name}` : `${count} no longer marked`;
+		say(left ? `${text}, but not ${left > 1 ? 'the whole sources' : 'the whole source'}` : text);
 		clearChosen();
 	}
 
@@ -484,9 +488,10 @@
 		} else chosen = new Set([...chosen, ...ids.slice(from, to + 1)]);
 	}
 
+	const HELD = '.trash, .heart.of-photo'; // holding these is for the folder, and doesn't select the tile
 	const cellOf = (event: Event) => {
 		const target = event.target as Element;
-		return target.closest('.trash') ? undefined : target.closest<HTMLElement>('.cell')?.dataset.cell;
+		return target.closest(HELD) ? undefined : target.closest<HTMLElement>('.cell')?.dataset.cell;
 	};
 
 	// Once something is selected, a click with Shift and a tap select anywhere on a tile
@@ -890,7 +895,7 @@
 			if (event.touches.length === event.changedTouches.length) tap = { since: event.timeStamp, step, from: new Map() };
 			for (const touch of event.changedTouches) {
 				const target = touch.target as Element;
-				if (!list.contains(target) || target.closest('.trash')) tap = undefined;
+				if (!list.contains(target) || target.closest(HELD)) tap = undefined;
 				tap?.from.set(touch.identifier, touch);
 			}
 		}
@@ -924,7 +929,7 @@
 		}
 		if (event.type === 'touchstart') {
 			const target = event.target as Element;
-			const onList = list.contains(target) && !target.closest('.trash');
+			const onList = list.contains(target) && !target.closest(HELD);
 			const inside = finger.clientX >= SWIPE_EDGE && finger.clientX <= window.innerWidth - SWIPE_EDGE;
 			swipe = onList && inside ? { x: finger.clientX, y: finger.clientY, direction: 0 } : undefined;
 			return;
@@ -959,7 +964,7 @@
 
 	function onKey(event: KeyboardEvent) {
 		showBars();
-		if (viewing || asking || indexing || event.defaultPrevented || inMenu(event)) return;
+		if (viewing || asking || $folderQuestionOpen || indexing || event.defaultPrevented || inMenu(event)) return;
 		if (event.key.startsWith('Arrow')) return event.stopPropagation(); // they scroll, and aren't for the slideshow
 		if (event.ctrlKey || event.altKey || event.metaKey) return;
 		if (event.key === ' ') {
@@ -981,7 +986,7 @@
 	}
 
 	$effect(() =>
-		galleryAtTop.set(loaded && !chosen.size && !asking && !indexing && !$viewedVideo && ($inFavorites || folder.path.length < 2))
+		galleryAtTop.set(loaded && !chosen.size && !asking && !$folderQuestionOpen && !indexing && !$viewedVideo && ($inFavorites || folder.path.length < 2))
 	);
 
 	let idleTimer: number | undefined;
@@ -1110,7 +1115,7 @@
 <section
 	id="gallery"
 	class="fixed inset-0 z-150 bg-frame-secondary text-frame-primary"
-	class:undo-line={$undoLineShown}
+	class:undo-line={$undoLineShown || $folderLineShown}
 	style:--button-count={buttons}
 	class:index-line={indexLineShown}
 	aria-label="Gallery"
@@ -1140,7 +1145,7 @@
 				{/each}
 			{/if}
 			{#each folderTiles as { index, x, y, tile } (folder.folders[index].id)}
-				{@const { id, name, count, cover, mark, where, source, video } = folder.folders[index]}
+				{@const { id, name, count, cover, mark, where, source, video, whole } = folder.folders[index]}
 				<div class="cell" data-cell={id} data-hold class:leaving={isLeaving(mark)} class:trashed={trashed.has(id)} style="left: {x}px; top: {y}px; width: {tile}px; height: {tile}px;">
 				<button
 					type="button"
@@ -1163,19 +1168,21 @@
 					</span>
 				</button>
 				{@render checkbox(id, name)}
-				<button
-					type="button"
-					class="corner heart"
-					class:on={mark && (!$inFavorites || typesInUse.length > 1)}
-					class:given={justMarked.has(id)}
-					data-bar
-					aria-label={markLabel(mark, $configStore.favoriteTypes, name)}
-					title={markLabel(mark, $configStore.favoriteTypes)}
-					onmousedown={keepFocus}
-					onclick={() => setMark([id], [], nextMark(mark, $configStore.favoriteTypes))}
-				>
-					<Mark {mark} size="1.1rem" given={justMarked.has(id)} splash={justMarked.size === 1} />
-				</button>
+				{#if !whole}
+					<button
+						type="button"
+						class="corner heart"
+						class:on={mark && (!$inFavorites || typesInUse.length > 1)}
+						class:given={justMarked.has(id)}
+						data-bar
+						aria-label={markLabel(mark, $configStore.favoriteTypes, name)}
+						title={markLabel(mark, $configStore.favoriteTypes)}
+						onmousedown={keepFocus}
+						onclick={() => setMark([id], [], nextMark(mark, $configStore.favoriteTypes))}
+					>
+						<Mark {mark} size="1.1rem" given={justMarked.has(id)} splash={justMarked.size === 1} />
+					</button>
+				{/if}
 				{#if deletable && !video}
 					<button
 						type="button"
@@ -1193,6 +1200,7 @@
 			{/each}
 			{#each photoTiles as { index, x, y, tile } (folder.photos[index].id)}
 				{@const { id, name, mark, where, video } = folder.photos[index]}
+				{@const held = shownType(mark, $configStore.favoriteTypes)}
 				<div class="cell" data-cell={id} data-hold class:leaving={!flat && isLeaving(mark)} class:trashed={trashed.has(id) || (video && $videosLeaving.has(id))} style="left: {x}px; top: {y}px; width: {tile}px; height: {tile}px;">
 				<div
 					class="tile"
@@ -1218,13 +1226,14 @@
 				{@render checkbox(id, name)}
 				<button
 					type="button"
-					class="corner heart"
+					class="corner heart of-photo"
 					class:on={mark && (!$inFavorites || typesInUse.length > 1)}
 					class:given={justMarked.has(id)}
 					data-bar
 					aria-label={markLabel(mark, $configStore.favoriteTypes, name)}
-					title={markLabel(mark, $configStore.favoriteTypes)}
+					title="{markLabel(mark, $configStore.favoriteTypes)}. {HOLD_TO_MARK}"
 					onmousedown={keepFocus}
+					use:holdButton={{ color: held.colors[0], onhold: () => ($folderToMark = { photo: id, type: held.id, video: !!video }), of: id }}
 					onclick={() => setMark([], [id], nextMark(mark, $configStore.favoriteTypes))}
 				>
 					<Mark {mark} size="1.1rem" given={justMarked.has(id)} splash={justMarked.size === 1} />
@@ -1668,6 +1677,7 @@
 		top: auto;
 		bottom: 0;
 	}
+	.heart,
 	.trash {
 		--hold-inset: 8%;
 	}

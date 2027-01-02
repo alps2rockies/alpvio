@@ -263,10 +263,12 @@ class Library:
         name, above = [source if x == root else os.path.basename(x) for x in (folder, os.path.dirname(folder))]
         inside = "" if folder == root else folder[len(root):].replace(os.sep, "/").strip("/")
         with self.lock:
-            folder_id = self.tree(source).ids.get(inside, "") if inside else ""
+            tree = self.tree(source)
+            folder_id = tree.ids.get(inside, "") if inside else ""
         return {"previous": before[0] if before else "", "next": after[0] if after else "", "version": version_of(path),
                 "before": before, "after": after, "position": at + 1, "count": len(ids),
-                "folder": name, "folderId": folder_id, "parent": "" if folder == root else above, "mark": self.mark_of(key),
+                "folder": name, "folderId": folder_id, "folderMark": self.mark_of(folder_id),
+                "folderCount": tree.counts.get(inside, 0), "folderNested": inside in tree.children, "parent": "" if folder == root else above, "mark": self.mark_of(key),
                 "name": readable(os.path.basename(path))}
 
     def mark_of(self, key):
@@ -324,7 +326,7 @@ class Library:
         """What the gallery shows in a folder: the way to it, its folders, and its photos by file name.
 
         Without a key, it is the first level of all sources together. A path doesn't name the source, except the
-        path of a source itself, which can be a favorite. Nothing on disk is read.
+        path of a source itself, which a search can find. Nothing on disk is read.
         """
         with self.lock:
             trees = {name: self.tree(name) for name in sorted(self.visible(default_only), key=natural) if self.folders_in.get(name)}
@@ -588,20 +590,23 @@ class Library:
         return [k for k in photos if k in favorites]
 
     def mark(self, folders, photos, kind, default_only):
-        """Makes folders and photos this type of favorite, or none with an empty text."""
+        """Makes folders and photos this type of favorite, or none with an empty text. A whole source can't be one."""
+        whole = False
         with self.lock:
             chosen = {"folders": {}, "photos": {}}
             for name in self.visible(default_only):
                 tree = self.tree(name) if folders and self.folders_in.get(name) else None
                 for key in folders if tree else ():
-                    if key in tree.folders:
+                    if key == tree.ids[""]:
+                        whole = True
+                    elif key in tree.folders:
                         chosen["folders"][key] = f"{name}/{tree.folders[key]}"
                 for key in photos:
                     if key in self.sources.get(name, ()):
                         inside = self.sources[name][key][len(str(self.roots[name])):].replace(os.sep, "/").strip("/")
                         chosen["photos"][key] = f"{name}/{inside}"
         if not any(chosen.values()):
-            raise ValueError("That isn't there anymore")
+            raise ValueError("A whole source can't be marked" if whole else "That isn't there anymore")
         self.favorites.change(chosen, kind, self.types)
 
     def tree(self, name):
@@ -613,7 +618,7 @@ class Library:
         cover = inside
         while cover not in self.folders_in[source]:  # then it is from the first folder in it that has photos
             cover = min(tree.children[cover])
-        return {"id": tree.ids[inside], "name": readable(inside.rpartition("/")[2] or source), "count": tree.counts[inside],
+        return {"id": tree.ids[inside], "name": readable(inside.rpartition("/")[2] or source), "count": tree.counts[inside], "whole": not inside,
                 "mark": self.mark_of(tree.ids[inside]),
                 "cover": min(self.folders_in[source][cover], key=self.sources[source].__getitem__)}
 
@@ -1154,6 +1159,7 @@ class Favorites:
         self.path, self.version = path, 0
         self.folders, self.photos = {}, {}  # id: source and path inside it
         self.types = {}  # id: its type
+        self.whole = []  # (type, source) of whole sources. Older versions could mark those. They don't count, but stay in the file.
         self.lock = threading.Lock()
         if not path or not path.exists():
             return
@@ -1164,11 +1170,14 @@ class Favorites:
                 items = stored if name == FAVORITE_TYPES[0] else stored.get("types", {}).get(name, {})
                 for kind, prefix in self.KINDS.items():
                     for address in items.get(kind, ()):
+                        if kind == "folders" and not str(address).partition("/")[2]:
+                            self.whole.append((OLD_TYPES.get(name, name), str(address)))
+                            continue
                         key = Library.photo_id(prefix + str(address))
                         getattr(self, kind)[key] = str(address)
                         self.types[key] = OLD_TYPES.get(name, name)
         except (ValueError, TypeError, AttributeError) as error:
-            self.folders, self.photos, self.types = {}, {}, {}
+            self.folders, self.photos, self.types, self.whole = {}, {}, {}, []
             backup = path.with_suffix(".bad")
             path.replace(backup)
             print(f"Could not read {path.name} ({error}); moved it to {backup.name}")
@@ -1191,6 +1200,8 @@ class Favorites:
                 for kind, items in new.items():
                     for key, address in items.items():
                         by_type[types[key]][kind].append(address)
+                for kind, address in self.whole:
+                    by_type[kind]["folders"].append(address)
                 stored = {**by_type.pop(FAVORITE_TYPES[0]), "types": {k: v for k, v in by_type.items() if any(v.values())}}
                 try:
                     temp = self.path.with_suffix(".tmp")

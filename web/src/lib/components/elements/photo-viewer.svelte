@@ -3,11 +3,12 @@
 	import { onMount, tick, untrack } from 'svelte';
 	import { mdiChevronLeft, mdiChevronRight, mdiClose, mdiImageMove, mdiInformationVariant, mdiPause, mdiPlay, } from '@mdi/js';
 	import DeletedPhotos from './deleted-photos.svelte';
+	import FolderMark from './folder-mark.svelte';
 	import Mark from './mark.svelte';
 	import MarkFlight, { FLIGHT_MS } from './mark-flight.svelte';
 	import TrashCanIcon from './trash-can.svelte';
 	import DeleteQuestion from '$lib/components/gallery-page/delete-question.svelte';
-	import { markLabel, nextMark, typeOfKey, type FavoriteType } from '$lib/constants/favorites';
+	import { HOLD_TO_MARK, markLabel, nextMark, shownType, typeOfKey, type FavoriteType } from '$lib/constants/favorites';
 	import PlayMenu from './play-menu.svelte';
 	import Icon from './icon.svelte';
 	import { cubicOut } from 'svelte/easing';
@@ -22,7 +23,7 @@
 	import { configStore } from '$lib/stores/config.store';
 	import { authSecretStore, clientIdentifierStore, playDelayStore, playKenBurnsStore, playTransitionStore } from '$lib/stores/persist.store';
 	import { shieldPending } from '$lib/stores/shield.store';
-	import { chosenFound, deleteProblem, deletingMany, fileWanted, galleryOpen, markChanged, inFavorites, namesHeld, playingPhotos, removedPhotos, searchOpen, videoControls, videoPlace, videosLeaving, viewedPhoto, viewedVideo, wallOpen, wallPhotos, wheelTaken, type Found, type ViewedPhoto } from '$lib/stores/viewer.store';
+	import { chosenFound, deleteProblem, deletingMany, fileWanted, folderQuestionOpen, folderToMark, galleryOpen, markChanged, inFavorites, namesHeld, playingPhotos, removedPhotos, searchOpen, videoControls, videoPlace, videosLeaving, viewedPhoto, viewedVideo, wallOpen, wallPhotos, wheelTaken, type Found, type ViewedPhoto } from '$lib/stores/viewer.store';
 
 	const LONG_PRESS_MS = 500;
 	const LONG_PRESS_MOVE = 10; // in pixels. More is not a press but a swipe.
@@ -496,7 +497,7 @@
 	// The play button goes through the same photos as the arrows. Holding it opens a menu, which it waits for.
 	let playMenu = $state(false);
 	let asking: { title: string; plan?: api.DeletePlan; problem?: string } | undefined = $state.raw(); // whether to delete its folder
-	const questionOpen = $derived(!!asking);
+	const questionOpen = $derived(!!asking || $folderQuestionOpen);
 	const playDelay = $derived(playDelays.find((x) => x === Number($playDelayStore)) ?? 2);
 	const playTransition = $derived(playTransitions.find(([id]) => id === $playTransitionStore)?.[0] ?? 'fade');
 	let holdTimer: number | undefined;
@@ -879,7 +880,7 @@
 
 	async function askFolder() {
 		const photo = $viewedPhoto;
-		if (!photo || busy || invisible || asking) return;
+		if (!photo || busy || invisible || questionOpen) return;
 		endPress();
 		try {
 			const { folder: name, parent: above, folderId } = await api.getPhotoAround(photo.id);
@@ -896,6 +897,14 @@
 		} catch (err) {
 			if ($viewedPhoto === photo) say((err as Error).message);
 		}
+	}
+
+	// Holding the symbol for favorites is for the folder too. See folder-mark.
+	function askToMark(type: string) {
+		const photo = $viewedPhoto;
+		if (!photo || busy || invisible || questionOpen) return;
+		endPress();
+		$folderToMark = { photo: photo.id, type, video: false };
 	}
 
 	async function deleteFolder(plan: string) {
@@ -1249,7 +1258,7 @@
 		window.clearTimeout(idleTimer);
 		if ($viewedPhoto) idleTimer = window.setTimeout(() => {
 			playMenu = false;
-			if (busy || $playingPhotos || asking) onInput();
+			if (busy || $playingPhotos || questionOpen) onInput();
 			else close();
 		}, IDLE_MS);
 	}
@@ -1475,7 +1484,7 @@
 	function onKey(event: KeyboardEvent) {
 		if ((event.target as Element | null)?.id === 'search-text') return; // the text is not for the photo
 		if (!$viewedPhoto) return openFocused(event);
-		if (asking) {
+		if (questionOpen) {
 			if (!inMenu(event)) event.stopPropagation(); // nothing behind the question gets it
 			return;
 		}
@@ -1539,6 +1548,7 @@
 <svelte:window bind:innerWidth={width} bind:innerHeight={height} />
 
 <DeletedPhotos bind:this={deletedPhotos} symbol={filterShown} onundo={showAgain} />
+<FolderMark />
 
 {#snippet arrow(way: 'previous' | 'next', label: string, path: string, position: string)}
 	<!-- Larger than the symbol, so that it is easy to hit. The same as those of the slideshow. -->
@@ -1576,7 +1586,7 @@
 			: ''}"
 		aria-label={label}
 		aria-pressed={id === 'show-folder' ? nameShown : undefined}
-		title={id === 'delete-photo' && !isTouchDevice ? `${label}. Hold for 2 seconds to delete its folder.` : (type !== undefined || ['ken-burns', 'show-folder'].includes(id)) && !isTouchDevice ? label : undefined}
+		title={id === 'delete-photo' && !isTouchDevice ? `${label}. Hold for 2 seconds to delete its folder.` : id === 'favorite-photo' && !isTouchDevice ? `${label}. ${HOLD_TO_MARK}` : (type !== undefined || ['ken-burns', 'show-folder'].includes(id)) && !isTouchDevice ? label : undefined}
 		style:opacity={given || open ? 1 : undefined}
 		onmousedown={keepFocus}
 		use:holdButton={hold}
@@ -1709,8 +1719,9 @@
 				{#if mark === undefined}
 					<div class="size-11"></div>
 				{:else}
+					{@const held = shownType(flight ? flight.before : mark, $configStore.favoriteTypes)}
 					<div class:invisible={!heartShown}>
-						{@render round('favorite-photo', markLabel(mark, $configStore.favoriteTypes), '', changeMark, flight ? flight.before : mark, flash === 'on' && !flight)}
+						{@render round('favorite-photo', markLabel(mark, $configStore.favoriteTypes), '', changeMark, flight ? flight.before : mark, flash === 'on' && !flight, false, { color: held.colors[0], onhold: () => askToMark(held.id), of: $viewedPhoto.id })}
 					</div>
 				{/if}
 				{#if canDelete}
