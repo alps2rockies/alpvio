@@ -7,7 +7,9 @@ const MOST_MOVE = 10; // of a finger, in pixels
 
 export interface Hold {
 	/** That fills the button meanwhile, and the ring around a finger */
-	color: string;
+	color?: string;
+	/** It opens a list, which comes sooner and without any color */
+	opens?: boolean;
 	/** After the 2 seconds, while the button is still held down */
 	onhold: () => void;
 	/** What it is for, such as the id of a photo. The hold ends when this changes. */
@@ -22,25 +24,31 @@ export function holdButton(button: HTMLElement, hold: Hold | undefined) {
 	let timer: number | undefined;
 	let downAt = -Infinity;
 	let from: { id: number; touch: boolean; x: number; y: number } | undefined; // while it is held
+	let held = false; // by a finger that may still be down
 	let spoiled = false; // this press is not a click anymore
 	let ring: Record<string, unknown> | undefined;
 
 	function onDown(event: PointerEvent) {
 		stop();
-		spoiled = false;
+		spoiled = held = false;
 		downAt = performance.now();
 		// Control and a click is a right click on a Mac. With Shift too, it turns the shield off.
 		if (!hold || event.button || !event.isPrimary || event.ctrlKey) return;
 		const { clientX: x, clientY: y } = event;
 		from = { id: event.pointerId, touch: event.pointerType === 'touch', x, y };
-		button.style.setProperty('--hold-color', hold.color);
-		button.classList.add('held-down');
-		if (from.touch) ring = mount(HoldRing, { target: document.body, props: { x, y, color: hold.color } });
+		if (hold.color) {
+			button.style.setProperty('--hold-color', hold.color);
+			button.classList.add('held-down');
+			// An open dialog is above everything that isn't in it
+			const target = button.closest('dialog') ?? document.body;
+			if (from.touch) ring = mount(HoldRing, { target, props: { x, y, color: hold.color } });
+		}
 		timer = window.setTimeout(() => {
+			held = from?.touch ?? false;
 			stop();
 			ignoreClick();
 			hold?.onhold();
-		}, HOLD_MS);
+		}, hold.opens ? CLICK_MS : HOLD_MS);
 		for (const [name, listener] of whileHeld) window.addEventListener(name, listener, true);
 	}
 
@@ -81,7 +89,7 @@ export function holdButton(button: HTMLElement, hold: Hold | undefined) {
 
 	// The browser's own menu would end the hold
 	function onContextMenu(event: MouseEvent) {
-		if (from?.touch) event.preventDefault();
+		if (from?.touch || held) event.preventDefault();
 	}
 
 	button.classList.add('hold-button');
