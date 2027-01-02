@@ -28,8 +28,7 @@
 		showTagsDesc?: boolean;
 		showAlbumName?: boolean;
 		imageFill?: boolean;
-		imageZoom?: boolean;
-		imagePan?: boolean;
+		kenBurns?: boolean;
 		playAudio?: boolean;
 		onVideoWaiting?: () => void;
 		onVideoPlaying?: () => void;
@@ -49,8 +48,7 @@
 		showTagsDesc = true,
 		showAlbumName = true,
 		imageFill = false,
-		imageZoom = false,
-		imagePan = false,
+		kenBurns = false,
 		playAudio = false,
 		onVideoWaiting = () => {},
 		onVideoPlaying = () => {},
@@ -132,8 +130,7 @@
 							{showTagsDesc}
 							{showAlbumName}
 							{imageFill}
-							{imageZoom}
-							{imagePan}
+							{kenBurns}
 							{split}
 							{playAudio}
 							{onVideoWaiting}
@@ -159,8 +156,7 @@
 							{showTagsDesc}
 							{showAlbumName}
 							{imageFill}
-							{imageZoom}
-							{imagePan}
+							{kenBurns}
 							{split}
 							{playAudio}
 							{onVideoWaiting}

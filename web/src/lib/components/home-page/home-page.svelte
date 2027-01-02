@@ -506,7 +506,7 @@
 		}
 
 		let faces: api.AssetFaceResponseDto[] = [];
-		if (!isVideoAsset(assetResponse) && ($configStore.imageZoom || $configStore.imagePan)) {
+		if (!isVideoAsset(assetResponse) && $configStore.kenBurns) {
 			const facesRequest = await api.getAssetFaces(assetResponse.id, {
 				clientIdentifier: $clientIdentifierStore
 			});
@@ -619,8 +619,7 @@
 				showAlbumName={$configStore.showAlbumName}
 				{...assetsState}
 				imageFill={$configStore.imageFill}
-				imageZoom={$configStore.imageZoom}
-				imagePan={$configStore.imagePan}
+				kenBurns={$configStore.kenBurns}
 				bind:this={assetComponent}
 				playAudio={$configStore.playAudio}
 				onVideoWaiting={async () => {

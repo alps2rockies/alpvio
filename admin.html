@@ -317,9 +317,8 @@ const GROUPS = {
     ["background", "Background", "swatches", BACKGROUNDS],
     ["accent", "Accent color", "swatches", ACCENTS],
     ["borderSize", "Border size", "range", { max: 40 }],
-    ["imageZoom", "Zoom", "checkbox"],
-    ["imagePan", "Pan", "checkbox"],
     ["imageFill", "Fill", "checkbox"],
+    ["kenBurns", "Ken Burns (moves slowly)", "checkbox"],
   ],
   Favorites: [
     ["favoriteOrder", "Order of the types", "order"], // changed with the arrows in the list below
@@ -568,9 +567,9 @@ for (const [title, fields] of Object.entries(GROUPS)) {
 }
 
 const moving = Object.assign(document.createElement("div"), { className: "in-row" });
-labels.imageZoom.before(moving);
-moving.append(labels.imageZoom, labels.imagePan, labels.imageFill);
-const movingHint = Object.assign(document.createElement("p"), { id: "moving-hint", className: "hint", textContent: "Zoom and Pan are off at grid size 17 and up" });
+labels.imageFill.before(moving);
+moving.append(labels.imageFill, labels.kenBurns);
+const movingHint = Object.assign(document.createElement("p"), { id: "moving-hint", className: "hint", textContent: "Ken Burns is off at grid size 17 and up" });
 moving.append(movingHint);
 
 inputs.cacheLimit = $("cache-limit");
@@ -615,10 +614,10 @@ function showTiming() {
   for (const key of ["gridSpeed", "fadeTime"]) inputs[key].oninput();
 }
 
-// Zoom and pan are too much for grids with many photos. The same limit is in web/src/lib/constants/grid.ts.
+// Ken Burns is too much for grids with many photos. The same limit is in web/src/lib/constants/grid.ts.
 function showMoving() {
   const off = inputs.layout.value === "grid" && read(inputs.gridSize) > 16;
-  inputs.imageZoom.disabled = inputs.imagePan.disabled = off;
+  inputs.kenBurns.disabled = off;
   movingHint.hidden = !off;
 }
 
