@@ -1,12 +1,12 @@
 <script lang="ts">
 	import * as api from '$lib/index';
-	import { onMount, untrack } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import { configStore } from '$lib/stores/config.store';
 	import { isTallAsset, isWideAsset } from '$lib/constants/asset-type';
 	import { gridLayout, gridMovement } from '$lib/constants/grid';
 	import { enter, leave, pickKind, type Kind } from '$lib/constants/transitions';
 	import { gridTiming } from '$lib/constants/timing';
-	import { gridPhotoCount } from '$lib/stores/grid.store';
+	import { gridPhotoCount, gridSizeTried, slideshowShown } from '$lib/stores/grid.store';
 	import { followFavorites } from '$lib/hooks/favoriteFilter';
 	import { removedPhotos, showPause, slideshowWaits } from '$lib/stores/viewer.store';
 	import { authSecretStore, clientIdentifierStore } from '$lib/stores/persist.store';
@@ -32,9 +32,12 @@
 	interface Tile {
 		id: number;
 		cell: number;
+		column: number; // also of those that are off the screen
+		row: number;
 		span: 1 | 2;
 		photo: Photo;
 		kind: Kind;
+		fade: number; // ms, until it is there
 		zoomIn: boolean;
 		direction: number; // of its slow movement, from 0 to 3
 	}
@@ -54,9 +57,16 @@
 	const COPY_SIZES = [400, 800, Infinity];
 	const RESIZE_WAIT_MS = 250;
 	const REPORT_MS = 60000;
-	const wantedLayout = () => gridLayout($configStore, window.innerWidth, window.innerHeight);
+	const LOAD_MS = 200; // after the last change of the size, photos are loaded for it
+	const KEEP_MS = 1500; // and those that have left the screen are kept, in case they come back
+	const GLIDE_MS = 75; // how quickly the grid follows a new size
+	const EMPTY_FADE_MS = 400; // for a photo in an empty place
+	const MOST_RESIZED = 60; // photos. More of them are stretched a little on the way, which is less work.
+	const SLOW_MS = 40; // for a frame
+	const settings = $derived({ ...$configStore, gridSize: $gridSizeTried?.size ?? $configStore.gridSize });
+	const wantedLayout = () => gridLayout(settings, window.innerWidth, window.innerHeight);
 	let layout = $state.raw(wantedLayout());
-	let version = $state(0); // goes up when the grid is laid out again
+	let version = 0; // goes up when the grid is laid out again
 	const columns = $derived(layout.columns);
 	const rows = $derived(layout.rows);
 	const cellCount = $derived(columns * rows);
@@ -68,7 +78,8 @@
 	const DOWNLOADS = 6; // at once
 
 	let tiles: Tile[] = $state.raw([]);
-	const timing = $derived(gridTiming($configStore, tiles.length));
+	let outside: Tile[] = $state.raw([]); // those that a larger size has moved off the screen, for a while
+	const timing = $derived(gridTiming(settings, tiles.length));
 	const fadeMs = $derived(timing.fade * 1000);
 	let status: ProgressBarStatus = $state(ProgressBarStatus.Playing);
 	let cursorVisible = $state(false);
@@ -100,6 +111,9 @@
 	let timer: number | undefined;
 	let cursorTimer: number | undefined;
 	let resizeTimer: number | undefined;
+	let loadTimer: number | undefined; // while the size still changes
+	let keepTimer: number | undefined;
+	let lastAt = { x: 0, y: 0 };
 
 	function wantedSpan(asset: api.AssetResponseDto): 1 | 2 {
 		const double =
@@ -136,7 +150,7 @@
 
 	function inUse() {
 		const ids = new Set(ready.map((x) => x.asset.id));
-		for (const tile of tiles) ids.add(tile.photo.asset.id);
+		for (const tile of [...tiles, ...outside]) ids.add(tile.photo.asset.id);
 		return ids;
 	}
 
@@ -158,6 +172,7 @@
 
 	// Photos to download: enough for every empty cell, or else for the next changes
 	function needed() {
+		if (loadTimer !== undefined) return 0;
 		if (!splashEnded) return cellCount - ready.length;
 		if (turnLoading === 'right') return missingForPage();
 		const empty = owners().filter((tile) => !tile).length;
@@ -264,8 +279,11 @@
 			...tiles.filter((tile) => !removed.includes(tile)),
 			...added.map((tile) => ({
 				...tile,
+				column: tile.cell % columns,
+				row: Math.floor(tile.cell / columns),
 				id: nextId++,
 				kind,
+				fade: removed.length ? fadeMs : Math.min(fadeMs, EMPTY_FADE_MS),
 				zoomIn: Math.random() < 0.5,
 				direction: Math.floor(Math.random() * 4)
 			}))
@@ -560,13 +578,14 @@
 		await fill();
 		if (stopped || before !== version) return;
 		filled = true;
+		$slideshowShown = true;
 		schedule();
 	}
 
 	// The admin page shows how many photos fit on this screen
 	function report() {
 		if (stopped || !tiles.length) return;
-		const { gridSize, gridShape, gridWideCells } = $configStore;
+		const { gridSize, gridShape, gridWideCells } = settings;
 		api
 			.reportScreen({
 				width: window.innerWidth,
@@ -579,15 +598,28 @@
 			.catch((err) => console.warn(err));
 	}
 
-	// Fits the grid to the window and the settings. The photos on screen stay, as far as they fit.
+	// Fits the grid to the window and the settings. Photos stay beside each other, around the one at the mouse
+	// or between the fingers. Those that have just left the screen come back to their places.
 	function layOut() {
 		const wanted = wantedLayout();
 		if (stopped || JSON.stringify(wanted) === JSON.stringify(layout)) return;
 		stopTimer();
-		const shown = [...tiles].sort((a, b) => a.cell - b.cell).map((tile) => tile.photo);
+		const middle = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+		const at = $gridSizeTried?.at ?? (keepTimer === undefined ? middle : lastAt);
+		lastAt = at; // also for going back to the size before
+		const shift = (to: number, from: number, part: number) => Math.floor(part * to) - Math.floor(part * from);
+		const x = shift(wanted.columns, columns, Math.min(0.999, at.x / window.innerWidth));
+		const y = shift(wanted.rows, rows, Math.min(0.999, at.y / window.innerHeight));
+		const before = frameNow();
+		const sameDoubles = wanted.doubles === layout.doubles;
+		const shown = [...tiles, ...outside].map((tile) => ({
+			...tile,
+			column: tile.column + x,
+			row: tile.row + y,
+			span: sameDoubles ? tile.span : (1 as const)
+		}));
 		layout = wanted;
 		version++;
-		tiles = [];
 		order = [];
 		history = [];
 		pages = [];
@@ -596,13 +628,144 @@
 		busyUntil = [];
 		changedAt = [];
 		repeats = false;
-		ready = [...shown, ...ready];
+		const taken = new Set<number>();
+		const [stay, off, covered]: Tile[][] = [[], [], []];
+		for (const tile of shown) {
+			const [w, h] = layout.doubles === 'tall' ? [1, tile.span] : [tile.span, 1];
+			const { column, row } = tile;
+			if (column < 0 || row < 0 || column + w > columns || row + h > rows) {
+				off.push(tile);
+				continue;
+			}
+			const cell = row * columns + column;
+			const cells = cellsOf({ cell, span: tile.span });
+			if (cells.some((i) => taken.has(i))) covered.push(tile);
+			else stay.push({ ...tile, cell });
+			for (const i of cells) taken.add(i);
+		}
+		tiles = stay;
+		// Only the nearest ones, or a small size could leave too many
+		const far = ({ column, row }: Tile) => Math.max(-column, column - columns, -row, row - rows);
+		off.sort((a, b) => far(a) - far(b));
+		outside = [...off, ...covered];
+		release([...off.slice(MOST_OUTSIDE), ...covered]);
+		window.clearTimeout(loadTimer);
+		window.clearTimeout(keepTimer);
+		loadTimer = window.setTimeout(() => {
+			loadTimer = undefined;
+			start();
+		}, LOAD_MS);
+		keepTimer = window.setTimeout(() => {
+			keepTimer = undefined;
+			release(outside);
+		}, KEEP_MS);
 		fillEmptyCells(MAX_WAITING);
-		// Photos that no longer fit come first when the next ones are needed
-		const extra = ready.splice(MAX_WAITING);
-		queue = [...extra.map((photo) => photo.asset), ...queue];
-		for (const photo of extra) URL.revokeObjectURL(photo.url);
-		start();
+		glideFrom({
+			across: before.across,
+			down: before.down,
+			left: before.left - x * before.across,
+			top: before.top - y * before.down
+		});
+	}
+
+	// Photos that are off the screen for good. They come first when the next ones are needed.
+	function release(gone: Tile[], again = true) {
+		if (!gone.length) return;
+		const ids = new Set(gone.map(({ id }) => id));
+		outside = outside.filter(({ id }) => !ids.has(id));
+		if (again) queue = [...gone.map(({ photo }) => photo.asset), ...queue];
+		window.setTimeout(() => gone.forEach(({ photo }) => URL.revokeObjectURL(photo.url)), fadeMs + 500);
+	}
+
+	// The size of a frame with its border and where the first one is, in pixels, while the grid glides to a new size
+	interface Frame {
+		across: number;
+		down: number;
+		left: number;
+		top: number;
+	}
+	const MOST_OUTSIDE = 150;
+	const gap = $derived($configStore.borderSize ?? 2);
+	let moving: HTMLElement | undefined = $state();
+	let gliding: Frame | undefined; // undefined while it stands still
+	let frame = 0;
+	let frames: number[] = []; // how long each one took
+	let tooSlow = 0; // 1: photos are always stretched, 2: the size jumps
+	const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+	const finalFrame = (): Frame => ({
+		across: ((moving?.clientWidth ?? window.innerWidth) + gap) / columns,
+		down: ((moving?.clientHeight ?? window.innerHeight) + gap) / rows,
+		left: 0,
+		top: 0
+	});
+	const frameNow = () => gliding ?? finalFrame();
+
+	async function glideFrom(from: Frame) {
+		cancelAnimationFrame(frame);
+		if (still || tooSlow > 1 || !tiles.length || !moving) return endGlide();
+		gliding = from;
+		await tick();
+		if (stopped || gliding !== from || !moving) return;
+		// Photos that were still being replaced would stay behind
+		const shown = new Set([...tiles, ...outside].map(({ id }) => String(id)));
+		for (const element of moving.children as Iterable<HTMLElement>)
+			if (!shown.has(element.dataset.tile!)) element.style.visibility = 'hidden';
+		draw(from);
+		let last: number | undefined;
+		const next = (now: number) => {
+			if (!gliding || !moving) return;
+			const to = finalFrame();
+			if (last !== undefined) {
+				frames.push(now - last);
+				const left = Math.exp(-Math.min(50, now - last) / GLIDE_MS);
+				const part = (key: keyof Frame) => to[key] + (gliding![key] - to[key]) * left;
+				gliding = { across: part('across'), down: part('down'), left: part('left'), top: part('top') };
+			}
+			last = now;
+			const { across, down, left, top } = gliding;
+			const off = Math.max(Math.abs(across - to.across) * columns, Math.abs(down - to.down) * rows, Math.abs(left), Math.abs(top));
+			if (off < 0.5) {
+				measure();
+				return endGlide();
+			}
+			draw(gliding);
+			frame = requestAnimationFrame(next);
+		};
+		frame = requestAnimationFrame(next);
+	}
+
+	// A device that is too slow for it does without
+	function measure() {
+		if (frames.length < 8) return;
+		const middle = frames.sort((a, b) => a - b)[Math.floor(frames.length / 2)];
+		if (middle > SLOW_MS) tooSlow++;
+		frames = [];
+	}
+
+	function draw({ across, down, left, top }: Frame) {
+		const { style } = moving!;
+		if (tooSlow || tiles.length + outside.length > MOST_RESIZED) {
+			clear();
+			const to = finalFrame();
+			style.transform = `translate(${left}px, ${top}px) scale(${across / to.across}, ${down / to.down})`;
+			return;
+		}
+		style.transform = '';
+		for (const [name, value] of Object.entries({ across, down, left, top })) style.setProperty(`--${name}`, `${value}px`);
+	}
+
+	const rest = () => ({ across: `calc((100% + var(--gap)) / ${columns})`, down: `calc((100% + var(--gap)) / ${rows})`, left: '0px', top: '0px' });
+
+	function clear() {
+		for (const [name, value] of Object.entries(rest())) moving?.style.setProperty(`--${name}`, value);
+	}
+
+	function endGlide() {
+		cancelAnimationFrame(frame);
+		gliding = undefined;
+		clear();
+		if (moving) moving.style.transform = '';
 	}
 
 	// Replaces photos that were downloaded for smaller cells
@@ -627,7 +790,7 @@
 	}
 
 	$effect(() => {
-		void [$configStore.gridSize, $configStore.gridShape, $configStore.gridWideCells];
+		void [settings.gridSize, $configStore.gridShape, $configStore.gridWideCells];
 		untrack(layOut);
 	});
 
@@ -668,6 +831,7 @@
 		if (!gone.length) return;
 		ready = ready.filter(({ asset }) => stays(asset));
 		tiles = tiles.filter(({ photo }) => stays(photo.asset));
+		release(outside.filter(({ photo }) => !stays(photo.asset)), false);
 		window.setTimeout(() => gone.forEach(({ url }) => URL.revokeObjectURL(url)), fadeMs + 500);
 		if (filled) fill().then(() => !stopped && fillEmptyCells(0));
 	}
@@ -696,6 +860,7 @@
 	$effect(() => applyBaseFontSize($configStore.baseFontSize));
 
 	onMount(() => {
+		clear();
 		window.addEventListener('mousemove', showCursor);
 		window.addEventListener('click', showCursor);
 
@@ -712,11 +877,12 @@
 			window.removeEventListener('mousemove', showCursor);
 			window.removeEventListener('click', showCursor);
 			window.clearTimeout(timer);
-			window.clearTimeout(resizeTimer);
+			for (const x of [resizeTimer, loadTimer, keepTimer]) window.clearTimeout(x);
+			cancelAnimationFrame(frame);
 			window.clearTimeout(cursorTimer);
 			window.clearInterval(retry);
 			window.clearInterval(reporting);
-			for (const photo of [...tiles.map((tile) => tile.photo), ...ready]) {
+			for (const photo of [...[...tiles, ...outside].map((tile) => tile.photo), ...ready]) {
 				URL.revokeObjectURL(photo.url);
 			}
 		};
@@ -731,29 +897,31 @@
 	{:else}
 		<div
 			id="image_grid"
-			class="absolute isolate grid h-dvh-safe w-screen overflow-hidden"
-			style="gap: {$configStore.borderSize ?? 2}px;
-				grid-template-columns: repeat({columns}, minmax(0, 1fr));
-				grid-template-rows: repeat({rows}, minmax(0, 1fr));"
+			class="absolute isolate h-dvh-safe w-screen overflow-hidden"
+			style:--gap="{gap}px"
 		>
-			{#key version}
-			{#each tiles as { id, cell, span, photo, kind, zoomIn, direction } (id)}
-				{@const movement = gridMovement($configStore, zoomIn, direction)}
+			<!-- Each photo is placed by the size of one frame with its border, which changes smoothly, see glide -->
+			<div
+				bind:this={moving}
+				class="absolute inset-0 origin-top-left"
+			>
+			{#each [...tiles, ...outside] as { id, column, row, span, photo, kind, fade, zoomIn, direction } (id)}
+				{@const across = layout.doubles === 'tall' ? 1 : span}
+				{@const down = layout.doubles === 'tall' ? span : 1}
+				{@const movement = gridMovement(settings, zoomIn, direction)}
 				<!-- A newer photo is stacked above the one it replaces, which stays until the transition ends -->
 				<!-- The outer one keeps moving photos inside their place -->
 				<div
-					class="min-h-0 min-w-0 overflow-hidden"
-					style="grid-row: {Math.floor(cell / columns) + 1} / span {layout.doubles === 'tall'
-						? span
-						: 1}; grid-column: {(cell % columns) + 1} / span {layout.doubles === 'tall'
-						? 1
-						: span}; z-index: {id};"
+					class="absolute overflow-hidden"
+					style="left: calc(var(--left, 0px) + {column} * var(--across)); top: calc(var(--top, 0px) + {row} * var(--down));
+						width: calc({across} * var(--across) - var(--gap)); height: calc({down} * var(--down) - var(--gap)); z-index: {id};"
+					data-tile={id}
 					data-span={span}
 					data-photo={photo.asset.id}
 				>
 					<div
 						class="h-full w-full bg-frame-secondary"
-						in:enter={{ kind, duration: fadeMs, inGrid: true }}
+						in:enter={{ kind, duration: fade, inGrid: true }}
 						out:leave={{ kind: leaving.get(id) ?? 'crossfade', duration: fadeMs, inGrid: true }}
 					>
 						<img
@@ -768,7 +936,7 @@
 					</div>
 				</div>
 			{/each}
-			{/key}
+			</div>
 		</div>
 		{#if loading}
 			<LoadingElement />

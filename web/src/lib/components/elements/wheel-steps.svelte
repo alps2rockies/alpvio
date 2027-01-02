@@ -17,7 +17,7 @@
 	let swiped = false;
 	let swipeTimer: number | undefined;
 
-	// Only on a touchpad. The wheel of a mouse zooms, see PhotoViewer, and pinching changes the layout.
+	// Only on a touchpad. The wheel of a mouse changes the layout, like pinching, see Pinch.
 	function onwheel(event: WheelEvent) {
 		if (event.ctrlKey || event.shiftKey || !event.deltaY || $slideshowWaits || $wheelTaken) return;
 		if ((event.target as Element | null)?.closest?.('[data-quick-settings]')) return;

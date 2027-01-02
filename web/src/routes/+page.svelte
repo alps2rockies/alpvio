@@ -3,6 +3,7 @@
 	import { onMount, untrack } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 	import HomePage from '$lib/components/home-page/home-page.svelte';
+	import LayoutFade from '$lib/components/elements/layout-fade.svelte';
 	import GridPage from '$lib/components/grid-page/grid-page.svelte';
 	import GalleryPage from '$lib/components/gallery-page/gallery-page.svelte';
 	import WallPage from '$lib/components/wall-page/wall-page.svelte';
@@ -110,6 +111,7 @@
 <svelte:head>
 	<title>Alpvio</title>
 </svelte:head>
+<LayoutFade />
 {#if $shieldPending === undefined}
 	{#key restartOn}
 		{#if isGrid}

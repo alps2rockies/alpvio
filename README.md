@@ -243,17 +243,17 @@ this order. The one of the current mode is filled. The videos only have one if t
 | --- | --- | --- |
 | Next or previous photos | Click at the right or left edge, arrow keys, two fingers on a touchpad (not in the grid) | Swipe left or right |
 | Pause and go on | Click in the middle, Space, Up or Down | Swipe up or down |
-| Fewer or more photos | Ctrl and scroll wheel, up for fewer | Pinch, apart for fewer |
+| Fewer or more photos | Scroll wheel, up for fewer, also with Ctrl. Pinch on a touchpad | Pinch, apart for fewer |
 | Open a photo | Click it (not in single view) | Press and hold it (not in single view) |
-| Zoom into a photo, up to 8 times | Scroll wheel of a mouse, then drag | Open it, then pinch |
 | Open the [filter menu](#filter-menu) | Magnifying glass at the top left, or Alt | Magnifying glass |
 | Open another [mode](#modes) or the quick settings | Buttons at the top right | The same |
 
 - Tap once to show the symbols for back, pause and forward, except in the grid. A small pause symbol stays while the slideshow is paused.
-- The scroll wheel opens the photo under the mouse in the [large view](#large-view) and zooms into that spot. The slideshow waits, and goes on when you have zoomed all the way out, closed the photo, or not touched anything for 30 seconds. It stays paused if you had paused it.
 - Begin swipes away from the edge of the screen, where the swipes of the system begin.
 - In the grid, forward changes all photos at once, and back returns up to 10 pages. A large grid with an empty cache can take a while to load.
-- Pinching goes through single, split, triple and quad view, then the grid from large to small frames. A label shows what you get.
+- The scroll wheel and pinching go through single, split, triple and quad view, then the grid from large to small frames. A label shows what you get.
+- The grid follows at once: photos glide and stay beside each other, around the mouse or your fingers. It always ends with whole frames, and the size is saved when you stop.
+  A device that is too slow for this jumps to the new size. The other layouts fade into each other, because they start with other photos.
 
 ### Quick settings
 
