@@ -153,7 +153,7 @@ function shapeOf({ area, mouth, corners, white, turn }: Flight, done: number) {
 	const from = { x: mix(area.left + area.width / 2, innerWidth / 2, card), y: mix(area.top + area.height / 2, innerHeight / 2, card) };
 	// It falls in from a little above the trash can, until nothing of it is above the rim
 	const last = Math.min(8, 0.06 * innerWidth);
-	const radius = mix(0.2 * small * (area.width + area.height), last, Math.pow(toss, 0.7));
+	const radius = mix(0.15 * small * (area.width + area.height), last, Math.pow(toss, 0.7));
 	const over = rim - 0.35 * (from.y - rim);
 	const t = toss * mix(0.75, 1, toss); // faster at the end
 	const back = 1 - t;
