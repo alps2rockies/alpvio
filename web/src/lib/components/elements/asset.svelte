@@ -6,7 +6,7 @@
 		type AssetFaceResponseDto
 	} from '$lib/immichFrameApi';
 	import { configStore } from '$lib/stores/config.store';
-	import { colorsTried } from '$lib/stores/viewer.store';
+	import { colorsTried, slideshowWaits } from '$lib/stores/viewer.store';
 	import { isVideoAsset } from '$lib/constants/asset-type';
 	import { decodeBase64 } from '$lib/utils';
 	import { thumbHashToDataURL } from 'thumbhash';
@@ -201,6 +201,7 @@
 	<!-- Container with zoom-effect -->
 	<div
 		class="relative w-full h-full {enableZoom ? 'zoom' : ''} {enablePan ? 'pan' : ''}"
+		class:still={$slideshowWaits}
 		style="
 			--interval: {animationDuration + 2}s;
 			--originX: {hasPerson && !isVideo ? getFaceMetric(0, 'centerX') + '%' : 'center'};
@@ -306,6 +307,11 @@
 	.zoom.pan {
 		animation: zoom-pan var(--interval) ease-in-out forwards;
 		transform-origin: var(--originX, center) var(--originY, center);
+	}
+
+	/* While a photo or the gallery is open over it, like the time that it shows */
+	.still {
+		animation-play-state: paused;
 	}
 
 	@keyframes zoom {

@@ -102,6 +102,15 @@
 	}
 }
 
+/* The trash can, while something flies into it */
+:is(#delete-photo, #delete-video) {
+	transition-property: scale, transform, opacity, background-color;
+	transition-duration: 0.15s;
+}
+button.catching {
+	scale: 1.25;
+}
+
 /*
   The round buttons over photos and videos, which phones show smaller, upright and sideways. The area to
   touch stays as large as before: an invisible edge makes up for it, unless the symbol is in a larger button.
@@ -110,6 +119,9 @@
 	.small-on-phones {
 		--phone-size: 0.3333; /* of the usual size */
 		transform: scale(var(--phone-size));
+	}
+	button.small-on-phones.catching {
+		scale: 2.7;
 	}
 	button.small-on-phones::before {
 		content: '';

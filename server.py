@@ -26,7 +26,7 @@ DEFAULTS = {
     "showAlbumName": False, "style": "none", "language": "en",
     "baseFontSize": None, "theme": "night", "background": "blur", "borderSize": 2,
     "gridWideCells": True, "accent": "contrast",
-    "fullscreenOnTap": True, "keepAwake": True, "openIn": "slideshow", "gallerySize": 8, "galleryNames": True, "wallSize": 160, "favoritesFlat": False,
+    "fullscreenOnTap": True, "keepAwake": True, "openIn": "slideshow", "gallerySize": 8, "galleryNames": True, "wallSize": 160, "wallVideos": False, "wallMotion": False, "favoritesFlat": False,
     "favoriteTypes": ["favorite", "jewelry", "landscape", "transportation"], "favoriteOrder": [], "favoriteFilter": [],
     "cacheLimit": 0, "maxImageSize": 2560, "rescanSeconds": 300, "photosProcessed": 4,
     "sourcesOff": [], "defaultSource": "", "destructive": False,
@@ -39,7 +39,7 @@ FIXED = {"showClock": False, "showImageDesc": False, "showPeopleDesc": False,
 
 class Library:
     """The photos of all sources. Each source is a folder tree with a name, and can be turned off."""
-    WORD, EXTENSIONS, TOP = "photo", EXTENSIONS, "All folders"  # TOP is the name of the first page of the gallery
+    WORD, EXTENSIONS, TOP = "photo", EXTENSIONS, "Photo Folders"  # TOP is the name of the first page of the gallery
     TRASH = ""  # where they go in the folder for deleted media
 
     def __init__(self, folders, parent, rescan_seconds, off, default, trash, favorites=None):
@@ -972,7 +972,7 @@ class Library:
 
 class Videos(Library):
     """The videos of their own sources. They are only in the gallery. Their folders can't be deleted."""
-    WORD, EXTENSIONS, TOP = "video", VIDEO_EXTENSIONS, "Videos"
+    WORD, EXTENSIONS, TOP = "video", VIDEO_EXTENSIONS, "Video Folders"
     TRASH = "Videos"
 
     def __init__(self, parent, rescan_seconds, off, default, photos, favorites):
@@ -993,6 +993,12 @@ class Videos(Library):
         """Nothing plays by itself here, so new videos are looked for when someone opens a folder."""
         if self.scanned and time.time() - self.scanned > self.rescan:
             self.scan_soon()
+
+    def on_wall(self, default_only):
+        """The ids of all videos for the picture wall"""
+        self.refresh()
+        with self.lock:
+            return list(self.default_ids if default_only else self.ids)
 
     def has_any(self, default_only):
         """Whether a screen has something to show, or may have it once the first scan has ended"""
@@ -1842,15 +1848,16 @@ class Tiles:
     WAIT = 0.5  # seconds that a screen waits for those that are missing, before it gets the others
     FORGET = 30  # seconds after which a photo isn't made that no screen asked for again
     AGAIN = 600  # seconds until one that couldn't be read is tried again
+    VIDEOS = 2  # at once. Their pictures take longer, so they wait until all photos are done.
     BROKEN = -1.0  # instead of its width divided by its height. 0 is for one that isn't there yet.
 
-    def __init__(self, cache, slots):
-        self.cache, self.slots = cache, slots
+    def __init__(self, cache, slots, previews):
+        self.cache, self.slots, self.previews = cache, slots, previews
         self.lock = threading.Lock()  # for the file
         self.changed = threading.Condition()  # for the rest
-        self.wanted = OrderedDict()  # key: [path, when it was last asked for]
+        self.wanted, self.videos = OrderedDict(), OrderedDict()  # key: [path, when it was last asked for]
         self.making, self.failed = set(), {}  # failed: key: when
-        self.workers = 0
+        self.workers = self.video_workers = 0
         self.open()
 
     def open(self):
@@ -1926,14 +1933,18 @@ class Tiles:
         return max(1, int(size * min(1, ratio) + 0.5)), max(1, int(size * min(1, 1 / ratio) + 0.5))
 
     def make(self, path):
-        """Makes the copy of one photo, if it is missing."""
+        """Makes the copy of one photo or video, if it is missing."""
         info = path.stat()
         version = f"{info.st_mtime_ns}-{info.st_size}"
         key = self.key(path, version)
         if self.read([key], True):
             return
+        is_video = path.suffix.lower() in VIDEO_EXTENSIONS
+        picture = self.previews.get(path, False) if is_video else None
+        if is_video and not picture:
+            raise ValueError("the video can't be read")
         with self.cache.resizing_one():
-            copy = self.cache.read(copy_name(path, version, GRID_SIZES[0]))  # much quicker than the photo itself
+            copy = picture or self.cache.read(copy_name(path, version, GRID_SIZES[0]))  # much quicker than the photo itself
             with Image.open(io.BytesIO(copy) if copy else path) as img:
                 width, height = img.size
                 if img.getexif().get(0x0112, 1) in (5, 6, 7, 8):
@@ -1945,22 +1956,32 @@ class Tiles:
             tile.save(buffer, "JPEG", quality=82)
             self.write(key, ratio, buffer.getvalue(), smallest.tobytes())
 
-    def work(self):
+    def work(self, on_videos):
+        queue = self.videos if on_videos else self.wanted
         while True:
             with self.changed:
+                if on_videos:
+                    self.changed.wait_for(lambda: not self.wanted and not self.workers)
                 now, key = time.monotonic(), None
-                while self.wanted and key is None:
-                    key, (path, asked) = self.wanted.popitem(last=False)
+                while queue and key is None:
+                    key, (path, asked) = queue.popitem(last=False)
                     if now - asked > self.FORGET:
                         key = None
                 if key is None:
-                    self.workers -= 1
+                    if on_videos:
+                        self.video_workers -= 1
+                    else:
+                        self.workers -= 1
+                        self.changed.notify_all()
                     return
                 self.making.add(key)
             failed = False
             try:
-                with self.slots:
-                    self.make(path)
+                if on_videos:
+                    self.make(path)  # reading videos has a limit of its own
+                else:
+                    with self.slots:
+                        self.make(path)
             except Exception as error:
                 failed = True
                 print(f"Skipping {path} on the picture wall: {error}")
@@ -1971,19 +1992,26 @@ class Tiles:
                 self.changed.notify_all()
 
     def ask(self, paths):
-        """Has the copies of these photos made in the background, {key: path}. Waits a moment for them."""
-        now = time.monotonic()
+        """Has the copies of these files made in the background, {key: path}. Waits a moment for those of photos."""
+        now, photos = time.monotonic(), []
         with self.changed:
             for key, path in paths.items():
-                if key in self.wanted:
-                    self.wanted[key][1] = now
+                is_video = path.suffix.lower() in VIDEO_EXTENSIONS
+                queue = self.videos if is_video else self.wanted
+                if key in queue:
+                    queue[key][1] = now
                 elif key not in self.making:
-                    self.wanted[key] = [path, now]
+                    queue[key] = [path, now]
+                if not is_video:
+                    photos.append(key)
             # One place stays free, so that large photos don't have to wait for all of these
             while self.wanted and self.workers < max(1, self.slots.limit - 1):
                 self.workers += 1
-                threading.Thread(target=self.work, daemon=True).start()
-            self.changed.wait_for(lambda: not any(key in self.wanted or key in self.making for key in paths), self.WAIT)
+                threading.Thread(target=self.work, args=(False,), daemon=True).start()
+            while self.videos and self.video_workers < self.VIDEOS:
+                self.video_workers += 1
+                threading.Thread(target=self.work, args=(True,), daemon=True).start()
+            self.changed.wait_for(lambda: not any(key in self.wanted or key in self.making for key in photos), self.WAIT)
 
     def sheet(self, paths, size, columns):
         """One image with a square place of this size for each photo, and before it the ratio of each. Paths can be None."""
@@ -2109,7 +2137,7 @@ def byte_range(header, size):
     return start, end - start + 1
 
 
-BOOLEANS = ("galleryNames", "favoritesFlat", "destructive", "defaultOnly", "fullscreenOnTap", "keepAwake", "gridWideCells", "imageZoom", "imagePan", "imageFill", "showAlbumName")
+BOOLEANS = ("galleryNames", "favoritesFlat", "destructive", "defaultOnly", "fullscreenOnTap", "keepAwake", "gridWideCells", "imageZoom", "imagePan", "imageFill", "wallVideos", "wallMotion", "showAlbumName")
 NUMBERS = {"gridSpeed": (1, 500), "photoTime": (1, 3600), "fadeTime": (0, 5), "photosAtOnce": (1, 40),
            "interval": (1, 3600), "transitionDuration": (0, 5), "gridInterval": (0.1, 5), "gridChangeCount": (1, 30),
            "gridColumns": (1, 20), "gridRows": (1, 20), "gridSize": (1, 22), "gallerySize": (2, 24), "wallSize": (10, 1500),
@@ -2262,7 +2290,8 @@ def convert_accent(old):
 # What a screen's own menu may change. It needs only the access token, not the admin password.
 QUICK_SETTINGS = ("transition", "gridSpeed", "photoTime", "fadeTime", "layout", "gridSize", "gridShape",
                   "imageZoom", "imagePan", "imageFill", "theme", "background", "accent",
-                  "borderSize", "gridWideCells", "defaultOnly", "gallerySize", "galleryNames", "wallSize", "favoritesFlat", "favoriteFilter")
+                  "borderSize", "gridWideCells", "defaultOnly", "gallerySize", "galleryNames", "wallSize", "wallVideos", "wallMotion",
+                  "favoritesFlat", "favoriteFilter")
 
 
 class Devices:
@@ -2314,7 +2343,7 @@ class Devices:
             newer = {k: known.pop(k) for k in (
                 "theme", "background", "borderSize", "gridWideCells", "gridSize", "gridShape",
                 "accentColor", "fullscreenOnTap", "keepAwake", "photoTime", "fadeTime", "photosAtOnce",
-                "gridSpeed", "accent", "transition", "defaultOnly", "openIn", "gallerySize", "galleryNames", "wallSize", "favoritesFlat", "favoriteFilter") if k in known}
+                "gridSpeed", "accent", "transition", "defaultOnly", "openIn", "gallerySize", "galleryNames", "wallSize", "wallVideos", "wallMotion", "favoritesFlat", "favoriteFilter") if k in known}
             if known.get("layout") == "quadview":
                 newer["layout"], known["layout"] = "quadview", "tripleview"
             for number, low, high in (("gridColumns", 1, 16), ("gridRows", 1, 16), ("gridChangeCount", 1, 10),
@@ -2451,8 +2480,8 @@ class Sessions:
 def make_handler(library, settings, cache, token, admin_password, config_path, devices, sessions, trash, videos):
     save_lock = threading.Lock()
     slots = Slots(settings["photosProcessed"])
-    tiles = Tiles(cache, slots)
     previews = Previews(cache)
+    tiles = Tiles(cache, slots, previews)
     link_key = secrets.token_bytes(32)  # for the links to videos, which end with the server
     LINK_LASTS = 6 * 3600  # seconds
 
@@ -2508,7 +2537,7 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                     "defaultSource": self.hint(name), "defaultVideoSource": self.hint(video_name),
                     "hasVideos": videos.has_any(shielded),
                     # For screens with a filter: when to check the photos they have loaded, and whether there are none
-                    "favoritesVersion": library.favorites.version if wanted else 0,
+                    "favoritesVersion": library.favorites.version + videos.favorites.version * bool(shown["wallVideos"]) if wanted else 0,
                     "noFavorites": bool(wanted) and not library.looking() and not library.playable_favorites(shielded, wanted)}
 
         @staticmethod
@@ -2534,10 +2563,30 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                     return text, self.config_for(client)["favoritesFlat"], self.wanted_on_page(client)
             return None
 
+        def on_wall(self, client):
+            """The photos and videos of the picture wall. The filter goes for both, unless it matches nothing at all."""
+            shielded, wanted = self.default_only(client), self.wanted(client)
+            photos = library.playing(shielded, wanted)
+            if not self.config_value(client, "wallVideos"):
+                return photos, []
+            if not wanted:
+                return photos, videos.on_wall(shielded)
+            clips = list(videos.playable_favorites(shielded, wanted))
+            if library.playable_favorites(shielded, wanted):
+                return photos, clips
+            if clips:
+                return [], clips
+            return photos, videos.on_wall(shielded) if photos else []  # nothing yet, while favorites are looked for
+
+        @staticmethod
+        def config_value(client, key):
+            return devices.settings(client).get(key, settings[key])
+
         def show_wall(self, client, known):
-            """The ids of all photos for the picture wall, 16 bytes each, after 4 that tell whether they are the same"""
-            ids = library.playing(self.default_only(client), self.wanted(client))
-            data = bytes.fromhex("".join(ids).replace("-", ""))
+            """The ids of all photos for the picture wall, and then of the videos, 16 bytes each. Before them are 4 bytes
+            that tell whether they are the same, and the number of videos."""
+            photos, clips = self.on_wall(client)
+            data = struct.pack("<I", len(clips)) + bytes.fromhex("".join(photos + clips).replace("-", ""))
             version = struct.pack("<I", zlib.crc32(data))
             self.send(version + (b"" if known == version.hex() else data), "application/octet-stream")
 
@@ -2548,7 +2597,7 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
             if size not in tiles.SIZES or type(columns) is not int or not 0 < columns <= 16:
                 raise ValueError("Expected a size and columns")
             shielded = self.default_only(client)
-            self.send(tiles.sheet([library.file(x, shielded) for x in photos], size, columns), "application/octet-stream")
+            self.send(tiles.sheet([library.file(x, shielded) or videos.file(x, shielded) for x in photos], size, columns), "application/octet-stream")
 
         def default_only(self, client):
             return library.has_shield() and devices.settings(client).get("defaultOnly", False)

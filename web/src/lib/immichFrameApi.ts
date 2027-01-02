@@ -198,6 +198,8 @@ export type ClientSettingsDto = {
     gallerySize?: number;
     galleryNames?: boolean;
     wallSize?: number;
+    wallVideos?: boolean;
+    wallMotion?: boolean; // it moves slowly by itself
     favoritesFlat?: boolean;
     favoriteTypes?: string[]; // those in use, up to seven, in their order
     favoriteFilter?: string[]; // this screen shows only these types, or everything if empty

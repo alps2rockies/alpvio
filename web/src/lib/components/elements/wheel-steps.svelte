@@ -17,22 +17,21 @@
 	let swiped = false;
 	let swipeTimer: number | undefined;
 
-	// With Control, the wheel changes the layout instead
+	// Only on a touchpad. The wheel of a mouse zooms, see PhotoViewer, and pinching changes the layout.
 	function onwheel(event: WheelEvent) {
 		if (event.ctrlKey || event.shiftKey || !event.deltaY || $slideshowWaits || $wheelTaken) return;
 		if ((event.target as Element | null)?.closest?.('[data-quick-settings]')) return;
-		if (!isMouseWheel(event)) {
-			window.clearTimeout(swipeTimer);
-			swipeTimer = window.setTimeout(() => {
-				swiped = false;
-				scrolled = 0;
-			}, SWIPE_END_MS);
-			scrolled += event.deltaY;
-			if (swiped || Math.abs(scrolled) < SWIPE) return;
-			swiped = true;
-		}
+		if (isMouseWheel(event)) return;
+		window.clearTimeout(swipeTimer);
+		swipeTimer = window.setTimeout(() => {
+			swiped = false;
+			scrolled = 0;
+		}, SWIPE_END_MS);
+		scrolled += event.deltaY;
+		if (swiped || Math.abs(scrolled) < SWIPE) return;
+		swiped = true;
 		if (busy) return;
-		if (event.deltaY > 0) next();
+		if (scrolled > 0) next();
 		else back();
 	}
 </script>

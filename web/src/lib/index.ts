@@ -127,8 +127,8 @@ export const getGalleryFolder = (id: string, videos = false, limit?: number): Pr
 export const getVideo = (id: string): Promise<VideoFormat & { url: string }> =>
 	deviceRequest(undefined, `/api/Video/${encodeURIComponent(id)}/Info`);
 
-/** The ids of all photos for the picture wall, or nothing if they are still those of this version */
-export async function getWall(known = ''): Promise<{ version: string; ids: string[] } | undefined> {
+/** The ids of all photos for the picture wall and of its videos, or nothing if they are still those of this version */
+export async function getWall(known = ''): Promise<{ version: string; ids: string[]; videos: Set<string> } | undefined> {
 	const query = new URLSearchParams({ clientIdentifier: get(clientIdentifierStore), known });
 	const res = await fetch(`/api/Wall?${query}`, { headers: { Authorization: 'Bearer ' + get(authSecretStore) } });
 	if (res.status === 401) throw new TokenNeeded('This screen needs the access token.');
@@ -143,9 +143,10 @@ export async function getWall(known = ''): Promise<{ version: string; ids: strin
 	const version = text(0, 4);
 	if (version === known) return;
 	const ids: string[] = [];
-	for (let at = 4; at < bytes.length; at += 16)
+	for (let at = 8; at < bytes.length; at += 16)
 		ids.push([[0, 4], [4, 6], [6, 8], [8, 10], [10, 16]].map(([from, to]) => text(at + from, at + to)).join('-'));
-	return { version, ids };
+	const videos = new DataView(bytes.buffer).getUint32(4, true);
+	return { version, ids, videos: new Set(videos ? ids.slice(-videos) : []) };
 }
 
 // Saves settings for this screen only. Returns the settings it should now use.
