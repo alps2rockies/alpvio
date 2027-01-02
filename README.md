@@ -197,8 +197,9 @@ never empties that folder.
 
 - **An open photo or video:** press Delete or the trash can at the top right. There is no question, and the next one of the folder follows.
   The picture crumples into a paper ball and flies into the trash can. Devices that can't draw that, or are too slow, show it shrink into the trash can.
-- **With the right mouse button or a finger,** on an open photo or video: hold it still anywhere on the picture for a moment, move to **Delete photo**, **Delete folder** or **Delete video** in the list and let go.
-  Only the folder asks first. They are below the types of [favorites](#favorites), or above them when the list opens above the mouse or your finger. You can also lift your finger first and then tap an entry.
+- **With the right mouse button or a finger,** on an open photo or video: hold it still anywhere on the picture for a moment, move to **Delete photo** or **Delete video** in the list and let go.
+  For the folder of a photo, there is **Delete folder** with a mouse. With a finger, hold **Delete photo** for 2 seconds: it fills with red, and letting go while it fills deletes nothing.
+  Only the folder asks first. The entries are below the types of [favorites](#favorites), or above them when the list opens above the mouse or your finger. You can also lift your finger first and then tap an entry.
 - **In the slideshow and on the picture wall:** hold the right mouse button on a photo or a video, move to **Delete photo** or **Delete video** and let go. It always asks first, and there is nothing for
   whole folders there. Undo shows for 3 seconds after a photo.
 - **In the gallery:** press the trash can at the top right of a photo, video or folder. With a mouse, it shows when you point at the
@@ -316,7 +317,7 @@ screen says so. Of the videos, only the Default video source shows. Without one,
 | Close | X, click, right click, Escape, or four clicks of the wheel out with Ctrl | Tap beside the photo, or on it while the buttons show. Tap with two fingers, or pinch together at normal size |
 | Mark as a [favorite](#favorites) | Symbol at the top, or F, J, P, S. Or hold the right button anywhere, move to a type and let go | Symbol at the top. Or hold a finger still on the photo for half a second, then move to a type and let go, or lift it and tap one |
 | Show the photo's folder and the one above it | "i" at the top, or I. They also show while you hold the right button | "i" at the bottom right |
-| [Delete](#delete-photos-and-videos) | Trash can, or Delete. Or hold the right button anywhere, and let go on Delete photo or Delete folder | Trash can. Or hold a finger on the photo, and choose Delete photo or Delete folder |
+| [Delete](#delete-photos-and-videos) | Trash can, or Delete. Or hold the right button anywhere, and let go on Delete photo or Delete folder | Trash can. Or hold a finger on the photo, and choose Delete photo. Hold that for 2 seconds for its folder |
 | Film strip, once it is on | Move the mouse to the bottom, then scroll with the wheel and click a photo | Shows with the buttons. Swipe it and tap a photo |
 
 - **Play,** in the middle, goes through the same photos and starts over at the end. Hold it for half a second to choose the transition (fade, slide,

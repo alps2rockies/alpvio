@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { mdiClose, mdiTrashCanOutline } from '@mdi/js';
+	import { DELETE_RED } from '$lib/constants/pinch';
 	import type { FavoriteType } from '$lib/constants/favorites';
 	import type { DeleteEntry } from '$lib/stores/viewer.store';
 	import { holdButton } from '$lib/hooks/holdButton';
@@ -16,11 +17,12 @@
 		alone?: boolean;
 		deletes?: DeleteEntry[];
 		ondelete?: (entry: DeleteEntry) => void;
+		onholddelete?: (entry: DeleteEntry) => void;
 		/** They come before the types */
 		deletesFirst?: boolean;
 	}
 	const NO_TYPE = 'rgb(115 115 115)';
-	let { types, current, onchoose, onhold, alone = false, deletes = [], ondelete, deletesFirst = false }: Props = $props();
+	let { types, current, onchoose, onhold, alone = false, deletes = [], ondelete, onholddelete, deletesFirst = false }: Props = $props();
 	const keepFocus = (event: MouseEvent) => event.preventDefault();
 </script>
 
@@ -40,10 +42,19 @@
 	{#if deletes.length}
 		<div class="deletes" class:first={deletesFirst}>
 			{#each deletes as entry, i (entry.text)}
-				<button type="button" data-delete={i} onmousedown={keepFocus} onclick={() => ondelete?.(entry)}>
+				<button
+					type="button"
+					data-delete={i}
+					class:fills={!!entry.onhold}
+					style:--hold-color={DELETE_RED}
+					onmousedown={keepFocus}
+					use:holdButton={entry.onhold && { color: DELETE_RED, onhold: () => onholddelete?.(entry), of: entry.text }}
+					onclick={() => ondelete?.(entry)}
+				>
 					<Icon path={mdiTrashCanOutline} size="1.3rem" ariaHidden />
 					{entry.text}
 				</button>
+				{#if entry.onhold}<p>Hold for the whole folder</p>{/if}
 			{/each}
 		</div>
 	{/if}
@@ -121,11 +132,15 @@
 		background: #b91c1c;
 		color: #fff;
 	}
+	/* The full red is for holding it */
+	.deletes button.fills:global(.pointed) {
+		background: rgb(185 28 28 / 45%);
+	}
 	@media (hover: hover) {
 		button:hover {
 			background: color-mix(in srgb, currentColor 14%, transparent);
 		}
-		.deletes button:hover {
+		.deletes button:not(.fills):hover {
 			background: #b91c1c;
 			color: #fff;
 		}

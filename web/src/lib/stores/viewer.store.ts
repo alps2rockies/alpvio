@@ -117,6 +117,8 @@ export type HeldOn = 'symbol' | 'picture' | 'finger';
 export interface DeleteEntry {
 	text: string;
 	action: () => void;
+	/** Holding it for 2 seconds is for the whole folder */
+	onhold?: () => void;
 }
 export const markChoice = writable<MarkChoice | undefined>(undefined);
 
