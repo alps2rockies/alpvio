@@ -5,7 +5,7 @@
 	import { folderToMark, markChoice, type DeleteEntry, type MarkChoice } from '$lib/stores/viewer.store';
 	import MarkMenu from '../gallery-page/mark-menu.svelte';
 
-	// The list of types that holding the symbol for favorites or the right button opens. That is still held then: letting go
+	// The list of types that holding the symbol for favorites, the right button or a finger on the picture opens. That is still held then: letting go
 	// on a type chooses it, and resting on one is for the folder.
 
 	let { at, mark, photo, video, onchoose, heldOn, deletes = [] }: MarkChoice = $props();
@@ -56,14 +56,17 @@
 	const under = ({ clientX, clientY }: MouseEvent) => document.elementFromPoint(clientX, clientY);
 
 	function onMove(event: PointerEvent) {
+		if (!event.isPrimary) return; // another finger
 		if (event.pointerType !== 'touch' && !event.buttons) return onEnd(event); // it was let go outside of the window
 		point(under(event)?.closest<HTMLElement>('#mark-choice :is([data-mark], [data-delete])') ?? undefined);
 	}
 
 	function onEnd(event: MouseEvent) {
 		if (event.type === 'mouseup' && event.button !== (heldOn === 'picture' ? 2 : 0)) return;
+		if (event instanceof PointerEvent && !event.isPrimary) return;
 		const row = pointed;
 		letGo();
+		endedAt = performance.now();
 		if (event.type === 'pointercancel') return;
 		if (row?.dataset.delete) return remove(deletes[Number(row.dataset.delete)]);
 		if (row) return choose(row.dataset.mark!);
@@ -73,6 +76,13 @@
 		const inList = target !== dialog && dialog.contains(target);
 		// It stays for a click if the symbol was let go at once
 		if (heldOn === 'picture' || !(onSymbol || inList)) close();
+	}
+
+	// Some browsers send a click after a long touch too, which must not close the list or press something in it
+	const CLICK_MS = 400;
+	let endedAt = -Infinity;
+	function onClickFirst(event: MouseEvent) {
+		if (heldOn === 'finger' && event.detail && performance.now() - endedAt < CLICK_MS) event.stopPropagation();
 	}
 
 	function letGo() {
@@ -96,9 +106,11 @@
 		// Below it, or above it if there is no room, or else beside it. It must not be on it, or letting go would choose something.
 		const below = at.bottom + GAP;
 		const above = at.top - GAP - height;
-		const top = below + height + GAP <= innerHeight ? below : above >= GAP ? above : Math.max(GAP, innerHeight - height - GAP);
-		const beside = top !== below && top !== above;
-		deletesFirst = top === above || (beside && at.top > innerHeight / 2);
+		const fits = { below: below + height + GAP <= innerHeight, above: above >= GAP };
+		const isAbove = fits.above && (heldOn === 'finger' || !fits.below); // the hand is below a finger
+		const top = isAbove ? above : fits.below ? below : Math.max(GAP, innerHeight - height - GAP);
+		const beside = !isAbove && !fits.below;
+		deletesFirst = isAbove || (beside && at.top > innerHeight / 2);
 		const right = at.right + GAP;
 		const wanted = !beside ? at.left + at.width / 2 - width / 2 : right + width + GAP <= innerWidth ? right : at.left - GAP - width;
 		const left = Math.max(GAP, Math.min(innerWidth - width - GAP, wanted));
@@ -117,6 +129,7 @@
 	data-quick-settings
 	aria-label="Types of favorites"
 	style={place}
+	onclickcapture={onClickFirst}
 	onclick={(event) => event.target === dialog && close()}
 	oncancel={(event) => {
 		event.preventDefault();

@@ -25,7 +25,7 @@
 	import { readable } from '$lib/hooks/readable';
 	import { galleryState, onStep } from '$lib/hooks/galleryHistory';
 	import { configStore } from '$lib/stores/config.store';
-	import { chosenFound, folderQuestionOpen, rightHeldAt, galleryAmong, galleryOpen, leftFullscreen, markChanged, markChoice, namesHeld, searchOpen, videoControls, videoPlace, videoPlaying, videosLeaving, viewedVideo, type ViewedVideo } from '$lib/stores/viewer.store';
+	import { chosenFound, folderQuestionOpen, rightHeldAt, galleryAmong, galleryOpen, leftFullscreen, markChanged, markChoice, namesHeld, searchOpen, videoControls, videoPlace, videoPlaying, videosLeaving, viewedVideo, type HeldOn, type ViewedVideo } from '$lib/stores/viewer.store';
 
 	const CONTROLS_MS = 2500; // without any movement of the mouse, or after a tap
 	const SKIP = 5; // seconds, with the arrow keys
@@ -189,13 +189,13 @@
 		}
 	}
 	// Holding the symbol opens the list of types, and so does holding the right button anywhere
-	function chooseMark(at = document.getElementById('favorite-video')?.getBoundingClientRect(), heldOn: 'symbol' | 'picture' = 'symbol') {
+	function chooseMark(at = document.getElementById('favorite-video')?.getBoundingClientRect(), heldOn: HeldOn = 'symbol') {
 		if (!$viewedVideo || !at || mark === undefined || $markChoice || $folderQuestionOpen) return;
 		const onchoose = (type: string) => {
 			showPart('top');
 			setMark(type);
 		};
-		const deletes = canDelete && heldOn === 'picture' ? [{ text: 'Delete video', action: remove }] : [];
+		const deletes = canDelete && heldOn !== 'symbol' ? [{ text: 'Delete video', action: remove }] : [];
 		$markChoice = { at, heldOn, mark, photo: $viewedVideo.id, video: true, onchoose, deletes };
 	}
 	$effect(() => {
@@ -249,7 +249,37 @@
 		);
 	}
 
+	// A finger that stays still on the video opens the list too, also on the button in the middle
+	const FINGER = 20; // in pixels, around its middle
+	const HOLD_MS = 500;
+	const HOLD_MOVE = 10; // in pixels
+	let finger: { x: number; y: number } | undefined; // while it may still open it
+	let fingerTimer: number | undefined;
+	let wasHeld = false; // so letting go is not a tap
+
+	function onFinger(event: PointerEvent) {
+		if (event.type === 'pointermove' && (!finger || Math.hypot(event.clientX - finger.x, event.clientY - finger.y) <= HOLD_MOVE)) return;
+		window.clearTimeout(fingerTimer);
+		finger = undefined;
+		if (event.type !== 'pointerdown') return;
+		wasHeld = false;
+		const target = event.target as Element;
+		if (event.pointerType !== 'touch' || !event.isPrimary || !target.closest('#video-player') || target.closest('input, a, button:not(#play-video)')) return;
+		const { clientX: x, clientY: y } = event;
+		finger = { x, y };
+		const open = () => {
+			if (!finger || !$viewedVideo) return;
+			if (mark === undefined) return void (fingerTimer = window.setTimeout(open, 100)); // the server hasn't told yet
+			finger = undefined;
+			chooseMark(new DOMRect(x - FINGER, y - FINGER, 2 * FINGER, 2 * FINGER), 'finger');
+			wasHeld = !!$markChoice;
+		};
+		fingerTimer = window.setTimeout(open, HOLD_MS);
+	}
+	onMount(() => () => window.clearTimeout(fingerTimer));
+
 	function onPointer(event: PointerEvent) {
+		onFinger(event);
 		if (event.type === 'pointerdown') onlyShows = event.pointerType === 'touch' && !(touch && shows('top'));
 		waitIdle();
 		if (event.pointerType === 'touch') {
@@ -297,7 +327,7 @@
 	let onlyShows = false; // a tap that brings the buttons back must not press the one that appears under it
 
 	function onTap(event: MouseEvent) {
-		if (!onlyShows || !event.detail) return; // or it is a key
+		if (!(onlyShows || wasHeld) || !event.detail) return; // or it is a key
 		event.preventDefault();
 		event.stopPropagation();
 	}
@@ -509,7 +539,7 @@
 	/>
 {/snippet}
 
-<svelte:window onpointermove={onPointer} onpointerdown={onPointer} />
+<svelte:window onpointermove={onPointer} onpointerdown={onPointer} onpointerup={onFinger} onpointercancel={onFinger} />
 
 <div
 	id="video-player"
@@ -702,6 +732,9 @@
 </div>
 
 <style>
+	#video-player {
+		touch-action: none; /* or sliding to an entry of the list would scroll */
+	}
 	#show-video-name[aria-pressed='true'] {
 		background: var(--video-accent-color);
 		color: var(--secondary-color);
