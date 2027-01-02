@@ -73,9 +73,10 @@ export interface GalleryFolder {
 	path: { id: string; name: string }[]; // from the top to this folder, without its source
 	from?: { id: string; name: string } | null; // its source
 	/** The cover is the id of a photo. The source is only there if another folder has the same name. A whole source can't be marked. */
-	folders: GalleryItem<{ count: number; cover: string; source?: string; whole: boolean }>[];
+	folders: GalleryItem<{ count: number; hidden: number; cover: string; source?: string; whole: boolean }>[];
 	photos: GalleryItem[];
-	total?: number; // of the photos in the favorites or found by a search, which can be more than are listed
+	filtered: boolean; // only what is marked with the types of "Show only" is listed and counted
+	total?: number; // of the photos in one list or found by a search, which can be more than are listed
 	totalFolders?: number; // the same for the folders that a search has found
 }
 
@@ -87,15 +88,12 @@ type GalleryItem<T = object> = T & {
 	video?: boolean; // it is a video, or a folder with videos. The gallery sets it.
 };
 
-export const FAVORITES = 'favorites'; // stands for the id of a folder
 
-// So does the text of a search after one of these. It looks through everything, or only through the favorites.
+// Stands for the id of a folder, with the text of a search after it
 const SEARCH = 'search:';
-const SEARCH_FAVORITES = 'search-favorites:';
-export const searchId = (text: string, inFavorites: boolean) => (inFavorites ? SEARCH_FAVORITES : SEARCH) + text;
-export const isSearch = (id: string) => id.startsWith(SEARCH) || searchesFavorites(id);
-export const searchesFavorites = (id: string) => id.startsWith(SEARCH_FAVORITES);
-export const searchText = (id: string) => (isSearch(id) ? id.slice(id.indexOf(':') + 1) : '');
+export const searchId = (text: string) => SEARCH + text;
+export const isSearch = (id: string) => id.startsWith(SEARCH);
+export const searchText = (id: string) => (isSearch(id) ? id.slice(SEARCH.length) : '');
 
 // The videos have folders and favorites of their own, which are used in the same way
 const kindOf = (videos: boolean): Record<string, string> => (videos ? { kind: 'videos' } : {});
@@ -113,6 +111,12 @@ export function markFavorites(folders: string[], photos: string[], mark: string,
 export const getTypesThere = async (videos = false): Promise<string[]> => {
 	await marking.catch(() => undefined);
 	return (await deviceRequest(undefined, '/api/Types', kindOf(videos))).types;
+};
+
+/** The ids of those of these folders and photos that the gallery still shows with the filter of this screen */
+export const stillShown = async (folders: string[], photos: string[], videos = false): Promise<string[]> => {
+	const left = await deviceRequest(JSON.stringify({ folders, photos, ...kindOf(videos) }), '/api/Playing');
+	return [...left.folders, ...left.photos];
 };
 
 /** Those of the photos that a slideshow with a filter still plays */
@@ -208,6 +212,7 @@ export interface PhotoAround {
 	folderId: string; // for the gallery, or empty at the top of a source
 	folderMark: string; // the type of favorite that the folder is, or empty
 	folderCount: number; // of the photos in it, also further inside
+	folderHidden: number; // how many of these the filter hides
 	folderNested: boolean; // some of them are in folders inside of it
 	parent: string; // the name of the folder above it, or empty at the top of a source
 	mark: string; // the type of favorite that it is, or empty
@@ -263,6 +268,7 @@ export const deletePhoto = async (id: string, version: string): Promise<{ id: st
 export interface DeletePlan {
 	id: string;
 	photos: number;
+	hidden: number; // how many of these the filter hides
 	folders: number; // inside of the chosen ones
 	others: number; // files that the app doesn't show
 	names: string[]; // of the first ones of those

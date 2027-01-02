@@ -274,13 +274,13 @@ The magnifying glass at the top left sets what this screen shows. A dot on it me
   - **A photo or video** opens over what is on screen. Closing it goes back there, however far you went with the arrows or how often you searched again: the slideshow goes on, a photo comes back, and a video goes on at the same second.
   - **A folder** opens in the gallery at its real place, and Back goes up from there.
   - **Enter or "Show all results"** opens all of them in the gallery, and also finds names shorter than 3 characters. Its tiles begin at up to 165 pixels wide at each search, whatever the size is elsewhere.
-  - It looks through all photo and video sources that are on, wherever you start it. On the favorites page, it only looks through favorites, there also with "Show only".
+  - It looks through all photo and video sources that are on, wherever you start it. While "Show only" is on, it only finds what that shows.
   - Capitals and accents make no difference. With several words, all of them have to be in the name.
   - The name of a [favorite](#favorites) type in use, such as Travel, also finds everything marked with it.
   - With the shield on, it only looks in the default photo source and the default video source. Each heading shows up to 5,000, and a message says how many there are.
   - The arrows of an open photo go through the photos that were found, and those of a video through the videos. You can mark both together, but not delete them together.
 - **The button left of the search box** is [the shield](#the-shield), which only shows the default source. It is red while it is off.
-- **Show only** has a switch for each type of [favorites](#favorites) that something in the sources of this screen has, in the slideshow, on the picture wall and on the favorites page. See [Filter by type](#filter-by-type).
+- **Show only** has a switch for each type of [favorites](#favorites) that something in the sources of this screen has, in the slideshow, on the picture wall and in the photo and video folders. **Everything marked** turns on all types at once. See [Filter by type](#filter-by-type).
 - **Include videos** mixes the videos into the [picture wall](#picture-wall). The switch is there on the wall, if there are [video folders](#photo-and-video-folders) to show.
 - **Deleted media** is there if there is something to [put back](#delete-photos-and-videos).
 
@@ -292,7 +292,7 @@ screen says so. Of the videos, only the Default video source shows. Without one,
 
 | | Mouse or keyboard | Touch |
 | --- | --- | --- |
-| **Turn it on** | Right click, the mouse's back button (not in the gallery), or Escape three times. In the gallery, Escape twice at the top of "Photo Folders" or "Video Folders", or in the favorites | Three quick taps in one place |
+| **Turn it on** | Right click, the mouse's back button (not in the gallery), or Escape three times. In the gallery, Escape twice at the top of "Photo Folders" or "Video Folders" | Three quick taps in one place |
 | **Turn it off** | Hold the left and right buttons together for 3 seconds, or Ctrl, Shift and the left button | Hold two fingers still for 3 seconds |
 
 - The button in the filter menu does both. A double click on the opening picture turns it on, and so does the address `/shield`.
@@ -418,11 +418,11 @@ Any screen with the access token can mark, and all screens share the marks.
   photos keep marks of their own, and their symbols don't change. Letting go early or moving your finger does nothing.
 - **Several:** [select them](#select-several), then press the symbol at the top right and choose a type or None.
 - **A whole source** can't be marked. Marks that an older version gave to one don't count anymore, but stay in `favorites.json`.
-- **Favorites** at the top right of the gallery, a heart on phones, shows only what is marked. **All photos** there also shows every photo inside of marked folders, up to 50,000, without the folders. Each screen
-  remembers which of the two it showed. With the shield on, only favorites from the default source show.
+- **Favorites** at the top right of the gallery, a heart on phones, turns **Everything marked** in the [filter menu](#filter-menu) on and off. Like there, it also goes for the slideshow and the picture wall of that screen.
+- **All photos** shows at the top of the folders while a filter is on. It lists every photo of the filter, also those inside of marked folders, up to 50,000, without the folders. Each screen remembers it.
 
 Files keep the types that you turn off, but these don't show. A mark belongs to the name and folder of a file. Moving or renaming it outside of Alpvio
-loses the mark, but deleting and putting it back keeps it. Videos have a favorites page of their own.
+loses the mark, but deleting and putting it back keeps it.
 
 Before you go back to an older version, copy `favorites.json`. The first mark you change there removes types that it doesn't know. The type Auto of an earlier version is now Transportation.
 
@@ -430,13 +430,13 @@ Before you go back to an older version, copy `favorites.json`. The first mark yo
 
 Turn on types in the [filter menu](#filter-menu) for one screen, or under "Show only" on the admin page. With all of them off, everything shows.
 
-- **The menu** only lists types that at least one photo has, or on the favorites page of the videos, one video. On a picture wall with videos, both count. Photos inside of marked folders count, and with the shield on, only the default source does.
+- **The menu** only lists types that at least one photo has, or in the video folders, one video. On a picture wall with videos, both count. Photos inside of marked folders count, and with the shield on, only the default source does.
   A type that is on without a match stays there with "None here" until you turn it off. The list is up to date each time you open the menu. The admin page always lists all types in use.
 - **The slideshow** plays the photos of these types and those inside of folders marked with them, each once before any repeats, unless a grid has more frames. Changes show at once on that screen,
   and within a minute on others. If nothing matches, all photos play, or all of the default source with the shield on.
-- **The favorites page** shows what is marked with these types. It has no switch for the type Favorite and ignores it. **Play** there starts the slideshow with these types,
-  or with all types if none is on.
-- The arrows in the large view stay within the filter. The folders of the gallery always show everything.
+- **The photo and video folders** show only what is marked with these types, what is inside of marked folders, and the folders with some of it. Their numbers count only that. What loses its mark gets
+  darker and stays until the folder is opened again. If nothing matches at all, everything shows. Deleting, marking or indexing a folder always means everything in it, and the first two questions say how much is hidden.
+- The arrows in the large view stay within the filter.
 
 ## Admin page
 
@@ -544,7 +544,7 @@ The admin page is the easiest way to change settings. They are stored in `/confi
 | `galleryNames` | `true` | Shows the names of folders and photos in the gallery |
 | `wallVideos` | `false` | Mixes the videos into the picture wall |
 | `wallMotion` | `false` | Ken Burns: the picture wall moves slowly by itself |
-| `favoritesFlat` | `false` | Shows all photos in the [favorites](#favorites), without their folders |
+| `favoritesFlat` | `false` | With a filter, lists [all its photos](#favorites) at the top of the gallery, without the folders |
 | `favoriteTypes` | `["favorite", "jewelry", "landscape", "transportation"]` | The one to seven [types of favorites](#favorites) in use, also `architecture`, `animals`, `events`, `food`, `macro`, `party`, `portraits`, `travel` and `shoes` (Fashion) |
 | `favoriteOrder` | `[]` | The order of the types, or the one above if empty. Types that are missing come last |
 | `favoriteFilter` | `[]` | The types that a screen [shows only](#filter-by-type), or everything if empty |

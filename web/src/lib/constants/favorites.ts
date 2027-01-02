@@ -60,11 +60,9 @@ const ALL: FavoriteType[] = [
 export const favoriteTypes = (inUse: string[] | undefined) =>
 	(inUse ?? ['favorite']).flatMap((id) => ALL.find((x) => x.id === id) ?? []);
 
-/**
- * The part of the filter that counts on the favorites page. Everything there is a favorite, so that type isn't
- * one of its switches. Without any other one on, it shows all types.
- */
-export const pageFilter = (filter: string[] | undefined) => (filter ?? []).filter((id) => id !== 'favorite');
+/** Whether the filter has all types in use, so that everything marked shows */
+export const isEverything = (filter: string[] | undefined, inUse: string[] | undefined) =>
+	favoriteTypes(inUse).every(({ id }) => filter?.includes(id));
 
 export const favoriteType = (id: string | undefined) => ALL.find((x) => x.id === id);
 

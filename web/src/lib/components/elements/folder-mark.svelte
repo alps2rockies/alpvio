@@ -15,6 +15,7 @@
 		id: string;
 		name: string;
 		count: number;
+		hidden: number; // by the filter
 		nested: boolean;
 		video: boolean;
 		before: string; // the type that it is
@@ -56,6 +57,7 @@
 				id: around.folderId,
 				name: around.folder,
 				count: around.folderCount,
+				hidden: around.folderHidden,
 				nested: around.folderNested,
 				video,
 				before,
@@ -126,6 +128,7 @@
 		<p>
 			It has {asking.count.toLocaleString()}
 			{asking.video ? 'video' : 'photo'}{asking.count === 1 ? '' : 's'}{asking.nested ? ', counting the folders inside it' : ''}.
+			{#if asking.hidden}“Show only” hides {asking.hidden.toLocaleString()} of them now, which count too.{/if}
 			{#if asking.now}
 				Those that you add later count too.
 			{:else}

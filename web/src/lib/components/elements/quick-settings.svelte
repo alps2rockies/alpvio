@@ -27,7 +27,7 @@
 	import { gridSpeeds, gridTiming, photoTime, slideFade } from '$lib/constants/timing';
 	import { shieldPending, shieldPressed, shieldProblem } from '$lib/stores/shield.store';
 	import { gridPhotoCount } from '$lib/stores/grid.store';
-	import { colorsTried, favoritesAgain, galleryAtTop, galleryBars, galleryOpen, holdingShield, inFavorites, leftFullscreen, menuButtonShown, namesHeld, viewedPhoto, viewedVideo, wallSize } from '$lib/stores/viewer.store';
+	import { colorsTried, galleryAtTop, galleryBars, galleryOpen, holdingShield, leftFullscreen, menuButtonShown, namesHeld, viewedPhoto, viewedVideo, wallSize } from '$lib/stores/viewer.store';
 	import { accentColors, accentNames } from '$lib/hooks/accent';
 	import { backgroundColors, backgrounds, inGallery } from '$lib/hooks/useTheme';
 	import { currentMode } from '$lib/modes';
@@ -388,7 +388,6 @@
 	// Each press also does what it always does, such as closing a photo. In the gallery, those that do don't count.
 	let escapes = 0;
 	let lastEscape = 0;
-	let inFavoritesFirst = false;
 
 	function countEscape() {
 		const now = performance.now();
@@ -398,10 +397,8 @@
 		}
 		escapes = now - lastEscape < ESCAPE_MS ? escapes + 1 : 1;
 		lastEscape = now;
-		if (escapes === 1) inFavoritesFirst = $galleryOpen && $inFavorites;
 		if (escapes < ($galleryOpen ? GALLERY_ESCAPES : ESCAPES) || !shieldReady()) return;
 		escapes = 0;
-		$favoritesAgain = inFavoritesFirst && !shield;
 		shieldOn();
 	}
 

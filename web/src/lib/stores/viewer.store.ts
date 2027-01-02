@@ -55,8 +55,8 @@ export const videoControls = writable(false);
 // Whether the controls over the gallery show
 export const galleryBars = writable(true);
 
-// Whether the gallery shows the favorites, so that the large view goes through those
-export const inFavorites = writable(false);
+// Whether the gallery shows all photos of its filter in one list, so that the large view goes through those
+export const oneListOpen = writable(false);
 
 // The id of the search whose results the gallery shows, or empty. The large view goes through those then.
 export const searchOpen = writable('');
@@ -121,11 +121,8 @@ export const removedPhotos = writable<ReadonlySet<string>>(new Set());
 // Full screen was ended with its button in the menu, so a tap doesn't bring it back
 export const leftFullscreen = writable(false);
 
-// Escape has nothing to close or to go up to in the gallery, or only from the favorites, so two quick presses turn on the shield
+// Escape has nothing to close or to go up to in the gallery, so two quick presses turn on the shield
 export const galleryAtTop = writable(false);
-
-// The first of those presses has left the favorites, so the gallery opens them again with the shield on
-export const favoritesAgain = writable(false);
 
 // Two fingers are held to turn off the shield, so they don't pinch until they are up
 export const holdingShield = writable(false);
