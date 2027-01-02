@@ -229,7 +229,7 @@ A question comes first for folders and selections. If a folder has files that th
 
 ## Everyday use
 
-With a mouse, buttons show when you come close to them. On a touch screen, tap to show them.
+With a mouse, buttons show when you come close to them. On a touch screen, tap to show them. In the grid and on the picture wall, tap the top edge, because a tap on a photo opens it.
 
 ### Modes
 
@@ -247,12 +247,13 @@ this order. The one of the current mode is filled. The videos only have one if t
 | Next or previous photos | Click at the right or left edge, arrow keys, two fingers on a touchpad (not in the grid) | Swipe left or right |
 | Pause and go on | Click in the middle, Space, Up or Down | Swipe up or down |
 | Fewer or more photos | Scroll wheel, up for fewer, also with Ctrl. Pinch on a touchpad | Pinch, apart for fewer |
-| Open a photo | Click it (not in single view) | Press and hold it (not in single view) |
+| Open a photo | Click it (not in single view) | Tap it in the grid. In the split views, press and hold it |
 | Mark a photo as a [favorite](#favorites) or [delete it](#delete-photos-and-videos) | Hold the right button on it, move to an entry of the list and let go. The slideshow waits meanwhile, and the photo has an outline | Open it first |
 | Open the [filter menu](#filter-menu) | Magnifying glass at the top left, or Alt | Magnifying glass |
 | Open another [mode](#modes) or the quick settings | Buttons at the top right | The same |
 
-- Tap once to show the symbols for back, pause and forward, except in the grid. A small pause symbol stays while the slideshow is paused.
+- In the grid, a tap opens the photo after about a third of a second, because three quick taps turn on [the shield](#the-shield). The buttons at the top show for 2 seconds after a tap along the top edge, a pinch, a hold, or closing a photo. While they show, a tap beside them opens the photo there.
+- In the other layouts, tap once to show the symbols for back, pause and forward. A small pause symbol stays while the slideshow is paused.
 - A long touch doesn't open the browser's own menu or select text, except in fields for text and on the admin page.
 - Begin swipes away from the edge of the screen, where the swipes of the system begin.
 - In the grid, forward changes all photos at once, and back returns up to 10 pages. A large grid with an empty cache can take a while to load.
@@ -312,7 +313,7 @@ screen says so. Of the videos, only the Default video source shows. Without one,
 | Next or previous photo of the folder, or of the favorites | Arrows at the sides, arrow keys, scroll wheel, Space for next | Swipe. Drag and keep your finger down to pass several |
 | Zoom, up to 8 times | Ctrl and scroll wheel, and without Ctrl once zoomed in, then drag | Pinch, or double tap a spot, then drag |
 | See all photos of the folder | Symbol with the small squares at the top | The same |
-| Close | X, click, right click, Escape, or four clicks of the wheel out with Ctrl | Tap beside the photo, or on it while the buttons show. Tap with two fingers, or pinch together at normal size |
+| Close | X, click, right click, Escape, or four clicks of the wheel out with Ctrl | Tap beside the photo, or tap it for the buttons and press X. Tap with two fingers, or pinch together at normal size |
 | Mark as a [favorite](#favorites) | Symbol at the top, or F, J, P, S. Or hold the right button anywhere, move to a type and let go | Symbol at the top. Or hold a finger still on the photo for half a second, then move to a type and let go, or lift it and tap one |
 | Show the photo's folder and the one above it | "i" at the top, or I. They also show while you hold the right button | "i" at the bottom right |
 | [Delete](#delete-photos-and-videos) | Trash can, or Delete. Or hold the right button anywhere, and let go on Delete photo or Delete folder | Trash can. Or hold a finger on the photo, and choose Delete photo. Hold that for 2 seconds for its folder |
@@ -328,6 +329,7 @@ screen says so. Of the videos, only the Default video source shows. Without one,
 - **The whole folder:** the symbol with the small squares shrinks the photo into its place among all photos that the arrows go through, by file name. Click or tap one to open it. The scroll
   wheel zooms at the mouse, and on a touch screen you pinch. The slider at the bottom right does it too. Drag to move, or use the arrow keys or two fingers on a touchpad. The photo you came from has a frame,
   and the same symbol, X, Escape or Back returns to it. A right click closes both. Large folders open with pictures of 60 pixels, and can be zoomed out to 10. Like the photo, it closes after 30 seconds without input.
+- On a touch screen, a tap on the photo shows or hides the buttons, and never closes it.
 - The names have no background. They are white over a dark spot of the picture and nearly black over a bright one, and follow a video or Ken Burns. The name of a video does the same.
 - While zoomed in, the first two-finger tap goes back to normal size. Zooming loads your original file, so it can take a moment to get sharp.
 - The slideshow waits meanwhile. Without input, the photo closes after 30 seconds, but not while it plays.
@@ -371,10 +373,11 @@ each time, with the same sources, shield and filter. The wall has no end: after 
 | To do this | Mouse or keyboard | Touch |
 | --- | --- | --- |
 | Move | Drag, arrow keys, or two fingers on a touchpad | Drag with one finger |
-| Change the size, 10 to 1500 pixels | Scroll wheel, + and -, or the slider at the bottom right | Pinch, or the slider after a tap |
-| Open a photo | Click it | Press and hold it |
+| Change the size, 10 to 1500 pixels | Scroll wheel, + and -, or the slider at the bottom right | Pinch, or the slider while the buttons show |
+| Open a photo | Click it | Tap it, or press and hold it |
 | Mark a photo or video as a [favorite](#favorites) or [delete it](#delete-photos-and-videos) | Hold the right button on it, move to an entry of the list and let go. The wall stands still meanwhile | Open it first |
 
+- On a touch screen, a tap opens a photo or video after about a third of a second, as in the grid. The buttons show after a tap along the top edge, after moving the wall or changing its size, and after closing a photo.
 - The size is that of the longer side of each frame. Each screen remembers it.
 - The quick settings have the picture size, frame shape, border size and fill. The last three are shared with the slideshow. Turn on Fill for a wall without empty space beside upright photos.
 - Borders get thinner together with small pictures.

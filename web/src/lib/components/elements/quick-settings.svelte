@@ -27,12 +27,13 @@
 	import { gridSpeeds, gridTiming, photoTime, slideFade } from '$lib/constants/timing';
 	import { shieldPending, shieldPressed, shieldProblem } from '$lib/stores/shield.store';
 	import { gridPhotoCount } from '$lib/stores/grid.store';
-	import { adminOpen, colorsTried, galleryAtTop, galleryBars, galleryOpen, holdingShield, menuButtonShown, namesHeld, rightHeldAt, rightPressedAt, viewedPhoto, viewedVideo, wallSize } from '$lib/stores/viewer.store';
+	import { adminOpen, colorsTried, galleryAtTop, galleryBars, galleryOpen, holdingShield, menuButtonShown, namesHeld, rightHeldAt, rightPressedAt, viewedPhoto, viewedVideo, wallOpen, wallSize } from '$lib/stores/viewer.store';
 	import { accentColors, accentNames } from '$lib/hooks/accent';
 	import { backgroundColors, backgrounds, inGallery } from '$lib/hooks/useTheme';
 	import { currentMode } from '$lib/modes';
 	import { opening, openingDone, openingShown } from '$lib/opening';
 	import { openAdminPage } from '$lib/hooks/galleryHistory';
+	import { NEXT_TAP_DISTANCE, NEXT_TAP_MS } from '$lib/constants/taps';
 	import { watchMouse } from '$lib/hooks/mouseOver';
 
 	const SAVE_DELAY_MS = 300;
@@ -50,8 +51,6 @@
 	const ABOVE_FINGER = 2; // rem, so that the finger doesn't cover the shield
 	const HOLD_MOVE = 10; // in pixels
 	const WHEEL_MOVE = 25; // pressing the wheel nudges the mouse
-	const NEXT_TAP_MS = 350; // between two taps, and the longest a tap can be
-	const NEXT_TAP_DISTANCE = 40;
 	const ESCAPES = 3; // that turn on the shield
 	const GALLERY_ESCAPES = 2; // where Escape doesn't go up to another folder first
 	const ESCAPE_MS = 500; // the longest time between two of them
@@ -60,6 +59,8 @@
 	const FADE_MS = 2250; // the same as in the style below
 	const RECHECK_MS = 500; // while a list or an error keeps it open
 	const LIST_OPEN_MS = 60000; // for browsers that don't say whether a list is open
+	const TOUCH_HOLD_MS = 500;
+	const CLOSED_BY_TOUCH_MS = 25000; // since the last touch. Without any for 30 seconds, a photo closes by itself.
 	const TAP_END_MS = 400; // a tap can still click this long after the finger is up
 
 	// Small steps for short times, larger ones up to an hour
@@ -170,6 +171,32 @@
 	function onWindowActivity(event: Event) {
 		if (isForMenu(event)) onActivity();
 	}
+
+	// In the grid and on the wall, a tap opens a photo. So the buttons also show after two fingers, after holding one still,
+	// after dragging the wall, and once a photo is closed.
+	let touch = { x: 0, y: 0, since: 0, fingers: 0 }; // the last one
+	const tapsOpen = () => !$viewedPhoto && !$viewedVideo && !$galleryOpen && !$adminOpen && ($wallOpen || isGrid);
+
+	function onTouchStart(event: PointerEvent) {
+		if (event.pointerType !== 'touch') return void (touch.since = -Infinity);
+		if (event.isPrimary) touch = { x: event.clientX, y: event.clientY, since: event.timeStamp, fingers: 1 };
+		else touch.fingers++;
+	}
+
+	function onTouchEnd(event: PointerEvent) {
+		if (event.pointerType !== 'touch' || open || !tapsOpen()) return;
+		const moved = Math.hypot(event.clientX - touch.x, event.clientY - touch.y) > HOLD_MOVE;
+		const held = !moved && event.timeStamp - touch.since >= TOUCH_HOLD_MS;
+		if (touch.fingers > 1 || held || (moved && $wallOpen)) onActivity();
+	}
+
+	let wasViewing = false;
+	$effect(() => {
+		const viewing = !!($viewedPhoto || $viewedVideo);
+		// Not when it closes by itself
+		if (wasViewing && !viewing && performance.now() - touch.since < CLOSED_BY_TOUCH_MS) untrack(() => tapsOpen() && onActivity());
+		wasViewing = viewing;
+	});
 
 	// Browsers report no mouse movement in an open list, so the menu waits for it
 	const canAskList = CSS.supports('selector(select:open)');
@@ -697,6 +724,8 @@
 		window.addEventListener('pointercancel', onPressEnd, true);
 		window.addEventListener('pointerdown', onPointerDown);
 		// Before the slideshow or the menu handle them
+		window.addEventListener('pointerdown', onTouchStart, true);
+		window.addEventListener('pointerup', onTouchEnd, true);
 		window.addEventListener('pointerdown', onTapStart, true);
 		window.addEventListener('pointerup', onTapEnd, true);
 		window.addEventListener('pointercancel', onTapCancel, true);
@@ -732,6 +761,8 @@
 			window.removeEventListener('pointercancel', onPressEnd, true);
 			window.clearTimeout(guardTimer);
 			window.removeEventListener('pointerdown', onPointerDown);
+			window.removeEventListener('pointerdown', onTouchStart, true);
+			window.removeEventListener('pointerup', onTouchEnd, true);
 			window.removeEventListener('pointerdown', onTapStart, true);
 			window.removeEventListener('pointerup', onTapEnd, true);
 			window.removeEventListener('pointercancel', onTapCancel, true);
