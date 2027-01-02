@@ -2,6 +2,7 @@
 import { defaults, type AssetTypeEnum, type ClientSettingsDto } from './immichFrameApi.js';
 import { authSecretStore, clientIdentifierStore } from '$lib/stores/persist.store';
 import type { VideoFormat } from '$lib/constants/video';
+import { galleryAmong, galleryOpen, searchOpen } from '$lib/stores/viewer.store';
 import { get } from 'svelte/store';
 
 export * from './immichFrameApi.js';
@@ -72,10 +73,14 @@ export const getDevice = (): Promise<{ name: string }> => deviceRequest();
 export interface GalleryFolder {
 	path: { id: string; name: string }[]; // from the top to this folder, without its source
 	from?: { id: string; name: string } | null; // its source
-	/** The cover is the id of a photo. The source is only there if another folder has the same name. */
-	folders: GalleryItem<{ count: number; cover: string; source?: string }>[];
+	/** The cover is the id of a photo. The source is only there if another folder has the same name. A whole source can't be marked. */
+	folders: GalleryItem<{ count: number; hidden: number; cover: string; source?: string; whole: boolean }>[];
 	photos: GalleryItem[];
-	total?: number; // of the photos in the favorites or found by a search, which can be more than are listed
+	filtered: boolean; // only what is marked with the types of "Show only" is listed and counted
+	whole?: boolean; // it was asked for in spite of the filter
+	inMarked?: boolean; // this folder or one above it is marked with a type of the filter
+	everywhere?: boolean; // what is marked in all folders, in one list
+	total?: number; // of the photos in that list or found by a search, which can be more than are listed
 	totalFolders?: number; // the same for the folders that a search has found
 }
 
@@ -87,15 +92,12 @@ type GalleryItem<T = object> = T & {
 	video?: boolean; // it is a video, or a folder with videos. The gallery sets it.
 };
 
-export const FAVORITES = 'favorites'; // stands for the id of a folder
 
-// So does the text of a search after one of these. It looks through everything, or only through the favorites.
+// Stands for the id of a folder, with the text of a search after it
 const SEARCH = 'search:';
-const SEARCH_FAVORITES = 'search-favorites:';
-export const searchId = (text: string, inFavorites: boolean) => (inFavorites ? SEARCH_FAVORITES : SEARCH) + text;
-export const isSearch = (id: string) => id.startsWith(SEARCH) || searchesFavorites(id);
-export const searchesFavorites = (id: string) => id.startsWith(SEARCH_FAVORITES);
-export const searchText = (id: string) => (isSearch(id) ? id.slice(id.indexOf(':') + 1) : '');
+export const searchId = (text: string) => SEARCH + text;
+export const isSearch = (id: string) => id.startsWith(SEARCH);
+export const searchText = (id: string) => (isSearch(id) ? id.slice(SEARCH.length) : '');
 
 // The videos have folders and favorites of their own, which are used in the same way
 const kindOf = (videos: boolean): Record<string, string> => (videos ? { kind: 'videos' } : {});
@@ -115,13 +117,19 @@ export const getTypesThere = async (videos = false): Promise<string[]> => {
 	return (await deviceRequest(undefined, '/api/Types', kindOf(videos))).types;
 };
 
+/** The ids of those of these folders and photos that the gallery still shows with the filter of this screen */
+export const stillShown = async (folders: string[], photos: string[], videos = false): Promise<string[]> => {
+	const left = await deviceRequest(JSON.stringify({ folders, photos, ...kindOf(videos) }), '/api/Playing');
+	return [...left.folders, ...left.photos];
+};
+
 /** Those of the photos that a slideshow with a filter still plays */
 export const stillPlaying = async (photos: string[]): Promise<Set<string>> =>
 	new Set((await deviceRequest(JSON.stringify({ photos }), '/api/Playing')).photos);
 
 /** Without an id, it is the top of the gallery. The limit is for a search, for its folders and its photos each. */
-export const getGalleryFolder = (id: string, videos = false, limit?: number): Promise<GalleryFolder> =>
-	deviceRequest(undefined, '/api/Gallery', { folder: id, ...kindOf(videos), ...(limit ? { limit: `${limit}` } : {}) });
+export const getGalleryFolder = (id: string, videos = false, limit?: number, whole?: string): Promise<GalleryFolder> =>
+	deviceRequest(undefined, '/api/Gallery', { folder: id, ...kindOf(videos), ...(limit ? { limit: `${limit}` } : {}), ...(whole ? { whole } : {}) });
 
 /** Its formats, and an address that needs no token, which ends after a few hours */
 export const getVideo = (id: string): Promise<VideoFormat & { url: string }> =>
@@ -206,6 +214,10 @@ export interface PhotoAround {
 	version: string; // changes when the file does
 	folder: string; // only its name
 	folderId: string; // for the gallery, or empty at the top of a source
+	folderMark: string; // the type of favorite that the folder is, or empty
+	folderCount: number; // of the photos in it, also further inside
+	folderHidden: number; // how many of these the filter hides
+	folderNested: boolean; // some of them are in folders inside of it
 	parent: string; // the name of the folder above it, or empty at the top of a source
 	mark: string; // the type of favorite that it is, or empty
 	name: string; // of the file
@@ -213,9 +225,31 @@ export interface PhotoAround {
 }
 
 /** Beside it in its folder, there only those that the filter shows, in the list of favorites, or in a search with this id */
+/** The kind of page in the gallery that is open, which decides what the filter hides in a folder */
+const pageOpen = () => (get(galleryOpen) && !get(searchOpen) ? get(galleryAmong) : '');
+
 export const getPhotoAround = async (id: string, among = 'folder', videos = false): Promise<PhotoAround> => {
-	const query = new URLSearchParams({ clientIdentifier: get(clientIdentifierStore), among, ...kindOf(videos) });
+	const query = new URLSearchParams({ clientIdentifier: get(clientIdentifierStore), among, page: pageOpen(), ...kindOf(videos) });
 	const res = await fetch(`/api/Asset/${encodeURIComponent(id)}/Beside?${query}`, {
+		headers: { Authorization: 'Bearer ' + get(authSecretStore) }
+	});
+	if (!res.ok) throw new Error(await res.text());
+	return res.json();
+};
+
+/** A part of the list that a photo is in */
+export interface PhotoList {
+	ids: string[];
+	from: number; // the place of the first one in the whole list, from 0
+	position: number; // of the photo that was asked for, from 1
+	count: number; // of the whole list
+}
+
+/** The same photos that getPhotoAround goes through. Without `from`, the photo is in the middle of them. At most 5000 at once. */
+export const getPhotoList = async (id: string, among: string, from?: number, count = 5000): Promise<PhotoList> => {
+	const query = new URLSearchParams({ clientIdentifier: get(clientIdentifierStore), among, count: String(count) });
+	if (from !== undefined) query.set('from', String(from));
+	const res = await fetch(`/api/Asset/${encodeURIComponent(id)}/List?${query}`, {
 		headers: { Authorization: 'Bearer ' + get(authSecretStore) }
 	});
 	if (!res.ok) throw new Error(await res.text());
@@ -260,13 +294,14 @@ export const deletePhoto = async (id: string, version: string): Promise<{ id: st
 export interface DeletePlan {
 	id: string;
 	photos: number;
+	hidden: number; // how many of these the filter hides
 	folders: number; // inside of the chosen ones
 	others: number; // files that the app doesn't show
 	names: string[]; // of the first ones of those
 }
 
 export const planDelete = async (folders: string[], photos: string[], videos = false): Promise<DeletePlan> =>
-	(await checkedAdminRequest('delete-many/plan', { folders, photos, ...kindOf(videos) })).json();
+	(await checkedAdminRequest('delete-many/plan', { folders, photos, page: pageOpen(), ...kindOf(videos) })).json();
 
 // Work on many files, which goes on in the server
 export interface Job {

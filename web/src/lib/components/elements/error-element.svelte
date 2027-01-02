@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import * as api from '$lib/index';
+	import { adminOpen } from '$lib/stores/viewer.store';
 	import { authSecretStore } from '$lib/stores/persist.store';
 
 	const LOOKING_MS = 2000;
@@ -32,7 +33,7 @@
 			} catch {
 				return; // the page reloads later anyway
 			}
-			if (before && (!looking || !problem)) return location.reload(); // there are photos now, or never will be
+			if (before && (!looking || !problem)) return $adminOpen ? undefined : location.reload(); // there are photos now, or never will be
 			if (looking) timer = window.setTimeout(check, LOOKING_MS);
 		};
 		check();

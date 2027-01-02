@@ -6,8 +6,7 @@
   "layout": "splitview",
   "gridSize": 5,
   "gridShape": "4:3",
-  "imageZoom": true,
-  "imagePan": false,
+  "kenBurns": true,
   "imageFill": false,
   "showAlbumName": false,
   "style": "none",
@@ -17,7 +16,6 @@
   "background": "blur",
   "borderSize": 2,
   "accent": "contrast",
-  "fullscreenOnTap": true,
   "keepAwake": true,
   "gridWideCells": true,
   "cacheLimit": 0

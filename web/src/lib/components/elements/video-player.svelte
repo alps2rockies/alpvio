@@ -15,7 +15,8 @@
 	import Mark from './mark.svelte';
 	import MarkFlight, { FLIGHT_MS } from './mark-flight.svelte';
 	import TrashCanIcon from './trash-can.svelte';
-	import { markLabel, nextMark, typeOfKey } from '$lib/constants/favorites';
+	import { HOLD_FOR_TYPES, markLabel, nextMark, typeOfKey } from '$lib/constants/favorites';
+	import { holdButton } from '$lib/hooks/holdButton';
 	import { isNear, isNearTop } from '$lib/constants/near';
 	import { canHear, canPlay, canSetVolume, lengthText, type VideoFormat } from '$lib/constants/video';
 	import { deleteVideo } from '$lib/hooks/deleteVideos';
@@ -24,9 +25,10 @@
 	import { readable } from '$lib/hooks/readable';
 	import { galleryState, onStep } from '$lib/hooks/galleryHistory';
 	import { configStore } from '$lib/stores/config.store';
-	import { chosenFound, galleryOpen, inFavorites, leftFullscreen, markChanged, namesHeld, searchOpen, videoControls, videoPlace, videoPlaying, videosLeaving, viewedVideo, type ViewedVideo } from '$lib/stores/viewer.store';
+	import { chosenFound, folderQuestionOpen, rightHeldAt, galleryAmong, galleryOpen, markChanged, markChoice, namesHeld, searchOpen, videoControls, videoPlace, videoPlaying, videosLeaving, viewedVideo, type HeldOn, type ViewedVideo } from '$lib/stores/viewer.store';
 
-	const CONTROLS_MS = 2500; // without any movement of the mouse, or after a tap
+	const CONTROLS_MS = 2500; // without any movement of the mouse
+	const TOUCH_CONTROLS_MS = 3500; // after a tap
 	const SKIP = 5; // seconds, with the arrow keys
 	const LOUDER = 0.1;
 	const BAR_KEYS = [' ', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'm']; // these show the bar
@@ -71,7 +73,7 @@
 		length = 0;
 		blocked = halted = false;
 		if (touch) showControls();
-		api.getPhotoAround(id, $chosenFound?.search || $searchOpen || ($inFavorites ? 'favorites' : 'folder'), true).then(
+		api.getPhotoAround(id, $chosenFound?.search || $searchOpen || ($galleryOpen ? $galleryAmong : 'filter'), true).then(
 			(found) => {
 				if (isOld(id)) return;
 				around = found;
@@ -187,6 +189,20 @@
 			say((err as Error).message);
 		}
 	}
+	// Holding the symbol opens the list of types, and so does holding the right button anywhere
+	function chooseMark(at = document.getElementById('favorite-video')?.getBoundingClientRect(), heldOn: HeldOn = 'symbol') {
+		if (!$viewedVideo || !at || mark === undefined || $markChoice || $folderQuestionOpen) return;
+		const onchoose = (type: string) => {
+			showPart('top');
+			setMark(type);
+		};
+		const deletes = canDelete && heldOn !== 'symbol' ? [{ text: 'Delete video', action: remove }] : [];
+		$markChoice = { at, heldOn, mark, photo: $viewedVideo.id, video: true, onchoose, deletes };
+	}
+	$effect(() => {
+		const at = $rightHeldAt;
+		if (at) untrack(() => chooseMark(at, 'picture'));
+	});
 	const changeMark = () => setMark(nextMark(mark ?? '', $configStore.favoriteTypes));
 
 	// On touch screens, a tap shows all controls for a moment. With a mouse, they show while it moves close
@@ -206,11 +222,11 @@
 	function hideLater() {
 		window.clearTimeout(controlsTimer);
 		controlsTimer = window.setTimeout(() => {
-			if (sliding) return hideLater();
+			if (sliding || $markChoice) return hideLater();
 			if (!touch && document.querySelector('#video-player :is(button, input):hover, #filter-button:hover')) return hideLater();
 			controls = moving = false;
 			keyed = undefined;
-		}, CONTROLS_MS);
+		}, touch ? TOUCH_CONTROLS_MS : CONTROLS_MS);
 	}
 
 	function showControls() {
@@ -234,7 +250,37 @@
 		);
 	}
 
+	// A finger that stays still on the video opens the list too, also on the button in the middle
+	const FINGER = 20; // in pixels, around its middle
+	const HOLD_MS = 500;
+	const HOLD_MOVE = 10; // in pixels
+	let finger: { x: number; y: number } | undefined; // while it may still open it
+	let fingerTimer: number | undefined;
+	let wasHeld = false; // so letting go is not a tap
+
+	function onFinger(event: PointerEvent) {
+		if (event.type === 'pointermove' && (!finger || Math.hypot(event.clientX - finger.x, event.clientY - finger.y) <= HOLD_MOVE)) return;
+		window.clearTimeout(fingerTimer);
+		finger = undefined;
+		if (event.type !== 'pointerdown') return;
+		wasHeld = false;
+		const target = event.target as Element;
+		if (event.pointerType !== 'touch' || !event.isPrimary || !target.closest('#video-player') || target.closest('input, a, button:not(#play-video)')) return;
+		const { clientX: x, clientY: y } = event;
+		finger = { x, y };
+		const open = () => {
+			if (!finger || !$viewedVideo) return;
+			if (mark === undefined) return void (fingerTimer = window.setTimeout(open, 100)); // the server hasn't told yet
+			finger = undefined;
+			chooseMark(new DOMRect(x - FINGER, y - FINGER, 2 * FINGER, 2 * FINGER), 'finger');
+			wasHeld = !!$markChoice;
+		};
+		fingerTimer = window.setTimeout(open, HOLD_MS);
+	}
+	onMount(() => () => window.clearTimeout(fingerTimer));
+
 	function onPointer(event: PointerEvent) {
+		onFinger(event);
 		if (event.type === 'pointerdown') onlyShows = event.pointerType === 'touch' && !(touch && shows('top'));
 		waitIdle();
 		if (event.pointerType === 'touch') {
@@ -282,7 +328,7 @@
 	let onlyShows = false; // a tap that brings the buttons back must not press the one that appears under it
 
 	function onTap(event: MouseEvent) {
-		if (!onlyShows || !event.detail) return; // or it is a key
+		if (!(onlyShows || wasHeld) || !event.detail) return; // or it is a key
 		event.preventDefault();
 		event.stopPropagation();
 	}
@@ -325,11 +371,9 @@
 	async function toggleFullscreen() {
 		try {
 			if (document.fullscreenElement) {
-				$leftFullscreen = true;
 				enteredFullscreen = false;
 				await document.exitFullscreen();
 			} else if (document.fullscreenEnabled) {
-				$leftFullscreen = false;
 				await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
 				enteredFullscreen = true;
 			} else (video as HTMLVideoElement & { webkitEnterFullscreen?: () => void }).webkitEnterFullscreen?.();
@@ -494,7 +538,7 @@
 	/>
 {/snippet}
 
-<svelte:window onpointermove={onPointer} onpointerdown={onPointer} />
+<svelte:window onpointermove={onPointer} onpointerdown={onPointer} onpointerup={onFinger} onpointercancel={onFinger} />
 
 <div
 	id="video-player"
@@ -569,10 +613,11 @@
 					type="button"
 					id="favorite-video"
 					data-shown
-					class="round small-on-phones size-11"
+					class="round small-on-phones relative size-11"
 					aria-label={markLabel(mark, $configStore.favoriteTypes)}
-					title={markLabel(mark, $configStore.favoriteTypes)}
+					title={touch ? undefined : `${markLabel(mark, $configStore.favoriteTypes)}. ${HOLD_FOR_TYPES}`}
 					onmousedown={keepFocus}
+					use:holdButton={{ opens: true, onhold: () => chooseMark(), of: $viewedVideo?.id }}
 					onclick={changeMark}
 				>
 					<Mark mark={flight ? flight.before : mark} size="1.5rem" given={given && !flight} arrived={!still} />
@@ -686,6 +731,9 @@
 </div>
 
 <style>
+	#video-player {
+		touch-action: none; /* or sliding to an entry of the list would scroll */
+	}
 	#show-video-name[aria-pressed='true'] {
 		background: var(--video-accent-color);
 		color: var(--secondary-color);

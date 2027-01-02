@@ -1,6 +1,7 @@
 <script lang="ts">
 	import '../app.css';
 	import { onMount } from 'svelte';
+	import { noTouchMenu } from '$lib/hooks/noTouchMenu';
 	import { useViewportHeight } from '$lib/hooks/useViewportHeight';
 
 	interface Props {
@@ -11,6 +12,7 @@
 
 	onMount(() => {
 		useViewportHeight();
+		return noTouchMenu();
 	});
 </script>
 

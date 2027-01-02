@@ -1,6 +1,6 @@
 import { pushState, replaceState } from '$app/navigation';
 import { page } from '$app/state';
-import { chosenFound, galleryOpen, videosOpen, viewedPhoto, viewedVideo, wallOpen } from '$lib/stores/viewer.store';
+import { adminOpen, chosenFound, folderViewOpen, galleryOpen, videosOpen, viewedPhoto, viewedVideo, wallOpen } from '$lib/stores/viewer.store';
 import { derived, get } from 'svelte/store';
 
 /*
@@ -8,6 +8,7 @@ import { derived, get } from 'svelte/store';
  * browser, and so does a photo that is open there. So all ways to go back lead one step up: the button
  * of the browser, the one on a mouse, and the gesture on Android. At the top, they stay there.
  * What was chosen from the list of names has an entry over the slideshow too, and so does a photo of the picture wall.
+ * The folder view of a photo has one too. Going back from it leads to the photo, which then gets its own again.
  */
 export interface Step {
 	id: string;
@@ -20,6 +21,7 @@ export interface GalleryState {
 	start?: string; // the favorite folder, or the one that a search has found, that the way to it begins with
 	trail?: Step[]; // the way to that search, which is the last one of them
 	photo?: boolean; // or a video
+	admin?: boolean; // the admin page is over all that
 }
 
 export const galleryState = () => page.state as GalleryState;
@@ -29,8 +31,8 @@ let steps: Promise<unknown> = Promise.resolve(); // one at a time, because the b
 
 const inTurn = (step: () => unknown) => (steps = steps.then(step));
 
-export const push = (state: GalleryState) =>
-	inTurn(() => pushState('', { gallery: (galleryState().gallery ?? 0) + 1, ...state } as App.PageState));
+export const push = (state: GalleryState, address = '') =>
+	inTurn(() => pushState(address, { gallery: (galleryState().gallery ?? 0) + 1, ...state } as App.PageState));
 
 const pop = (entries: number) => (entries < 1 ? undefined : travel(-entries));
 
@@ -60,6 +62,17 @@ export const goBackTo = (entry: number) => inTurn(() => pop((galleryState().gall
 /** Undoes a step back that has left the first entry of the gallery. A new entry could be skipped by the browser. */
 export const stayInGallery = () => inTurn(() => (galleryState().gallery ? undefined : travel(1)));
 
+/** Opens the admin page over everything else. With its address, so that it stays when the page is loaded again. */
+export async function openAdminPage() {
+	await settled();
+	if (get(adminOpen)) return;
+	const { folder, start, trail, photo } = galleryState();
+	adminOpen.set(true);
+	return push({ folder, start, trail, photo, admin: true }, '/admin#this-screen');
+}
+
+export const stepForward = () => inTurn(() => travel(1));
+
 /** Calls it after each step back or forward, once the new state is known */
 export function onStep(action: () => void) {
 	const listener = () => window.setTimeout(action);
@@ -79,7 +92,7 @@ function returnFromFound() {
 
 function keepPhotoEntry() {
 	const { folder, start, trail, photo, gallery = 0 } = galleryState();
-	const needed = isViewing() && (get(galleryOpen) || get(wallOpen) || !!get(chosenFound));
+	const needed = isViewing() && (get(galleryOpen) || get(wallOpen) || get(folderViewOpen) || !!get(chosenFound));
 	if (needed && !photo) pushState('', { gallery: gallery + 1, folder, start, trail, photo: true } as App.PageState);
 	else if (photo && !needed) return pop(1);
 }
@@ -93,11 +106,13 @@ export function followGallery() {
 			if (!open && wasOpen) videosOpen.set(false); // it opens with the photos again
 			wasOpen = open;
 		}),
-		derived([viewedPhoto, viewedVideo], (viewed) => viewed).subscribe(() => {
+		derived([viewedPhoto, viewedVideo, folderViewOpen], (viewed) => viewed).subscribe(() => {
 			// Once one has made way for another one. Both of them have the same entry then.
 			queueMicrotask(returnFromFound);
 			inTurn(keepPhotoEntry);
 		})
 	];
+	// The forward button of the browser doesn't open it again
+	stops.push(onStep(() => galleryState().admin && !get(adminOpen) && inTurn(() => travel(-1))));
 	return () => stops.forEach((stop) => stop());
 }

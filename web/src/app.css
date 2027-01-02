@@ -117,11 +117,19 @@ button.catching {
 */
 @media (pointer: coarse) and (max-width: 599px), (pointer: coarse) and (max-height: 599px) {
 	.small-on-phones {
-		--phone-size: 0.3333; /* of the usual size */
+		--phone-size: 0.6; /* of the usual size: as large as the search button and the "i", 2.1rem */
 		transform: scale(var(--phone-size));
 	}
-	button.small-on-phones.catching {
-		scale: 2.7;
+	.small-on-phones.size-11 {
+		--phone-size: 0.7636;
+	}
+	/* The symbols at the top too: 1.4rem */
+	.small-on-phones.size-11 > svg {
+		width: 1.833rem;
+		height: 1.833rem;
+	}
+	.small-on-phones.size-11 > span {
+		font-size: 1.833rem !important; /* of a favorite that was just given */
 	}
 	button.small-on-phones::before {
 		content: '';
@@ -208,10 +216,51 @@ img.icon-weather {
 	order: 1;
 }
 
+/* See noTouchMenu */
+html[data-touch] {
+	-webkit-touch-callout: none;
+	-webkit-user-select: none;
+	user-select: none;
+}
+html[data-touch] :is(input, textarea) {
+	-webkit-touch-callout: default;
+	-webkit-user-select: text;
+	user-select: text;
+}
+/* Then there is no picture under the finger that a browser could offer its menu for */
+html[data-touch] #gallery .cell img {
+	pointer-events: none;
+}
+
 /* A long press opens the photo, instead of the browser's own menu or a text selection */
 [data-photo],
 [data-video] {
 	-webkit-touch-callout: none;
 	-webkit-user-select: none;
 	user-select: none;
+}
+
+/* Fills behind the symbol of a button that is held down, see holdButton. A click is shorter than the wait before it. */
+.hold-button {
+	-webkit-touch-callout: none;
+	-webkit-user-select: none;
+	user-select: none;
+}
+.held-down {
+	isolation: isolate;
+}
+.held-down::after {
+	position: absolute;
+	z-index: -1;
+	inset: var(--hold-inset, 0);
+	border-radius: var(--hold-radius, 50%);
+	transform-origin: var(--hold-origin, center);
+	background: var(--hold-color);
+	content: '';
+	animation: hold-fill 1.7s linear 0.3s both;
+}
+@keyframes hold-fill {
+	from {
+		scale: var(--hold-from, 0);
+	}
 }

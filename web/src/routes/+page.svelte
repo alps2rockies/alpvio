@@ -3,17 +3,19 @@
 	import { onMount, untrack } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 	import HomePage from '$lib/components/home-page/home-page.svelte';
+	import LayoutFade from '$lib/components/elements/layout-fade.svelte';
 	import GridPage from '$lib/components/grid-page/grid-page.svelte';
 	import GalleryPage from '$lib/components/gallery-page/gallery-page.svelte';
 	import WallPage from '$lib/components/wall-page/wall-page.svelte';
 	import PhotoViewer from '$lib/components/elements/photo-viewer.svelte';
+	import AdminPage from '$lib/components/elements/admin-page.svelte';
 	import VideoPlayer from '$lib/components/elements/video-player.svelte';
 	import TouchScreen from '$lib/components/elements/touch-screen.svelte';
 	import QuickSettings from '$lib/components/elements/quick-settings.svelte';
 	import TokenWarning from '$lib/components/elements/token-warning.svelte';
 	import { configStore } from '$lib/stores/config.store';
 	import { followGallery } from '$lib/hooks/galleryHistory';
-	import { colorsTried, galleryOpen, slideshowWaits, videosOpen, viewedVideo, wallOpen } from '$lib/stores/viewer.store';
+	import { adminOpen, adminReturns, colorsTried, galleryOpen, removedPhotos, slideshowWaits, videosOpen, viewedVideo, wallOpen } from '$lib/stores/viewer.store';
 	import { shieldPending } from '$lib/stores/shield.store';
 	import { clientIdentifierStore } from '$lib/stores/persist.store';
 	import { applyTheme, inGallery } from '$lib/hooks/useTheme';
@@ -28,7 +30,6 @@
 		'background',
 		'borderSize',
 		'accent',
-		'fullscreenOnTap',
 		'keepAwake',
 		'openIn',
 		'gallerySize',
@@ -44,8 +45,7 @@
 		'noFavorites',
 		'fadeTime',
 		'transition',
-		'imageZoom',
-		'imagePan',
+		'kenBurns',
 		'imageFill',
 		'gridSpeed',
 		'gridSize',
@@ -97,11 +97,32 @@
 		});
 	});
 
+	// Nothing changes behind the admin page until it closes. A key that gets here is for that page.
+	function onKey(event: KeyboardEvent) {
+		if (!$adminOpen) return;
+		event.stopImmediatePropagation();
+		document.getElementById('admin-page')?.focus();
+	}
+	// Already here, so that it comes before all others
+	window.addEventListener('keydown', onKey, true);
+
+	// Photos that were put back on the admin page can play again
+	$effect(() => {
+		if (!$adminReturns) return;
+		const removed = untrack(() => [...$removedPhotos]);
+		if (!removed.length) return;
+		api.stillPlaying(removed).then(
+			(back) => ($removedPhotos = new Set([...$removedPhotos].filter((id) => !back.has(id)))),
+			(err) => console.warn(err)
+		);
+	});
+
 	onMount(() => {
-		const timer = window.setInterval(checkConfig, CONFIG_CHECK_MS);
+		const timer = window.setInterval(() => $adminOpen || checkConfig(), CONFIG_CHECK_MS);
 		const stopFollowing = followGallery();
 		return () => {
 			window.clearInterval(timer);
+			window.removeEventListener('keydown', onKey, true);
 			stopFollowing();
 		};
 	});
@@ -110,6 +131,9 @@
 <svelte:head>
 	<title>Alpvio</title>
 </svelte:head>
+<!-- Out of reach for the Tab key and screen readers while the admin page is over it -->
+<div class="contents" inert={$adminOpen}>
+<LayoutFade />
 {#if $shieldPending === undefined}
 	{#key restartOn}
 		{#if isGrid}
@@ -142,4 +166,8 @@
 <TouchScreen />
 {#if $configStore.tokenMissing}
 	<TokenWarning />
+{/if}
+</div>
+{#if $adminOpen}
+	<AdminPage prepare={checkConfig} />
 {/if}

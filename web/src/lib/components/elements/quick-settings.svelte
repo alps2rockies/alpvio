@@ -27,18 +27,19 @@
 	import { gridSpeeds, gridTiming, photoTime, slideFade } from '$lib/constants/timing';
 	import { shieldPending, shieldPressed, shieldProblem } from '$lib/stores/shield.store';
 	import { gridPhotoCount } from '$lib/stores/grid.store';
-	import { colorsTried, favoritesAgain, galleryAtTop, galleryBars, galleryOpen, holdingShield, inFavorites, leftFullscreen, menuButtonShown, namesHeld, viewedPhoto, viewedVideo, wallSize } from '$lib/stores/viewer.store';
+	import { adminOpen, colorsTried, galleryAtTop, galleryBars, galleryOpen, holdingShield, menuButtonShown, namesHeld, rightHeldAt, rightPressedAt, viewedPhoto, viewedVideo, wallSize } from '$lib/stores/viewer.store';
 	import { accentColors, accentNames } from '$lib/hooks/accent';
 	import { backgroundColors, backgrounds, inGallery } from '$lib/hooks/useTheme';
 	import { currentMode } from '$lib/modes';
-	import { opening, openingShown } from '$lib/opening';
+	import { opening, openingDone, openingShown } from '$lib/opening';
+	import { openAdminPage } from '$lib/hooks/galleryHistory';
 	import { watchMouse } from '$lib/hooks/mouseOver';
 
 	const SAVE_DELAY_MS = 300;
 	const SHIELD_RETRY_MS = 3000;
 	const SHIELD_FLASH_MS = 1000;
 	const TAPS = 3; // in one place turn on the shield
-	const SHIELD_OFF_MS = 3000; // how long Ctrl, Shift and the left button turn it off
+	const SHIELD_OFF_MS = 3000; // how long Ctrl, Shift and the left button, or the button of the wheel, turn it off
 	const NAMES_AFTER_MS = 330; // of holding the right button on a large photo
 	const RING_AFTER_MS = 150; // a click shows nothing
 	const FINGERS_OFF_MS = 3000; // the same for two fingers
@@ -48,6 +49,7 @@
 	const RING_SIZE = 5.5; // in rem
 	const ABOVE_FINGER = 2; // rem, so that the finger doesn't cover the shield
 	const HOLD_MOVE = 10; // in pixels
+	const WHEEL_MOVE = 25; // pressing the wheel nudges the mouse
 	const NEXT_TAP_MS = 350; // between two taps, and the longest a tap can be
 	const NEXT_TAP_DISTANCE = 40;
 	const ESCAPES = 3; // that turn on the shield
@@ -191,6 +193,7 @@
 		const at = `${event.screenX},${event.screenY}`;
 		if (at === mouseAt) return;
 		mouseAt = at;
+		if (rightAt && !(event.buttons & 2)) endRightPress(); // it was let go outside of the window
 		onWindowActivity(event);
 	}
 
@@ -236,10 +239,9 @@
 	async function toggleFullscreen() {
 		try {
 			if (document.fullscreenElement) {
-				byButton = $leftFullscreen = true;
+				byButton = true;
 				await document.exitFullscreen();
 			} else {
-				$leftFullscreen = false;
 				await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
 			}
 			close();
@@ -388,7 +390,6 @@
 	// Each press also does what it always does, such as closing a photo. In the gallery, those that do don't count.
 	let escapes = 0;
 	let lastEscape = 0;
-	let inFavoritesFirst = false;
 
 	function countEscape() {
 		const now = performance.now();
@@ -398,45 +399,63 @@
 		}
 		escapes = now - lastEscape < ESCAPE_MS ? escapes + 1 : 1;
 		lastEscape = now;
-		if (escapes === 1) inFavoritesFirst = $galleryOpen && $inFavorites;
 		if (escapes < ($galleryOpen ? GALLERY_ESCAPES : ESCAPES) || !shieldReady()) return;
 		escapes = 0;
-		$favoritesAgain = inFavoritesFirst && !shield;
 		shieldOn();
 	}
 
 	function onEscape(event: KeyboardEvent) {
 		if (event.key !== 'Escape' || event.repeat || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
+		rightAt = undefined; // letting go does nothing more
 		countEscape();
 	}
 	// Already here, because the filter menu keeps the key from listeners that are added after its own
 	window.addEventListener('keydown', onEscape, true);
 
-	// On a large photo or a video, a right click goes back to the slideshow or the gallery, and holding the button shows
-	// the names of its folders, or that of the video. Browsers send contextmenu when it is pressed or only when it is released.
+	// On a large photo or a video, a right click goes back to the slideshow or the gallery, and holding the button opens
+	// the list of types there and shows the names of its folders, or that of the video. Browsers send contextmenu when it is pressed or only when it is released.
 	let onPhoto = false; // where the last press of the right button was
 	let namesTimer: number | undefined;
 
+	// In the slideshow and on the wall, holding it opens the list too. A click turns on the shield when it is let go, also a
+	// slow one. Once the mouse has moved, it was for the list.
+	let onScreen = false;
+	let rightAt: { x: number; y: number } | undefined; // while it is down
+	let rightWasHeld = false;
+
 	function onRightPress(event: PointerEvent) {
 		endRightPress();
-		onPhoto = !!($viewedPhoto || $viewedVideo) && event.pointerType !== 'touch' && event.button === 2;
-		if (!onPhoto || (event.target as Element).closest('[data-quick-settings], input')) return (onPhoto = false);
+		onPhoto = onScreen = rightWasHeld = false;
+		const { clientX: x, clientY: y } = event;
+		if (event.pointerType === 'touch' || event.button !== 2 || (event.target as Element).closest('[data-quick-settings], input')) return;
+		onPhoto = !!($viewedPhoto || $viewedVideo);
+		onScreen = !onPhoto && !$galleryOpen && !$adminOpen;
+		if (!onPhoto && !onScreen) return;
+		rightAt = { x, y };
+		if (onScreen) $rightPressedAt = new DOMRect(x, y);
 		namesTimer = window.setTimeout(() => {
 			namesTimer = undefined;
-			$namesHeld = !!$viewedPhoto || !!$viewedVideo;
+			rightWasHeld = true;
+			$namesHeld = onPhoto;
+			$rightHeldAt = new DOMRect(x, y);
 		}, NAMES_AFTER_MS);
 	}
 
 	function onRightRelease(event: PointerEvent) {
 		if (event.button !== 2) return;
-		if (namesTimer) $viewedPhoto = $viewedVideo = undefined; // it was a click
+		const from = rightAt;
+		if (onPhoto && namesTimer) $viewedPhoto = $viewedVideo = undefined; // it was a click
 		endRightPress();
+		if (!onScreen || !from || !shieldReady()) return;
+		if (Math.hypot(event.clientX - from.x, event.clientY - from.y) <= HOLD_MOVE) shieldOn(insideScreen(event.clientX, event.clientY));
 	}
 
 	function endRightPress() {
 		window.clearTimeout(namesTimer);
 		namesTimer = undefined;
+		rightAt = undefined;
 		$namesHeld = false;
+		$rightHeldAt = $rightPressedAt = undefined;
 	}
 
 	// A long press on a touch screen sends a contextmenu event too, but opens a photo
@@ -445,6 +464,11 @@
 	function onContextMenu(event: MouseEvent) {
 		if (offPress) return event.preventDefault(); // on a Mac, Control and a click
 		if (onPhoto) return event.preventDefault();
+		if (onScreen) {
+			// Without a shield, a click opens the menu of the browser, where that comes after letting go
+			if (rightAt || rightWasHeld || shieldReady()) event.preventDefault();
+			return;
+		}
 		const isRight = rightPress;
 		rightPress = false;
 		if (!isRight || !($viewedPhoto || $viewedVideo || shieldReady())) return;
@@ -470,6 +494,7 @@
 	let onSplash = false;
 
 	function onMouseDown(event: MouseEvent) {
+		if (event.button === WHEEL_BUTTON && wheelHeld) return event.preventDefault(); // or the browser would start to scroll
 		if (event.button !== 0 || byTouch) return;
 		if (offPress) return event.preventDefault(); // or Shift would select text
 		if (event.detail === 1) onSplash = !!document.getElementById('logo') && !(event.target as Element).closest('#opening-modes');
@@ -491,7 +516,8 @@
 	let byTouch = false; // the last press
 	let ignoreClick = false; // of the second tap, which can land on a symbol that the first one made appear
 
-	// Holding Ctrl, Shift and the left button turns the shield off, and does nothing else. So does holding two fingers.
+	// Holding Ctrl, Shift and the left button turns the shield off, and does nothing else. So does holding the button of
+	// the wheel, or two fingers.
 	type Points = Map<number, { x: number; y: number }>; // by the id of the pointer
 	let offPress: { from: Points; timer: number } | undefined;
 	const fingers: Points = new Map();
@@ -499,13 +525,16 @@
 	function onOffPress(event: PointerEvent) {
 		stopOffPress();
 		offPress = undefined;
-		const forShield = event.pointerType === 'mouse' && event.button === 0 && event.ctrlKey && event.shiftKey;
+		wheelHeld = false;
+		const forWheel = event.pointerType === 'mouse' && event.button === WHEEL_BUTTON;
+		const forShield = forWheel || (event.pointerType === 'mouse' && event.button === 0 && event.ctrlKey && event.shiftKey);
 		const isTouch = event.pointerType === 'touch';
 		if (isTouch && event.isPrimary) onFingersUp(); // no other one is down, even if its end was missed
 		if ((event.target as Element).closest('[data-quick-settings], input')) return false;
 		const at = { x: event.clientX, y: event.clientY };
 		if (isTouch) fingers.set(event.pointerId, at);
 		if (!(forShield || (isTouch && fingers.size === 2)) || !shield || !shieldReady()) return false;
+		wheelHeld = forWheel;
 		if (!isTouch) startOffPress(new Map([[event.pointerId, at]]), at, SHIELD_OFF_MS, RING_AFTER_MS);
 		else {
 			if ($viewedPhoto || document.querySelector('[role="dialog"]')) return false;
@@ -515,6 +544,20 @@
 		}
 		return true;
 	}
+
+	const WHEEL_BUTTON = 1;
+	let wheelHeld = false; // with the shield on at first
+
+	// It turns easily while it is pressed, which would change the layout, zoom or scroll
+	function onHeldWheel(event: WheelEvent) {
+		if (!wheelHeld) return;
+		event.preventDefault();
+		event.stopImmediatePropagation();
+	}
+	// Already here, so that it comes before all others, which are added when they are mounted
+	window.addEventListener('wheel', onHeldWheel, { capture: true, passive: false });
+
+	const endWheelHold = () => (wheelHeld = false);
 
 	function startOffPress(from: Points, { x, y }: { x: number; y: number }, wait: number, ringAfter: number) {
 		const timer = window.setTimeout(() => {
@@ -567,7 +610,7 @@
 
 	function onOffMove(event: PointerEvent) {
 		const from = offPress?.from.get(event.pointerId);
-		const most = event.pointerType === 'touch' ? FINGERS_MOVE : HOLD_MOVE;
+		const most = event.pointerType === 'touch' ? FINGERS_MOVE : wheelHeld ? WHEEL_MOVE : HOLD_MOVE;
 		if (from && Math.hypot(event.clientX - from.x, event.clientY - from.y) > most) stopOffPress();
 	}
 
@@ -585,7 +628,7 @@
 		press = undefined;
 		byTouch = event.pointerType === 'touch';
 		rightPress = false;
-		if (onOffPress(event)) return (ignoreClick = true);
+		if (onOffPress(event)) return (ignoreClick = !wheelHeld); // the wheel sends no click
 		// On a Mac, Control and a click is a right click too
 		rightPress = event.pointerType !== 'touch' && (event.button === 2 || event.ctrlKey);
 		if (event.pointerType !== 'touch') return;
@@ -629,7 +672,9 @@
 	async function openAdmin(event: MouseEvent) {
 		event.preventDefault();
 		await save();
-		window.location.href = '/admin#this-screen';
+		await openingDone(); // or what opens after it would open over the admin page
+		close();
+		await openAdminPage();
 	}
 
 	onMount(() => {
@@ -660,6 +705,7 @@
 		for (const name of ends) window.addEventListener(name, stopOffPress, true);
 		for (const name of ends) window.addEventListener(name, onFingerUp, true);
 		window.addEventListener('keyup', onOffKey, true);
+		for (const name of [...ends, 'blur']) window.addEventListener(name, endWheelHold, true);
 		window.addEventListener('blur', stopOffPress);
 		window.addEventListener('blur', endRightPress);
 		window.addEventListener('click', onClick, true);
@@ -692,7 +738,9 @@
 			window.removeEventListener('pointermove', onOffMove, true);
 			for (const name of ends) window.removeEventListener(name, stopOffPress, true);
 			for (const name of ends) window.removeEventListener(name, onFingerUp, true);
+			window.removeEventListener('wheel', onHeldWheel, true);
 			window.removeEventListener('keyup', onOffKey, true);
+			for (const name of [...ends, 'blur']) window.removeEventListener(name, endWheelHold, true);
 			window.removeEventListener('blur', stopOffPress);
 			window.removeEventListener('blur', endRightPress);
 			stopOffPress();
@@ -711,7 +759,7 @@
 	});
 </script>
 
-{#snippet checkbox(key: 'imageZoom' | 'imagePan' | 'imageFill' | 'wallMotion', text: string, disabled = false)}
+{#snippet checkbox(key: 'kenBurns' | 'imageFill' | 'wallMotion' | 'gridWideCells', text: string, disabled = false)}
 	<label class="flex items-center gap-3" class:opacity-50={disabled}>
 		<input
 			class="size-5"
@@ -985,26 +1033,15 @@
 			</label>
 			{#if values.layout !== 'single'}{@render borderSizes()}{/if}
 			<div>
-				<div class="flex flex-wrap justify-between gap-3">
-					{@render checkbox('imageZoom', 'Zoom', !canMove(values))}
-					{@render checkbox('imagePan', 'Pan', !canMove(values))}
+				<div class="flex flex-wrap gap-6">
 					{@render checkbox('imageFill', 'Fill')}
+					{@render checkbox('kenBurns', 'Ken Burns', !canMove(values))}
+					{#if isGrid}{@render checkbox('gridWideCells', '2-Up')}{/if}
 				</div>
 				{#if !canMove(values)}
-					<p class="mt-1 text-sm opacity-75">Zoom and Pan are off at grid size 17 and up</p>
+					<p class="mt-1 text-sm opacity-75">Ken Burns is off at grid size 17 and up</p>
 				{/if}
 			</div>
-			{#if isGrid}
-				<label class="flex items-center gap-3">
-					<input
-						class="size-5"
-						type="checkbox"
-						checked={values.gridWideCells !== false}
-						onchange={(event) => change({ gridWideCells: event.currentTarget.checked })}
-					/>
-					Photos can take two frames
-				</label>
-			{/if}
 			{/if}
 
 			<p role="status" class="text-sm font-semibold empty:hidden">{message}</p>

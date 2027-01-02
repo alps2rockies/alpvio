@@ -55,7 +55,7 @@
 				{ title: 'Videos', icon: mdiFilmstrip, items: files[1] }
 			].filter((x) => x.items.length);
 			total = answers.reduce((sum, x) => sum + (x.total ?? 0) + (x.totalFolders ?? 0), 0);
-			message = total ? '' : `Nothing was found for “${api.searchText(wanted)}”.`;
+			message = total ? '' : `Nothing was found for “${api.searchText(wanted)}”.${answers.some((x) => x.filtered) ? ' “Show only” is on.' : ''}`;
 		} catch (err) {
 			if (current !== request) return;
 			groups = [];

@@ -32,6 +32,11 @@
 			{some(plan.photos, word)}{plan.folders ? `, also from ${some(plan.folders, 'folder')} inside,` : ''}
 			{plan.photos === 1 ? 'moves' : 'move'} to your folder for deleted media.
 		</p>
+		{#if plan.hidden}
+			<p class="font-semibold">
+				“Show only” hides {plan.hidden.toLocaleString()} of them now. {plan.hidden === 1 ? 'It is' : 'They are'} deleted too.
+			</p>
+		{/if}
 		{#if plan.others}
 			<p class="font-semibold">
 				There {plan.others === 1 ? 'is' : 'are'} also {some(plan.others, 'other file')} in there, which the app doesn't show:

@@ -28,8 +28,7 @@
 		showTagsDesc?: boolean;
 		showAlbumName?: boolean;
 		imageFill?: boolean;
-		imageZoom?: boolean;
-		imagePan?: boolean;
+		kenBurns?: boolean;
 		playAudio?: boolean;
 		onVideoWaiting?: () => void;
 		onVideoPlaying?: () => void;
@@ -49,8 +48,7 @@
 		showTagsDesc = true,
 		showAlbumName = true,
 		imageFill = false,
-		imageZoom = false,
-		imagePan = false,
+		kenBurns = false,
 		playAudio = false,
 		onVideoWaiting = () => {},
 		onVideoPlaying = () => {},
@@ -132,8 +130,7 @@
 							{showTagsDesc}
 							{showAlbumName}
 							{imageFill}
-							{imageZoom}
-							{imagePan}
+							{kenBurns}
 							{split}
 							{playAudio}
 							{onVideoWaiting}
@@ -148,7 +145,7 @@
 				<div
 					id="image_default"
 					data-photo={$configStore.layout === 'single' ? undefined : assets[0][1].id}
-					data-single-photo={$configStore.layout === 'single' ? assets[0][1].id : undefined}
+					data-single={assets[0][1].id}
 					class="relative grid h-dvh-safe w-screen"
 				>
 						<Asset
@@ -160,8 +157,7 @@
 							{showTagsDesc}
 							{showAlbumName}
 							{imageFill}
-							{imageZoom}
-							{imagePan}
+							{kenBurns}
 							{split}
 							{playAudio}
 							{onVideoWaiting}

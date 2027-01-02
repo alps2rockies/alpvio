@@ -1,13 +1,15 @@
 <script lang="ts" module>
-	export const FLIGHT_MS = 1100;
+	export const FLIGHT_MS = 1250;
 	const FORM_MS = 220;
 	const LEAVE_MS = 740; // until then it stays in the middle, where it splashes
+	const STEPS = 24; // of its way, which is a curve
 </script>
 
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { backOut } from 'svelte/easing';
 	import { scale } from 'svelte/transition';
+	import { curve } from '$lib/curve';
 	import Mark from './mark.svelte';
 
 	interface Props {
@@ -22,20 +24,25 @@
 	let box: HTMLElement;
 	let flight: Animation | undefined;
 
+	/** Down a little, around, and up into the button, like a check mark with a round corner */
+	function sweep(x: number, y: number, size: number): Keyframe[] {
+		const dip = 0.2 * window.innerHeight;
+		return Array.from({ length: STEPS + 1 }, (_, i) => {
+			const part = i / STEPS;
+			const at = curve(part, { x: 0, y: 0 }, { x: 0.15 * x, y: dip }, { x: 0.7 * x, y: dip }, { x, y });
+			return { translate: `${at.x}px ${at.y}px`, scale: 1 + (size - 1) * part ** 2 };
+		});
+	}
+
 	function fly() {
 		const symbol = box.querySelector<HTMLElement>('[data-symbol]')!;
 		const to = document.querySelector(`#${button} svg`)?.getBoundingClientRect();
 		const { left, top, width, height } = box.getBoundingClientRect();
-		const way = to && `${to.left + to.width / 2 - left - width / 2}px ${to.top + to.height / 2 - top - height / 2}px`;
 		flight = symbol.animate(
-			way
-				? [
-						{ scale: 1, translate: '0px 0px', easing: 'ease-out' },
-						{ scale: 1.12, translate: '0px 0px', offset: 0.2, easing: 'cubic-bezier(0.5, 0, 0.9, 0.6)' },
-						{ scale: to.width / width, translate: way }
-					]
+			to
+				? sweep(to.left + to.width / 2 - left - width / 2, to.top + to.height / 2 - top - height / 2, to.width / width)
 				: [{ opacity: 1 }, { opacity: 0 }],
-			{ duration: FLIGHT_MS - LEAVE_MS, fill: 'forwards' }
+			{ duration: FLIGHT_MS - LEAVE_MS, easing: 'cubic-bezier(0.4, 0.1, 0.75, 0.8)', fill: 'forwards' }
 		);
 		flight.onfinish = onland;
 	}

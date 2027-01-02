@@ -12,6 +12,9 @@ export interface ViewedPhoto {
 // The photo that is open over the slideshow, which waits meanwhile
 export const viewedPhoto = writable<ViewedPhoto | undefined>(undefined);
 
+// Whether it is small between all photos of its folder at the moment
+export const folderViewOpen = writable(false);
+
 // The play button on the large photo was pressed, so it goes on to the next one by itself
 export const playingPhotos = writable(false);
 
@@ -22,7 +25,7 @@ export const wallOpen = writable(false);
 export const wallSize = writable(0);
 
 // Finds the photo of the wall at a point, while it is open. It is one large image, so the page has no places for them.
-export const wallPhotos: { at?: (x: number, y: number) => ViewedPhoto | undefined } = {};
+export const wallPhotos: { at?: (x: number, y: number, held?: boolean) => ViewedPhoto | undefined } = {};
 
 // Whether the gallery is open over the slideshow
 export const galleryOpen = writable(false);
@@ -44,9 +47,19 @@ export const videoPlaying = writable(false);
 // Where that video is at the moment, while one is open
 export const videoPlace: { read?: () => Pick<ViewedVideo, 'at' | 'paused'> } = {};
 
+// Whether the admin page is over everything else, which waits and stays as it is
+export const adminOpen = writable(false);
+
+// How often it was closed. What can be done here may have changed there, such as deleting.
+export const adminReturns = writable(0);
+
+// The right button was pressed on this photo or video of the slideshow or the wall. Both wait then, until its list and the
+// question about deleting it are closed.
+export const pictureHeld = writable<ViewedPhoto | undefined>(undefined);
+
 export const slideshowWaits = derived(
-	[viewedPhoto, viewedVideo, galleryOpen, wallOpen],
-	([photo, video, gallery, wall]) => !!photo || !!video || gallery || wall
+	[viewedPhoto, viewedVideo, galleryOpen, wallOpen, adminOpen, pictureHeld],
+	([photo, video, gallery, wall, admin, held]) => !!photo || !!video || gallery || wall || admin || !!held
 );
 
 // Whether the controls over that video show. On touch screens, the symbol for the filter menu shows with them.
@@ -55,8 +68,9 @@ export const videoControls = writable(false);
 // Whether the controls over the gallery show
 export const galleryBars = writable(true);
 
-// Whether the gallery shows the favorites, so that the large view goes through those
-export const inFavorites = writable(false);
+// What the page of the gallery shows, so that the large view goes through the same: what is marked on that page,
+// what is marked in all folders, or a whole folder in spite of the filter
+export const galleryAmong = writable<'marked' | 'all' | 'folder'>('marked');
 
 // The id of the search whose results the gallery shows, or empty. The large view goes through those then.
 export const searchOpen = writable('');
@@ -82,11 +96,55 @@ export const fileWanted = writable<{ found: Found; search: string } | undefined>
 // returns to the photo or video that was open before it. The gallery or the slideshow behind it just stays.
 export const chosenFound = writable<{ search: string; back: () => void } | undefined>(undefined);
 
-// A photo that was made another type of favorite in the large view, or none
+// A photo that was made another type of favorite in the large view, or none. Or the folder of one.
 export const markChanged = writable<{ photo: string; mark: string } | undefined>(undefined);
+
+// The symbol for favorites is held, which opens the list of types at it. Choosing one marks what it is for, and holding one
+// is for the folder of that photo or video. A folder has no such `photo`.
+export interface MarkChoice {
+	at: DOMRect;
+	mark: string; // the type that it is
+	photo?: string;
+	video: boolean;
+	onchoose: (type: string) => void;
+	/** What still holds the button or finger down: letting go on a type chooses it. Letting go at once leaves the list of the symbol open. */
+	heldOn: HeldOn;
+	/** Below the types, or above them if the list is above the mouse */
+	deletes?: DeleteEntry[];
+}
+/** The symbol, or the picture with the right button or a finger */
+export type HeldOn = 'symbol' | 'picture' | 'finger';
+export interface DeleteEntry {
+	text: string;
+	action: () => void;
+	/** Holding it for 2 seconds is for the whole folder */
+	onhold?: () => void;
+}
+export const markChoice = writable<MarkChoice | undefined>(undefined);
+
+// The right button was pressed here in the slideshow or on the wall, and is still down
+export const rightPressedAt = writable<DOMRect | undefined>(undefined);
+
+// It is held here, also on a large photo or a video, which opens that list
+export const rightHeldAt = writable<DOMRect | undefined>(undefined);
+
+// A type was held in that list for the folder of this photo or video, which asks whether to mark it. Empty is for none.
+export const folderToMark = writable<{ photo: string; type: string; video: boolean } | undefined>(undefined);
+
+// From then on until that question is answered
+export const folderQuestionOpen = writable(false);
+
+// Something to say in that line, such as how a photo of the slideshow was marked
+export const toSay = writable('');
+
+// The line at the bottom that says so afterwards, with Undo, is there
+export const folderLineShown = writable(false);
 
 // The line at the bottom of the gallery with Undo or the progress is there
 export const undoLineShown = writable(false);
+
+// How far the film strip moves up what is at the bottom of a large photo, in rem
+export const stripLift = writable(0);
 
 // A photo that was just deleted with the trash can on its tile
 export const photoDeleted = writable<{ item: string; photo: string; count: number } | undefined>(undefined);
@@ -109,14 +167,8 @@ export const videosLeaving = writable<ReadonlySet<string>>(new Set());
 // Ids of photos deleted here, which the slideshow must not show again
 export const removedPhotos = writable<ReadonlySet<string>>(new Set());
 
-// Full screen was ended with its button in the menu, so a tap doesn't bring it back
-export const leftFullscreen = writable(false);
-
-// Escape has nothing to close or to go up to in the gallery, or only from the favorites, so two quick presses turn on the shield
+// Escape has nothing to close or to go up to in the gallery, so two quick presses turn on the shield
 export const galleryAtTop = writable(false);
-
-// The first of those presses has left the favorites, so the gallery opens them again with the shield on
-export const favoritesAgain = writable(false);
 
 // Two fingers are held to turn off the shield, so they don't pinch until they are up
 export const holdingShield = writable(false);

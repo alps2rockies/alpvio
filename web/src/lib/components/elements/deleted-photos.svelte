@@ -2,16 +2,16 @@
 	import * as api from '$lib/index';
 	import { flushSync, onMount, tick, untrack } from 'svelte';
 	import { fade } from 'svelte/transition';
-	import { mdiChevronDown, mdiChevronUp, mdiClose, mdiMagnify, mdiMovieOpenOutline, mdiShieldCheck, mdiShieldOutline } from '@mdi/js';
+	import { mdiChevronDown, mdiChevronUp, mdiClose, mdiHeartMultiple, mdiMagnify, mdiMovieOpenOutline, mdiShieldCheck, mdiShieldOutline } from '@mdi/js';
 	import Icon from './icon.svelte';
 	import SearchList from './search-list.svelte';
-	import { favoriteTypes, pageFilter } from '$lib/constants/favorites';
+	import { favoriteTypes, isEverything } from '$lib/constants/favorites';
 	import { isNear } from '$lib/constants/near';
 	import { goBackTo, settled } from '$lib/hooks/galleryHistory';
 	import { watchMouse } from '$lib/hooks/mouseOver';
 	import { configStore } from '$lib/stores/config.store';
 	import { shieldPending, shieldPressed, shieldProblem } from '$lib/stores/shield.store';
-	import { chosenFound, deleteProblem, deletingMany, fileJobRunning, fileWanted, folderWanted, galleryOpen, inFavorites, menuButtonShown, photoDeleted, removedPhotos, searchOpen, searchWanted, type Found, undoLineShown, videosLeaving, videosOpen, viewedPhoto, viewedVideo, wallOpen } from '$lib/stores/viewer.store';
+	import { adminReturns, chosenFound, deleteProblem, deletingMany, fileJobRunning, fileWanted, folderWanted, galleryOpen, menuButtonShown, photoDeleted, removedPhotos, searchOpen, searchWanted, type Found, stripLift, undoLineShown, videosLeaving, videosOpen, viewedPhoto, viewedVideo, wallOpen } from '$lib/stores/viewer.store';
 	import { forgetWaiting } from '$lib/hooks/deleteVideos';
 
 	interface Props {
@@ -58,30 +58,27 @@
 
 	const shield = $derived($shieldPending ?? !!$configStore.defaultOnly);
 	const hasShield = $derived(!!$configStore.defaultSource || shield);
-	// The folders of the gallery always show everything, and on the favorites page all photos are favorites
-	const inUse = $derived(favoriteTypes($configStore.favoriteTypes));
-	const amongFavorites = $derived($inFavorites || api.searchesFavorites($searchOpen));
-	const types = $derived(!$galleryOpen ? inUse : amongFavorites ? inUse.filter(({ id }) => id !== 'favorite') : []);
+	const types = $derived(favoriteTypes($configStore.favoriteTypes));
 	let wanted: string[] | undefined = $state.raw(); // the filter, until it is saved
 	const filter = $derived(wanted ?? $configStore.favoriteFilter ?? []);
-	const names = $derived(types.filter(({ id }) => filter.includes(id)).map(({ name }) => name).join(', '));
+	const everything = $derived(types.length > 1 && isEverything(filter, $configStore.favoriteTypes));
 
 	const forWall = $derived($wallOpen && !$galleryOpen && !!$configStore.hasVideos);
 	let videosWanted: boolean | undefined = $state(); // the switch for its videos, until it is saved
 
-	// Only the types that something here has are listed, and those that are on, so that they can be turned off
+	// Only the types that something here has are listed
 	const videosHere = $derived($galleryOpen && $videosOpen);
 	const bothHere = $derived(forWall && (videosWanted ?? !!$configStore.wallVideos)); // on the picture wall
 	const place = $derived(`${videosHere} ${bothHere} ${shield} ${$configStore.defaultSource} ${$configStore.defaultVideoSource}`);
 	let there: { place: string; types: string[] } | undefined = $state.raw();
-	let turnedOff: string[] = $state.raw([]); // these stay until the menu closes
 	const typesThere = $derived(there?.place === place ? there.types : undefined);
-	const listedTypes = $derived(
-		typesThere ? types.filter(({ id }) => typesThere.includes(id) || filter.includes(id) || turnedOff.includes(id)) : []
-	);
-	const noneHere = $derived(!filter.some((id) => typesThere?.includes(id)));
+	// Those that nothing here has filter nothing
+	const names = $derived(everything && typesThere?.length !== 0 ? 'Everything marked' : types.filter(({ id }) => filter.includes(id) && (typesThere?.includes(id) ?? true)).map(({ name }) => name).join(', '));
+	const listedTypes = $derived(types.filter(({ id }) => typesThere?.includes(id)));
 	const symbolVisible = $derived(symbol ?? ($menuButtonShown && ($galleryOpen || !mouseAway)));
 	let filterProblem = $state('');
+	let everywhereWanted: boolean | undefined = $state(); // until it is saved
+	const everywhere = $derived(everywhereWanted ?? !!$configStore.favoritesFlat);
 	let videosProblem = $state('');
 
 	// Asked for with the button already, so that the menu opens with the right list
@@ -105,7 +102,7 @@
 
 	// The box for searching. A list below it shows the first names that it finds, and the gallery all of them.
 	let text = $state('');
-	const searchLabel = $derived(amongFavorites ? 'Search favorites' : $configStore.hasVideos ? 'Search photos and videos' : 'Search photos and folders');
+	const searchLabel = $derived($configStore.hasVideos ? 'Search photos and videos' : 'Search photos and folders');
 	let focused = false;
 	let typing = $state(false); // something was typed, and the menu doesn't fade until the box is left
 	const LIVE_FROM = 3; // characters, from which on the list shows while typing
@@ -138,7 +135,7 @@
 
 	/** A photo or video opens over what is on screen, and a folder in the gallery, at its real place */
 	async function choose(found: Found) {
-		const search = api.searchId(listed, amongFavorites);
+		const search = api.searchId(listed);
 		close();
 		if (!found.folder) return ($fileWanted = { found, search });
 		await closeViewed();
@@ -190,8 +187,31 @@
 	async function toggleType(type: string) {
 		onActivity();
 		filterProblem = '';
-		if (filter.includes(type)) turnedOff = [...turnedOff, type];
-		wanted = inUse.map(({ id }) => id).filter((id) => filter.includes(id) !== (id === type));
+		// Those that don't show in the menu are turned off too, or they would filter once something gets that mark
+		saveFilter(listedTypes.map(({ id }) => id).filter((id) => filter.includes(id) !== (id === type)));
+	}
+
+	/** In the folders, whether everything of the filter shows in one list, or only what is in the open folder */
+	async function toggleEverywhere() {
+		onActivity();
+		filterProblem = '';
+		everywhereWanted = !everywhere;
+		try {
+			configStore.ps(await api.saveDeviceSettings({ favoritesFlat: everywhereWanted }));
+		} catch (err) {
+			filterProblem = `Not saved. ${(err as Error).message}`;
+		}
+		everywhereWanted = undefined;
+	}
+
+	function toggleEverything() {
+		onActivity();
+		filterProblem = '';
+		saveFilter(everything ? [] : types.map(({ id }) => id));
+	}
+
+	async function saveFilter(next: string[]) {
+		wanted = next;
 		if (savingFilter) return;
 		savingFilter = true;
 		try {
@@ -376,12 +396,16 @@
 			const current = shieldChanges;
 			const total = await api.countDeletedPhotos();
 			if (current !== shieldChanges) return;
-			if (total === undefined) countedAt = Infinity; // not signed in, until the page is loaded again
+			if (total === undefined) countedAt = Infinity; // not signed in, until the admin page was open
 			count = total ?? 0;
 		} catch (err) {
 			console.warn('Could not count the deleted media:', err);
 		}
 	}
+
+	$effect(() => {
+		if ($adminReturns) countedAt = -Infinity;
+	});
 
 	async function putBack(item: string) {
 		const answer = await api.undeletePhoto(item);
@@ -447,7 +471,6 @@
 	function toggle() {
 		if (open) return close();
 		problem = filterProblem = '';
-		turnedOff = [];
 		listOpen = false;
 		items = [];
 		text = api.searchText($searchOpen);
@@ -634,7 +657,7 @@
 			id="undo-line"
 			role="status"
 			class:in-gallery={$galleryOpen && !$viewedPhoto && !$viewedVideo}
-			style:--lift={$viewedVideo ? '4.5rem' : '0px'}
+			style:--lift="{$viewedVideo ? 4.5 : $stripLift}rem"
 			class="fixed left-1/2 z-1150 flex w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-4 rounded-lg px-4 py-1"
 			onpointerenter={onLineHover}
 			onpointerleave={onLineHover}
@@ -737,7 +760,7 @@
 			</div>
 			{#if listed}
 				<div id="found" class="overflow-y-auto overscroll-contain" style="max-height: calc({visibleHeight}px - {compact ? 4.5 : 10.5}rem)" onscroll={onActivity}>
-					<SearchList search={api.searchId(listed, amongFavorites)} onchoose={choose} onall={() => showFound(listed)} />
+					<SearchList search={api.searchId(listed)} onchoose={choose} onall={() => showFound(listed)} />
 				</div>
 			{/if}
 			{#if hasShield && $shieldProblem}<p role="alert" class="text-sm font-semibold">{$shieldProblem}</p>{/if}
@@ -763,6 +786,35 @@
 			<div>
 			<h2 class="text-lg font-semibold">Show only</h2>
 			<div class="mt-2 flex flex-col gap-2">
+				{#if types.length > 1}
+					<button
+						type="button"
+						id="everything-marked"
+						class="switch"
+						role="switch"
+						aria-checked={everything}
+						onmousedown={keepFocus}
+						onclick={toggleEverything}
+					>
+						<Icon path={mdiHeartMultiple} size="1.6rem" class="flex-none" ariaHidden />
+						<span class="flex-auto">Everything marked</span>
+						<span class="track"></span>
+					</button>
+				{/if}
+				{#if $galleryOpen && names && !$viewedPhoto && !$viewedVideo}
+					<button
+						type="button"
+						id="everywhere"
+						class="switch small"
+						role="switch"
+						aria-checked={everywhere}
+						onmousedown={keepFocus}
+						onclick={toggleEverywhere}
+					>
+						<span class="flex-auto">All {$videosOpen ? 'videos' : 'photos'}</span>
+						<span class="track"></span>
+					</button>
+				{/if}
 				{#each listedTypes as { id, name, icon } (id)}
 					<button
 						type="button"
@@ -775,20 +827,17 @@
 					>
 						<Icon path={icon} size="1.6rem" class="flex-none" ariaHidden />
 						<span class="flex-auto">{name}</span>
-						{#if !typesThere?.includes(id)}<span class="text-sm opacity-75">None here</span>{/if}
 						<span class="track"></span>
 					</button>
 				{/each}
 			</div>
 			<p id="filter-hint" role="status" class="mt-2 text-sm opacity-75">
 				{#if !names}
-					{$galleryOpen ? 'All are off, so everything you marked shows.' : 'All are off, so everything shows on this screen.'}
+					All are off, so everything shows on this screen.
 				{:else if $galleryOpen}
-					Only what is marked with these shows here, and in the slideshow.
-				{:else if noneHere}
-					{bothHere ? 'No photos or videos' : 'No photos'}{shield ? ` in the default source${bothHere ? 's' : ''}` : ''} are marked with these yet, so {$wallOpen ? 'the picture wall shows' : 'the slideshow plays'} {shield ? `everything in ${bothHere ? 'them' : 'it'}` : bothHere ? 'everything' : 'all photos'}.
+					{everywhere ? 'Shows what is marked in all folders.' : 'Shows what is marked on the open page.'} The slideshow and the picture wall use the same types.
 				{:else}
-					{bothHere ? 'The picture wall only shows photos and videos marked with these, and the slideshow only such photos.' : 'The slideshow and the picture wall only show photos marked with these.'}
+					Only what is marked with these shows here, in the folders and {$wallOpen ? 'in the slideshow' : 'on the picture wall'}.
 				{/if}
 			</p>
 			{#if filterProblem}<p role="alert" class="mt-2 text-sm font-semibold">{filterProblem}</p>{/if}
@@ -899,6 +948,17 @@
 		text-align: left;
 		cursor: pointer;
 		background: color-mix(in srgb, currentColor 14%, transparent);
+	}
+	.switch.small {
+		width: auto;
+		min-height: 2.25rem;
+		margin-left: 2.35rem;
+		padding-block: 0.2rem;
+		font-size: 0.875rem;
+	}
+	.small .track {
+		scale: 0.85;
+		transform-origin: right;
 	}
 	#shield {
 		display: grid;
