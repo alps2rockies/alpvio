@@ -12,6 +12,9 @@ export interface ViewedPhoto {
 // The photo that is open over the slideshow, which waits meanwhile
 export const viewedPhoto = writable<ViewedPhoto | undefined>(undefined);
 
+// Whether it is small between all photos of its folder at the moment
+export const folderViewOpen = writable(false);
+
 // The play button on the large photo was pressed, so it goes on to the next one by itself
 export const playingPhotos = writable(false);
 
@@ -61,8 +64,9 @@ export const videoControls = writable(false);
 // Whether the controls over the gallery show
 export const galleryBars = writable(true);
 
-// Whether the gallery shows what is marked in all folders in one list, so that the large view goes through those
-export const oneListOpen = writable(false);
+// What the page of the gallery shows, so that the large view goes through the same: what is marked on that page,
+// what is marked in all folders, or a whole folder in spite of the filter
+export const galleryAmong = writable<'marked' | 'all' | 'folder'>('marked');
 
 // The id of the search whose results the gallery shows, or empty. The large view goes through those then.
 export const searchOpen = writable('');
@@ -118,6 +122,9 @@ export const folderLineShown = writable(false);
 
 // The line at the bottom of the gallery with Undo or the progress is there
 export const undoLineShown = writable(false);
+
+// How far the film strip moves up what is at the bottom of a large photo, in rem
+export const stripLift = writable(0);
 
 // A photo that was just deleted with the trash can on its tile
 export const photoDeleted = writable<{ item: string; photo: string; count: number } | undefined>(undefined);

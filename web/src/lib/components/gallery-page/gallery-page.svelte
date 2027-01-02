@@ -33,7 +33,7 @@
 	import { holdButton } from '$lib/hooks/holdButton';
 	import { configStore } from '$lib/stores/config.store';
 	import { saveSizes, setSize, sizeOf } from '$lib/stores/folderSizes';
-	import { adminOpen, adminReturns, chosenFound, deletingMany, folderLineShown, folderQuestionOpen, folderWanted, galleryAtTop, galleryBars, galleryOpen, markChanged, markChoice, holdingShield, oneListOpen, photoDeleted, playingPhotos, removedPhotos, searchOpen, searchWanted, undoLineShown, videoPlaying, videosLeaving, videosOpen, viewedPhoto, viewedVideo, wheelTaken } from '$lib/stores/viewer.store';
+	import { adminOpen, adminReturns, chosenFound, deletingMany, folderLineShown, folderQuestionOpen, folderWanted, galleryAmong, galleryAtTop, galleryBars, galleryOpen, markChanged, markChoice, holdingShield, photoDeleted, playingPhotos, removedPhotos, searchOpen, searchWanted, undoLineShown, videoPlaying, videosLeaving, videosOpen, viewedPhoto, viewedVideo, wheelTaken } from '$lib/stores/viewer.store';
 	import { Thumbnails } from './thumbnails';
 
 	const IDLE_MS = 10 * 60000; // without any input, the slideshow goes on
@@ -67,6 +67,8 @@
 	let trail: Step[] = []; // the way to the search that it was found with
 	let loaded = $state(false);
 	let message = $state('');
+	let offer: 'all' | 'whole' | undefined = $state(); // the button below it
+	let wholeAt = ''; // the folder that shows everything in spite of the filter, until it is left
 	let request = 0;
 	let shownBy = 0; // the request for what is on screen
 	let stopped = false;
@@ -147,7 +149,7 @@
 	const photoTiles = $derived(between(layout.sections.length / 2, layout.sections.length));
 
 	async function loadKind(wanted: string, video: boolean): Promise<api.GalleryFolder> {
-		const answer = await api.getGalleryFolder(bare(wanted), video);
+		const answer = await api.getGalleryFolder(bare(wanted), video, undefined, api.isSearch(wanted) ? undefined : bare(wholeAt));
 		const named = <T extends { id: string }>(x: T) => (video === home || !x.id ? x : { ...x, id: OTHER + x.id });
 		return {
 			...answer,
@@ -193,7 +195,9 @@
 			const { answer, cut, video } = await load(wanted);
 			if (isOld()) return;
 			message = '';
+			offer = undefined;
 			leaving = false;
+			if (!answer.whole) wholeAt = '';
 			if (!answer.folders.length && !answer.photos.length) {
 				const { problem, looking } = await getProblem(wanted);
 				if (isOld()) return;
@@ -202,8 +206,9 @@
 					(api.isSearch(wanted)
 						? nothingFound(wanted, answer.filtered)
 						: answer.filtered
-							? `Nothing in here is marked as ${everything ? 'a favorite' : filter.map((x) => favoriteType(x)?.name).join(' or ')}. The filter at the top left is on.`
+							? `Nothing on this page is marked${everything ? '' : ` as ${filter.map((x) => favoriteType(x)?.name).join(' or ')}`}.`
 							: `There are no ${wordFor(video)}s here.`);
+				if (!problem && answer.filtered && !api.isSearch(wanted)) offer = answer.inMarked || $configStore.favoritesFlat ? 'whole' : 'all';
 				if (looking) retryTimer = window.setTimeout(() => show(wanted, true, from, before), RETRY_MS);
 			}
 			const top = keepPlace ? list.scrollTop : (places.get(wanted) ?? 0);
@@ -219,7 +224,7 @@
 			start = from;
 			trail = before;
 			shownBy = current;
-			$oneListOpen = !!answer.everywhere;
+			$galleryAmong = answer.everywhere ? 'all' : answer.whole ? 'folder' : 'marked';
 			if (tellNone && filter.length && !answer.filtered) say('Nothing is marked with this yet, so everything shows.');
 			tellNone = false;
 			gone = new Set();
@@ -259,8 +264,8 @@
 
 	// Folders open by going through the history, which has one entry for each folder of the path
 	function open(wanted: string) {
-		const from = $searchOpen || $oneListOpen ? wanted : start;
-		const before = $oneListOpen ? folder.path : trail;
+		const from = $searchOpen || $galleryAmong === 'all' ? wanted : start;
+		const before = $galleryAmong === 'all' ? folder.path : trail;
 		return push({ folder: wanted, start: from, trail: before }).then(() => show(wanted, false, from, before));
 	}
 
@@ -340,11 +345,26 @@
 			places.clear();
 			place(0);
 			tellNone = byFilter;
+			wholeAt = '';
 			// The list is at the top. That step shows it.
 			if (byList && listNow === 'true' && id && !viewing && !($searchOpen && byFilter)) goBackTo(1);
 			else show(id, true);
 		});
 	});
+
+	/** What is marked in all folders, like with the switch in that menu */
+	async function showEverywhere() {
+		try {
+			configStore.ps(await api.saveDeviceSettings({ favoritesFlat: true }));
+		} catch (err) {
+			say((err as Error).message);
+		}
+	}
+
+	function showWhole() {
+		wholeAt = id;
+		show(id, true);
+	}
 
 	let justMarked: ReadonlySet<string> = $state.raw(new Set());
 	let redTimer: number | undefined;
@@ -408,7 +428,7 @@
 		const current = ++goneAsked;
 		const shown = folder;
 		const all = [...shown.folders, ...shown.photos];
-		if ($oneListOpen) return void (gone = new Set(all.filter((x) => !filter.includes(x.mark)).map((x) => x.id)));
+		if (!$searchOpen) return void (gone = new Set(all.filter((x) => !filter.includes(x.mark)).map((x) => x.id)));
 		const asked = all.length > MOST_ASKED ? new Set([...gone, ...changed]) : new Set(all.map((x) => x.id));
 		try {
 			const left = await Promise.all(
@@ -1069,7 +1089,8 @@
 		const stopSteps = onStep(onHistory);
 		return () => {
 			stopped = true;
-			$oneListOpen = $galleryAtTop = false;
+			$galleryAtTop = false;
+			$galleryAmong = 'marked';
 			$searchOpen = '';
 			$chosenFound = $viewedVideo = undefined;
 			stopSteps();
@@ -1268,7 +1289,16 @@
 				</div>
 			{/each}
 		</div>
-		{#if message}<p role="status" class="absolute inset-x-6 top-1/3 text-center text-lg">{message}</p>{/if}
+		{#if message}
+			<div class="absolute inset-x-6 top-1/3 text-center text-lg">
+				<p role="status">{message}</p>
+				{#if offer}
+					<button type="button" id="show-more" class="action mt-4" onmousedown={keepFocus} onclick={offer === 'all' ? showEverywhere : showWhole}>
+						{offer === 'all' ? `All ${word}s` : 'Show whole folder'}
+					</button>
+				{/if}
+			</div>
+		{/if}
 	</div>
 	{#if swiped}
 		<div id="swipe-back" class:right={toLeft} class:full={swiped === 1} style="--swiped: {swiped}" aria-hidden="true">

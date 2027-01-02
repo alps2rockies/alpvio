@@ -11,7 +11,7 @@
 	import { watchMouse } from '$lib/hooks/mouseOver';
 	import { configStore } from '$lib/stores/config.store';
 	import { shieldPending, shieldPressed, shieldProblem } from '$lib/stores/shield.store';
-	import { adminReturns, chosenFound, deleteProblem, deletingMany, fileJobRunning, fileWanted, folderWanted, galleryOpen, menuButtonShown, photoDeleted, removedPhotos, searchOpen, searchWanted, type Found, undoLineShown, videosLeaving, videosOpen, viewedPhoto, viewedVideo, wallOpen } from '$lib/stores/viewer.store';
+	import { adminReturns, chosenFound, deleteProblem, deletingMany, fileJobRunning, fileWanted, folderWanted, galleryOpen, menuButtonShown, photoDeleted, removedPhotos, searchOpen, searchWanted, type Found, stripLift, undoLineShown, videosLeaving, videosOpen, viewedPhoto, viewedVideo, wallOpen } from '$lib/stores/viewer.store';
 	import { forgetWaiting } from '$lib/hooks/deleteVideos';
 
 	interface Props {
@@ -657,7 +657,7 @@
 			id="undo-line"
 			role="status"
 			class:in-gallery={$galleryOpen && !$viewedPhoto && !$viewedVideo}
-			style:--lift={$viewedVideo ? '4.5rem' : '0px'}
+			style:--lift="{$viewedVideo ? 4.5 : $stripLift}rem"
 			class="fixed left-1/2 z-1150 flex w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-4 rounded-lg px-4 py-1"
 			onpointerenter={onLineHover}
 			onpointerleave={onLineHover}
@@ -835,7 +835,7 @@
 				{#if !names}
 					All are off, so everything shows on this screen.
 				{:else if $galleryOpen}
-					{everywhere ? 'Shows what is marked in all folders.' : 'Shows what is marked in the open folder, and the folders with some of it inside.'} The slideshow and the picture wall use the same types.
+					{everywhere ? 'Shows what is marked in all folders.' : 'Shows what is marked on the open page.'} The slideshow and the picture wall use the same types.
 				{:else}
 					Only what is marked with these shows here, in the folders and {$wallOpen ? 'in the slideshow' : 'on the picture wall'}.
 				{/if}
