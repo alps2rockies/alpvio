@@ -1,10 +1,11 @@
+import { curve } from '$lib/curve';
 import type { Point } from '$lib/constants/swipe';
 
 /** How long a deleted photo takes to become a paper ball and land in the trash can, in ms */
-export const PAPER_MS = 900;
-const CARD_AT = 0.26; // when it has become a small card,
-const CRUMPLE_FROM = 0.2; // starts to crumple,
-const TOSS_FROM = 0.58; // and is thrown. Parts of the whole time.
+export const PAPER_MS = 1050;
+const CARD_AT = 0.22; // when it has become a small card,
+const CRUMPLE_FROM = 0.17; // starts to crumple,
+const TOSS_FROM = 0.5; // and is thrown. Parts of the whole time.
 const CELLS = 18; // the paper bends at this many places in each direction
 const MAX_SCREEN = 1600; // pixels of the canvas, so that older tablets keep up
 const MAX_COPY = 1024; // pixels of the copy of the photo
@@ -151,14 +152,17 @@ function shapeOf({ area, mouth, corners, white, turn }: Flight, done: number) {
 	const [w, h] = [area.width * sheet, area.height * sheet];
 	const { x: canX, y: rim } = mouth();
 	const from = { x: mix(area.left + area.width / 2, innerWidth / 2, card), y: mix(area.top + area.height / 2, innerHeight / 2, card) };
-	// It falls in from a little above the trash can, until nothing of it is above the rim
+	// It goes up first, then across near the top of the screen, and falls in from a little above the trash can, until nothing of it is above the rim
 	const last = Math.min(8, 0.06 * innerWidth);
-	const radius = mix(0.15 * small * (area.width + area.height), last, Math.pow(toss, 0.7));
-	const over = rim - 0.35 * (from.y - rim);
-	const t = toss * mix(0.75, 1, toss); // faster at the end
-	const back = 1 - t;
-	const x = back * back * from.x + 2 * back * t * mix(from.x, canX, 0.92) + t * t * canX;
-	const y = back * back * from.y + 2 * back * t * over + t * t * (rim + 1.2 * last);
+	const radius = mix(0.15 * small * (area.width + area.height), last, Math.sqrt(toss));
+	const over = rim - 0.07 * (from.y - rim);
+	const { x, y } = curve(
+		toss,
+		from,
+		{ x: from.x, y: over },
+		{ x: mix(from.x, canX, 0.7), y: over },
+		{ x: canX, y: rim + 1.2 * last }
+	);
 	const roll = turn * (0.35 * crumple + 5 * toss);
 	const [cos, sin] = [Math.cos(roll), Math.sin(roll)];
 	const [cosX, sinX] = [Math.cos(0.6 * roll), Math.sin(0.6 * roll)];
