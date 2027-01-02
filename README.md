@@ -419,8 +419,9 @@ Any screen with the access token can mark, and all screens share the marks.
   also in folders inside and for what you add later. The photos keep marks of their own, and their symbols don't change. Letting go early or moving your finger does nothing.
 - **Several:** [select them](#select-several), then press the symbol at the top right and choose a type or None.
 - **A whole source** can't be marked. Marks that an older version gave to one don't count anymore, but stay in `favorites.json`.
-- **Favorites** at the top right of the gallery, a heart on phones, turns **Everything marked** in the [filter menu](#filter-menu) on and off. Like there, it also goes for the slideshow and the picture wall of that screen.
-- **All photos** shows at the top of the folders while a filter is on. It lists every photo of the filter, also those inside of marked folders, up to 50,000, without the folders. Each screen remembers it.
+- **To see them,** turn on **Everything marked** or single types in the [filter menu](#filter-menu). In the photo and video folders, folders and photos then have sections of their own, and **All photos** (or **All videos**) shows there too:
+  - Off: what is marked in the open folder, and the folders with some of it inside.
+  - On: everything that is marked in all folders, in one list with up to 50,000 photos. What is inside of a marked folder isn't listed by itself, because that folder is. Each screen remembers this switch.
 
 Files keep the types that you turn off, but these don't show. A mark belongs to the name and folder of a file. Moving or renaming it outside of Alpvio
 loses the mark, but deleting and putting it back keeps it.
@@ -432,7 +433,7 @@ Before you go back to an older version, copy `favorites.json`. The first mark yo
 Turn on types in the [filter menu](#filter-menu) for one screen, or under "Show only" on the admin page. With all of them off, everything shows.
 
 - **The menu** only lists types that at least one photo has, or in the video folders, one video. On a picture wall with videos, both count. Photos inside of marked folders count, and with the shield on, only the default source does.
-  A type that is on without a match stays there with "None here" until you turn it off. The list is up to date each time you open the menu. The admin page always lists all types in use.
+  One that is on without a match is hidden and filters nothing, until something gets that mark. The list is up to date each time you open the menu. The admin page always lists all types in use.
 - **The slideshow** plays the photos of these types and those inside of folders marked with them, each once before any repeats, unless a grid has more frames. Changes show at once on that screen,
   and within a minute on others. If nothing matches, all photos play, or all of the default source with the shield on.
 - **The photo and video folders** show only what is marked with these types, what is inside of marked folders, and the folders with some of it. Their numbers count only that. What loses its mark gets
@@ -545,7 +546,7 @@ The admin page is the easiest way to change settings. They are stored in `/confi
 | `galleryNames` | `true` | Shows the names of folders and photos in the gallery |
 | `wallVideos` | `false` | Mixes the videos into the picture wall |
 | `wallMotion` | `false` | Ken Burns: the picture wall moves slowly by itself |
-| `favoritesFlat` | `false` | With a filter, lists [all its photos](#favorites) at the top of the gallery, without the folders |
+| `favoritesFlat` | `false` | With a filter, the photo and video folders list [what is marked in all folders](#favorites) |
 | `favoriteTypes` | `["favorite", "jewelry", "landscape", "transportation"]` | The one to seven [types of favorites](#favorites) in use, also `architecture`, `animals`, `events`, `food`, `macro`, `party`, `portraits`, `travel` and `shoes` (Fashion) |
 | `favoriteOrder` | `[]` | The order of the types, or the one above if empty. Types that are missing come last |
 | `favoriteFilter` | `[]` | The types that a screen [shows only](#filter-by-type), or everything if empty |

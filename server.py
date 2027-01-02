@@ -411,14 +411,24 @@ class Library:
     def visible(self, default_only):
         return [self.default] if default_only else [x for x in self.sources if x not in self.off]
 
-    def browse_flat(self, default_only, wanted):
-        """All photos of these types of favorites, also those in folders of them, or None if there are none. Shaped like a folder of the gallery."""
+    def browse_marked(self, default_only, wanted):
+        """All folders and photos that are marked with these types, or None if there are none. Shaped like a folder of the gallery.
+
+        Photos that only belong to them by their folder aren't listed, because that folder is.
+        """
         if not wanted or not self.playable_favorites(default_only, wanted):
             return None
         ids, total = self.list_favorites(default_only, wanted)
+        folders = []
         with self.lock:
-            photos = self.photo_tiles(ids, [x for x in self.visible(default_only) if self.folders_in.get(x)])
-        return {"path": [{"id": "", "name": self.TOP}], "folders": [], "photos": photos, "total": total, "filtered": True}
+            names = [x for x in self.visible(default_only) if self.folders_in.get(x)]
+            for key, address in list(self.favorites.folders.items()):
+                source, _, inside = address.partition("/")
+                if source in names and inside in self.tree(source).counts and self.favorites.types.get(key) in wanted:
+                    folders.append({**self.folder_tile(source, self.tree(source), inside, self.folders_in[source]), "where": readable(address)})
+            photos = self.photo_tiles(ids, names)
+        folders.sort(key=lambda x: (natural(x["name"]), natural(x["where"])))
+        return {"path": [{"id": "", "name": self.TOP}], "folders": folders, "photos": photos, "total": total, "filtered": True, "everywhere": True}
 
     def photo_tiles(self, ids, names):
         """These photos with their places, for a page with photos of many folders. Needs the lock."""
@@ -545,24 +555,26 @@ class Library:
         return ids[:limit]
 
     def list_favorites(self, default_only, types):
-        """The ids of the photos of these types of favorites by folder and file name, and how many there are."""
+        """The ids of the photos that are marked with these types themselves, by folder and file name, and how many there are."""
         with self.lock:
             stamp = (self.favorites.version, self.changes)
             known = self.favorite_ids.get((default_only, types))
             if known and known[0] == stamp:
                 return known[1:]
-            groups = self.group_favorites(default_only, types)
+            groups = self.group_favorites(default_only, types, False)
         result = (stamp, self.in_order(groups, FAVORITES_SHOWN), sum(map(len, groups.values())))
         with self.lock:
             self.keep(self.favorite_ids, (default_only, types), result)
         return result[1:]
 
-    def group_favorites(self, default_only, types):
-        """The photos of these types of favorites in each folder, also those inside of marked folders: {(source, path inside it): {id: file}}. Needs the lock."""
+    def group_favorites(self, default_only, types, inside_too=True):
+        """The photos of these types of favorites in each folder: {(source, path inside it): {id: file}}. Needs the lock.
+
+        With `inside_too`, also those inside of marked folders."""
         groups = {}
         whole = {x: [] for x in self.visible(default_only) if self.folders_in.get(x)}
         type_of = self.favorites.types.get
-        for key, address in self.favorites.folders.items():
+        for key, address in self.favorites.folders.items() if inside_too else ():
             source, _, inside = address.partition("/")
             if source in whole and type_of(key) in types:
                 whole[source].append(inside)
@@ -3015,7 +3027,7 @@ def make_handler(library, settings, cache, token, admin_password, config_path, d
                             limit = query.get("limit", [""])[0]  # the list in the filter menu only shows a few
                             limit = min(int(limit), FOUND_SHOWN) if limit.isdecimal() else FOUND_SHOWN
                             return self.json(shown.browse_found(folder, text, shielded, wanted, limit))
-                        flat = not folder and self.config_for(client)["favoritesFlat"] and shown.browse_flat(shielded, wanted)
+                        flat = not folder and self.config_for(client)["favoritesFlat"] and shown.browse_marked(shielded, wanted)
                         return self.json(flat or shown.browse(folder, shielded, wanted))
                     except ValueError as error:
                         return self.send(str(error).encode(), "text/plain", 404)

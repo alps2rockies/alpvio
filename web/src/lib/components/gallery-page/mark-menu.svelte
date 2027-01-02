@@ -72,8 +72,13 @@
 		border-radius: 0.5rem;
 		cursor: pointer;
 	}
-	button:hover,
 	button[aria-pressed='true'] {
 		background: color-mix(in srgb, currentColor 14%, transparent);
+	}
+	/* A touch screen would show it on the one that opens under the finger */
+	@media (hover: hover) {
+		button:hover {
+			background: color-mix(in srgb, currentColor 14%, transparent);
+		}
 	}
 </style>

@@ -55,7 +55,7 @@ export const videoControls = writable(false);
 // Whether the controls over the gallery show
 export const galleryBars = writable(true);
 
-// Whether the gallery shows all photos of its filter in one list, so that the large view goes through those
+// Whether the gallery shows what is marked in all folders in one list, so that the large view goes through those
 export const oneListOpen = writable(false);
 
 // The id of the search whose results the gallery shows, or empty. The large view goes through those then.

@@ -76,7 +76,8 @@ export interface GalleryFolder {
 	folders: GalleryItem<{ count: number; hidden: number; cover: string; source?: string; whole: boolean }>[];
 	photos: GalleryItem[];
 	filtered: boolean; // only what is marked with the types of "Show only" is listed and counted
-	total?: number; // of the photos in one list or found by a search, which can be more than are listed
+	everywhere?: boolean; // what is marked in all folders, in one list
+	total?: number; // of the photos in that list or found by a search, which can be more than are listed
 	totalFolders?: number; // the same for the folders that a search has found
 }
 
