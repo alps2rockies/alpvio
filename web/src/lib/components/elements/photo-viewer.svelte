@@ -28,7 +28,7 @@
 	import { configStore } from '$lib/stores/config.store';
 	import { authSecretStore, clientIdentifierStore, filmStripStore, playDelayStore, playKenBurnsStore, playTransitionStore } from '$lib/stores/persist.store';
 	import { shieldPending } from '$lib/stores/shield.store';
-	import { chosenFound, deleteProblem, deletingMany, fileWanted, folderQuestionOpen, folderViewOpen, galleryAmong, galleryOpen, markChanged, markChoice, namesHeld, playingPhotos, removedPhotos, rightHeldAt, searchOpen, stripLift, videoControls, videoPlace, videosLeaving, viewedPhoto, viewedVideo, wallOpen, wallPhotos, wheelTaken, type Found, type HeldOn, type ViewedPhoto } from '$lib/stores/viewer.store';
+	import { chosenFound, deleteProblem, deletingMany, fileWanted, folderQuestionOpen, folderViewOpen, galleryAmong, galleryOpen, markChanged, markChoice, namesHeld, playingPhotos, removedPhotos, rightHeldAt, searchOpen, stripLift, videoControls, videoPlace, videosLeaving, viewedPhoto, viewedVideo, wallOpen, wallPhotos, wheelTaken, type DeleteEntry, type Found, type HeldOn, type ViewedPhoto } from '$lib/stores/viewer.store';
 
 	const LONG_PRESS_MS = 500;
 	const LONG_PRESS_MOVE = 10; // in pixels. More is not a press but a swipe.
@@ -1014,8 +1014,10 @@
 		if (!photo || !at || mark === undefined || busy || invisible || questionOpen) return;
 		// Other photos are there too, and it would be for the open one
 		if (heldOn !== 'symbol' && (wholeFolder || document.elementFromPoint(at.x, at.y)?.closest('#film-strip'))) return;
-		const deletes = [{ text: 'Delete photo', action: () => void remove() }];
-		if (folderId) deletes.push({ text: 'Delete folder', action: () => void askFolder() });
+		const ofFolder = folderId ? () => void askFolder() : undefined;
+		const byFinger = heldOn === 'finger';
+		const deletes: DeleteEntry[] = [{ text: 'Delete photo', action: () => void remove(), onhold: byFinger ? ofFolder : undefined }];
+		if (ofFolder && !byFinger) deletes.push({ text: 'Delete folder', action: ofFolder });
 		endPress();
 		$markChoice = {
 			at,

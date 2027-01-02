@@ -30,25 +30,30 @@
 		close();
 	}
 
-	function remove(entry: DeleteEntry) {
+	function remove(entry: DeleteEntry, action: (() => void) | undefined = entry.action) {
 		close();
-		entry.action();
+		action?.();
 	}
 
 	let pointed: HTMLElement | undefined; // the entry that it is over
 	let restTimer: number | undefined;
+	let pointedAt = 0;
+	const NO_CLICK_MS = 500; // letting go later deletes nothing if the entry is filling for the folder, like the trash can
 
 	function point(row: HTMLElement | undefined) {
 		if (row === pointed) return;
 		window.clearTimeout(restTimer);
 		pointed?.classList.remove('pointed', 'held-down');
 		pointed = row;
+		pointedAt = performance.now();
 		row?.classList.add('pointed');
-		if (!row || !photo || row.dataset.mark === undefined) return;
+		const entry = row?.dataset.delete ? deletes[Number(row.dataset.delete)] : undefined;
+		if (!row || !photo || (entry && !entry.onhold)) return;
 		row.classList.add('held-down'); // it fills
 		restTimer = window.setTimeout(() => {
 			letGo();
-			forFolder(row.dataset.mark!);
+			if (entry) remove(entry, entry.onhold);
+			else forFolder(row.dataset.mark!);
 		}, REST_MS);
 	}
 
@@ -65,10 +70,14 @@
 		if (event.type === 'mouseup' && event.button !== (heldOn === 'picture' ? 2 : 0)) return;
 		if (event instanceof PointerEvent && !event.isPrimary) return;
 		const row = pointed;
+		const rested = performance.now() - pointedAt > NO_CLICK_MS;
 		letGo();
 		endedAt = performance.now();
 		if (event.type === 'pointercancel') return;
-		if (row?.dataset.delete) return remove(deletes[Number(row.dataset.delete)]);
+		if (row?.dataset.delete) {
+			const entry = deletes[Number(row.dataset.delete)];
+			return entry.onhold && rested ? close() : remove(entry);
+		}
 		if (row) return choose(row.dataset.mark!);
 		const { clientX: x, clientY: y } = event;
 		const onSymbol = x > at.left - NEAR && x < at.right + NEAR && y > at.top - NEAR && y < at.bottom + NEAR;
@@ -143,7 +152,8 @@
 		onchoose={choose}
 		{deletes}
 		{deletesFirst}
-		ondelete={remove}
+		ondelete={(entry) => remove(entry)}
+		onholddelete={(entry) => remove(entry, entry.onhold)}
 		onhold={photo ? forFolder : undefined}
 	/>
 </dialog>
