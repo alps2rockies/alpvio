@@ -306,8 +306,8 @@ screen says so. Of the videos, only the Default video source shows. Without one,
 | Next or previous photo of the folder, or of the favorites | Arrows at the sides, arrow keys, scroll wheel, Space for next | Swipe. Drag and keep your finger down to pass several |
 | Zoom, up to 8 times | Ctrl and scroll wheel, and without Ctrl once zoomed in, then drag | Pinch, or double tap a spot, then drag |
 | Close | X, click, right click, Escape, or four clicks of the wheel out with Ctrl | Tap beside the photo, or on it while the buttons show. Tap with two fingers, or pinch together at normal size |
-| Mark as a [favorite](#favorites) | Symbol at the top, or F, J, P, S | Symbol at the top |
-| Show the photo's folder and the one above it | "i" at the top, or I. Hold the right button to see them until you let go | "i" at the bottom right |
+| Mark as a [favorite](#favorites) | Symbol at the top, or F, J, P, S. Or hold the right button anywhere, move to a type and let go | Symbol at the top |
+| Show the photo's folder and the one above it | "i" at the top, or I. They also show while you hold the right button | "i" at the bottom right |
 | [Delete](#delete-photos-and-videos) | Trash can, or Delete | Trash can |
 
 - **Play,** in the middle, goes through the same photos and starts over at the end. Hold it for half a second to choose the transition (fade, slide,
@@ -395,6 +395,7 @@ close the video. In a browser that doesn't offer this to pages, the button is hi
 | Up, Down | Volume |
 | M | Sound off or on |
 | I, or hold the right mouse button | Name of the file |
+| Hold the right mouse button | Opens the list of [favorite](#favorites) types at the mouse. Move to one and let go |
 | Page Up, Page Down | Previous or next video |
 | Delete | [Delete the video](#delete-photos-and-videos) |
 | F, J, P, S | Mark as a [favorite](#favorites) |
@@ -414,7 +415,9 @@ Any screen with the access token can mark, and all screens share the marks.
   Fashion, if that type is in use. The same key again removes the mark.
 - **All types in a list:** hold the symbol for half a second, on an open photo or video or on a tile in the gallery. Choose a type, or None to
   remove the mark.
-- **The folder of a photo or video:** in that list, hold a type for 2 seconds. It fills with its color, and then asks whether to mark the folder as
+- **Without a second click:** hold the symbol, move to a type and let go. With a mouse, on an open photo or video, you can hold the right button anywhere on the picture
+  instead. Letting go beside the list changes nothing.
+- **The folder of a photo or video:** in that list, hold a type for 2 seconds, or rest on it while you still hold the button. It fills with its color, and then asks whether to mark the folder as
   that. Hold None, or the type that the folder already is, to remove its mark. Undo shows for 10 seconds. The folder gets one mark, which counts for everything in it,
   also in folders inside and for what you add later. The photos keep marks of their own, and their symbols don't change. Letting go early or moving your finger does nothing.
 - **Several:** [select them](#select-several), then press the symbol at the top right and choose a type or None.
