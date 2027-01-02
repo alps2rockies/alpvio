@@ -93,8 +93,13 @@ export interface MarkChoice {
 	photo?: string;
 	video: boolean;
 	onchoose: (type: string) => void;
+	/** What still holds the button or finger down: letting go on a type chooses it. Letting go at once leaves the list of the symbol open. */
+	heldOn: 'symbol' | 'picture';
 }
 export const markChoice = writable<MarkChoice | undefined>(undefined);
+
+// The right button is held here on a large photo or a video, which opens that list
+export const rightHeldAt = writable<DOMRect | undefined>(undefined);
 
 // A type was held in that list for the folder of this photo or video, which asks whether to mark it. Empty is for none.
 export const folderToMark = writable<{ photo: string; type: string; video: boolean } | undefined>(undefined);

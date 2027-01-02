@@ -27,7 +27,7 @@
 	import { gridSpeeds, gridTiming, photoTime, slideFade } from '$lib/constants/timing';
 	import { shieldPending, shieldPressed, shieldProblem } from '$lib/stores/shield.store';
 	import { gridPhotoCount } from '$lib/stores/grid.store';
-	import { colorsTried, galleryAtTop, galleryBars, galleryOpen, holdingShield, leftFullscreen, menuButtonShown, namesHeld, viewedPhoto, viewedVideo, wallSize } from '$lib/stores/viewer.store';
+	import { colorsTried, galleryAtTop, galleryBars, galleryOpen, holdingShield, leftFullscreen, menuButtonShown, namesHeld, rightHeldAt, viewedPhoto, viewedVideo, wallSize } from '$lib/stores/viewer.store';
 	import { accentColors, accentNames } from '$lib/hooks/accent';
 	import { backgroundColors, backgrounds, inGallery } from '$lib/hooks/useTheme';
 	import { currentMode } from '$lib/modes';
@@ -410,8 +410,8 @@
 	// Already here, because the filter menu keeps the key from listeners that are added after its own
 	window.addEventListener('keydown', onEscape, true);
 
-	// On a large photo or a video, a right click goes back to the slideshow or the gallery, and holding the button shows
-	// the names of its folders, or that of the video. Browsers send contextmenu when it is pressed or only when it is released.
+	// On a large photo or a video, a right click goes back to the slideshow or the gallery, and holding the button opens
+	// the list of types there and shows the names of its folders, or that of the video. Browsers send contextmenu when it is pressed or only when it is released.
 	let onPhoto = false; // where the last press of the right button was
 	let namesTimer: number | undefined;
 
@@ -422,6 +422,7 @@
 		namesTimer = window.setTimeout(() => {
 			namesTimer = undefined;
 			$namesHeld = !!$viewedPhoto || !!$viewedVideo;
+			$rightHeldAt = new DOMRect(event.clientX, event.clientY);
 		}, NAMES_AFTER_MS);
 	}
 
@@ -435,6 +436,7 @@
 		window.clearTimeout(namesTimer);
 		namesTimer = undefined;
 		$namesHeld = false;
+		$rightHeldAt = undefined;
 	}
 
 	// A long press on a touch screen sends a contextmenu event too, but opens a photo
