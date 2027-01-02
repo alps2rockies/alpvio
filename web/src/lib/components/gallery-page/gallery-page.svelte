@@ -11,8 +11,6 @@
 		mdiCheckboxBlankOutline,
 		mdiCheckboxMarked,
 		mdiFolderOutline,
-		mdiHeart,
-		mdiHeartOutline,
 		mdiImageBrokenVariant,
 		mdiInformationVariant,
 		mdiMovieOffOutline,
@@ -47,7 +45,7 @@
 	const BARS_MS = 1600; // without any movement of the mouse, the controls go away
 	const TOP_AREA = 5.5; // where the mouse shows the bar at the top, in rem
 	const LONG_PRESS_MS = 500;
-	const HEADING = 2; // above what a search has found, in rem
+	const HEADING = 2; // above the folders and photos of a search or a filter, in rem
 	const LONG_PRESS_MOVE = 10; // in pixels
 	const BARS_SCROLL = 10; // in pixels, that a finger scrolls until they go away or come back
 	const SETTLE_MS = 300; // photos that have just moved can't be deleted yet
@@ -65,7 +63,7 @@
 
 	let folder: api.GalleryFolder = $state.raw({ path: [], folders: [], photos: [], filtered: false });
 	let id = ''; // of the folder on screen, or empty for the top
-	let start = ''; // the folder that a search has found, if the way began there
+	let start = ''; // the folder that a search has found or that is marked, if the way began there
 	let trail: Step[] = []; // the way to the search that it was found with
 	let loaded = $state(false);
 	let message = $state('');
@@ -105,22 +103,25 @@
 	// The controls are over the photos. On a phone, a selection adds a second row to the bar at the top.
 	const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
 	const isNarrow = $derived(width <= 640);
-	const hasOneList = $derived(folder.filtered && folder.path.length < 2 && !$searchOpen); // the button for it shows
-	const secondRow = $derived(isNarrow && (chosenCount > 0 || hasOneList));
+	const secondRow = $derived(isNarrow && chosenCount > 0);
 	const oneButton = new MediaQuery(ONE_BUTTON);
 	const buttons = $derived((oneButton.current ? 1 : $modes.length) + 1); // at the top right, with the one of the menu
 	// The text about the cache is in the middle, unless the buttons at the right reach that far, in rem
-	const taken = $derived(0.6 + buttons * (isNarrow ? 2.6 : 3) + (isNarrow ? 2.4 : 6.6 + (hasOneList ? 6.5 : 0) + (chosenCount ? 20.8 : 0)));
+	const taken = $derived(0.6 + buttons * (isNarrow ? 2.6 : 3) + (!isNarrow && chosenCount ? 20.8 : 0));
 	const halfNotice = window.matchMedia('(hover: none) and (pointer: coarse)').matches ? 8.8 : 11.6; // half the width of that text
 	const crowded = $derived(isNarrow || width / 2 + halfNotice * rem > width - taken * rem);
 	const above = $derived(((secondRow ? 2.8 : 0) + 3.6) * rem);
 	const below = 5 * rem;
-	let flat = $state($configStore.favoritesFlat === true); // with a filter, all its photos in one list at the top, without the folders
-	const heading = $derived($searchOpen ? HEADING * rem : 0);
+	const heading = $derived($searchOpen || folder.filtered ? HEADING * rem : 0);
 	// First all folders and then all files, in the order of the lists
 	const groups = $derived.by(() => {
 		const { folders, photos } = folder;
-		if (!$searchOpen) return [folders, photos].map((x, i) => ({ title: `${i}`, count: x.length })); // without headings
+		if (!$searchOpen) {
+			return [
+				{ title: 'Folders', count: folders.length },
+				{ title: videos ? 'Videos' : 'Photos', count: photos.length }
+			];
+		}
 		const [inFolders, files] = [folders, photos].map((list) => list.filter((x) => x.video).length);
 		return [
 			{ title: 'Photo Folders', count: folders.length - inFolders },
@@ -218,7 +219,9 @@
 			start = from;
 			trail = before;
 			shownBy = current;
-			$oneListOpen = !wanted && answer.filtered && flat;
+			$oneListOpen = !!answer.everywhere;
+			if (tellNone && filter.length && !answer.filtered) say('Nothing is marked with this yet, so everything shows.');
+			tellNone = false;
 			gone = new Set();
 			$searchOpen = api.isSearch(wanted) ? wanted : '';
 			if (!keepPlace && cut.length) say(`Showing ${cut.join(' and ')}.`);
@@ -256,8 +259,8 @@
 
 	// Folders open by going through the history, which has one entry for each folder of the path
 	function open(wanted: string) {
-		const from = $searchOpen ? wanted : start;
-		const before = trail;
+		const from = $searchOpen || $oneListOpen ? wanted : start;
+		const before = $oneListOpen ? folder.path : trail;
 		return push({ folder: wanted, start: from, trail: before }).then(() => show(wanted, false, from, before));
 	}
 
@@ -324,45 +327,24 @@
 	const everything = $derived(filter.length > 0 && isEverything(filter, $configStore.favoriteTypes));
 	const filterNow = $derived(filter.join());
 	const typesNow = $derived(`${$configStore.favoriteTypes}`);
+	const listNow = $derived(`${filter.length > 0 && !!$configStore.favoritesFlat}`); // what is marked in all folders
+	let tellNone = false;
 	let before: string[] = [];
 	$effect(() => {
-		const now = [filterNow, typesNow];
-		const [byFilter, byTypes] = now.map((x, i) => !!before.length && before[i] !== x);
+		const now = [filterNow, typesNow, listNow];
+		const [byFilter, byTypes, byList] = now.map((x, i) => !!before.length && before[i] !== x);
 		before = now;
-		if (!byTypes && !byFilter) return;
+		if (!byTypes && !byFilter && !byList) return;
 		untrack(() => {
 			clearChosen();
 			places.clear();
 			place(0);
-			show(id, true).then(() => {
-				if (byFilter && filter.length && loaded && !folder.filtered) say('Nothing is marked with this yet, so everything shows.');
-			});
+			tellNone = byFilter;
+			// The list is at the top. That step shows it.
+			if (byList && listNow === 'true' && id && !viewing && !($searchOpen && byFilter)) goBackTo(1);
+			else show(id, true);
 		});
 	});
-
-	/** Everything marked, or no filter. It is the same one as in the menu at the top left. */
-	async function toggleFavorites() {
-		try {
-			const favoriteFilter = everything ? [] : typesInUse.map((x) => x.id);
-			configStore.ps(await api.saveDeviceSettings({ favoriteFilter }));
-		} catch (err) {
-			say((err as Error).message);
-		}
-	}
-
-	async function toggleFlat() {
-		flat = !flat;
-		try {
-			configStore.ps(await api.saveDeviceSettings({ favoritesFlat: flat }));
-			clearChosen();
-			place(0);
-			await show('', true);
-			showBars();
-		} catch (err) {
-			flat = !flat;
-			say((err as Error).message);
-		}
-	}
 
 	let justMarked: ReadonlySet<string> = $state.raw(new Set());
 	let redTimer: number | undefined;
@@ -426,6 +408,7 @@
 		const current = ++goneAsked;
 		const shown = folder;
 		const all = [...shown.folders, ...shown.photos];
+		if ($oneListOpen) return void (gone = new Set(all.filter((x) => !filter.includes(x.mark)).map((x) => x.id)));
 		const asked = all.length > MOST_ASKED ? new Set([...gone, ...changed]) : new Set(all.map((x) => x.id));
 		try {
 			const left = await Promise.all(
@@ -1319,35 +1302,6 @@
 				<button type="button" id="clear-chosen" class="action" onmousedown={keepFocus} onclick={clearChosen}>Clear</button>
 			</div>
 		{/if}
-		{#if hasOneList && !(isNarrow && chosen.size)}
-			<div class="flat" data-bar>
-				<button
-					type="button"
-					id="one-list"
-					class="action"
-					title="All {word}s of the filter in one list, without the folders"
-					aria-pressed={flat}
-					onmousedown={keepFocus}
-					onclick={toggleFlat}
-				>
-					All {word}s
-				</button>
-			</div>
-		{/if}
-		<button
-			type="button"
-			id="gallery-favorites"
-			class="tool labeled"
-			data-bar
-			aria-label="Show everything marked"
-			title={everything ? 'Show all folders again' : 'Show only what is marked, in the folders, the slideshow and on the picture wall'}
-			aria-pressed={everything}
-			onmousedown={keepFocus}
-			onclick={toggleFavorites}
-		>
-			<Icon path={everything ? mdiHeart : mdiHeartOutline} size="1.4rem" ariaHidden />
-			{#if !isNarrow && !(chosenCount && width <= 900)}<span>Favorites</span>{/if}
-		</button>
 	</header>
 	{#if notice || caching}
 		<p id="gallery-notice" role="status" class:for-path={crowded} style={crowded ? `right: ${taken}rem` : ''}>
@@ -1443,13 +1397,6 @@
 	.way > :global(*) {
 		pointer-events: auto;
 	}
-	.flat {
-		display: flex;
-		align-items: center;
-		gap: 0.5rem;
-		height: var(--row);
-		pointer-events: auto;
-	}
 	#swipe-back {
 		position: fixed;
 		top: 50%;
@@ -1480,24 +1427,8 @@
 	}
 	/* The text is smaller than elsewhere, and the symbols are not */
 	nav,
-	.chosen,
-	.flat,
-	.tool.labeled {
+	.chosen {
 		font-size: var(--bar-text);
-	}
-	.tool.labeled {
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		gap: 0.35rem;
-		min-width: 2.1rem;
-		width: auto;
-		margin: 0.75rem 0;
-		pointer-events: auto;
-	}
-	.tool.labeled:has(span) {
-		margin-left: 0.6rem;
-		padding: 0 0.6rem 0 0.4rem;
 	}
 	.chosen {
 		flex: none;
@@ -1776,9 +1707,6 @@
 		cursor: pointer;
 		background: color-mix(in srgb, currentColor 18%, transparent);
 	}
-	#one-list {
-		white-space: nowrap;
-	}
 	h2 {
 		position: absolute;
 		left: 0;
@@ -1787,10 +1715,6 @@
 		padding: 0 0.6rem;
 		font-size: 0.85rem;
 		opacity: 0.8;
-	}
-	#one-list[aria-pressed='true'] {
-		background: var(--primary-color);
-		color: var(--secondary-color);
 	}
 	.tile {
 		position: absolute;
@@ -1890,10 +1814,9 @@
 	.name.photo {
 		pointer-events: none;
 	}
-	/* A selection gets its own line, and so does the button for all photos. It is as wide as the screen. */
+	/* A selection gets its own line, as wide as the screen. */
 	@media (max-width: 640px) {
-		.chosen,
-		.flat {
+		.chosen {
 			flex: 0 0 calc(100% + var(--buttons) + 2.4rem);
 			order: 1;
 			justify-content: flex-end;
@@ -1906,8 +1829,7 @@
 			gap: 0.35rem;
 			font-size: 0.765rem;
 		}
-		.chosen > :global(*),
-		.flat > :global(*) {
+		.chosen > :global(*) {
 			pointer-events: auto;
 		}
 		.chosen .action {
