@@ -293,7 +293,7 @@ screen says so. Of the videos, only the Default video source shows. Without one,
 | | Mouse or keyboard | Touch |
 | --- | --- | --- |
 | **Turn it on** | Right click, the mouse's back button (not in the gallery), or Escape three times. In the gallery, Escape twice at the top of "Photo Folders" or "Video Folders" | Three quick taps in one place |
-| **Turn it off** | Hold the left and right buttons together for 3 seconds, or Ctrl, Shift and the left button | Hold two fingers still for 3 seconds |
+| **Turn it off** | Hold the button of the mouse wheel for 3 seconds, or Ctrl, Shift and the left button | Hold two fingers still for 3 seconds |
 
 - The button in the filter menu does both. A double click on the opening picture turns it on, and so does the address `/shield`.
 - The presses must come within half a second of each other. A shield flashes when it turns on, and a ring fills while you turn it off.
