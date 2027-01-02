@@ -16,11 +16,11 @@
 	import { galleryState, onStep } from '$lib/hooks/galleryHistory';
 	import { isNear, isNearTop } from '$lib/constants/near';
 	import { pickPlay, PLAY_MS, playDelays, playedMove, playFrames, playTransitions, wander, WHOLE, type PlayKind } from '$lib/constants/play';
-	import { isMouseWheel, MAC_NOTCH, RED_MS, wheelClicks, WHEEL_CLOSES, WHEEL_PAUSE_MS, WHEEL_ROW_MS } from '$lib/constants/pinch';
+	import { isMouseWheel, mouseDetector, MAC_NOTCH, RED_MS, wheelClicks, WHEEL_CLOSES, WHEEL_PAUSE_MS, WHEEL_ROW_MS } from '$lib/constants/pinch';
 	import { configStore } from '$lib/stores/config.store';
 	import { authSecretStore, clientIdentifierStore, playDelayStore, playKenBurnsStore, playTransitionStore } from '$lib/stores/persist.store';
 	import { shieldPending } from '$lib/stores/shield.store';
-	import { chosenFound, deleteProblem, fileWanted, galleryOpen, markChanged, inFavorites, namesHeld, playingPhotos, removedPhotos, searchOpen, slideshowWaits, videoControls, videoPlace, videosLeaving, viewedPhoto, viewedVideo, wallOpen, wallPhotos, wheelTaken, type Found, type ViewedPhoto } from '$lib/stores/viewer.store';
+	import { chosenFound, deleteProblem, fileWanted, galleryOpen, markChanged, inFavorites, namesHeld, playingPhotos, removedPhotos, searchOpen, videoControls, videoPlace, videosLeaving, viewedPhoto, viewedVideo, wallOpen, wallPhotos, wheelTaken, type Found, type ViewedPhoto } from '$lib/stores/viewer.store';
 
 	const LONG_PRESS_MS = 500;
 	const LONG_PRESS_MOVE = 10; // in pixels. More is not a press but a swipe.
@@ -48,8 +48,6 @@
 	const PAGE_STEP = 100; // how far a touchpad scrolls for one photo, in pixels
 	const PAGE_MS = 250; // and the shortest time between two of them
 	const MOST_PAGES = 5; // clicks of the wheel that wait for their photo
-	const TOUCHPAD_MS = 250; // without a small step, before a large one is from a mouse again
-	const SPOT_MOVE = 5; // in pixels, of the mouse while its wheel turns
 	const MAX_BORDER = 40; // between photos, in pixels
 
 	const isTouchDevice = window.matchMedia('(hover: none) and (pointer: coarse)').matches;
@@ -64,26 +62,24 @@
 		return { left: (width - w) / 2, top: (height - h) / 2, width: w, height: h };
 	});
 
-	const placeAt = (x: number, y: number, places: string) =>
+	const placeAt = (x: number, y: number) =>
 		document
 			.elementsFromPoint(x, y)
-			.map((element) => element.closest<HTMLElement>(places))
+			.map((element) => element.closest<HTMLElement>('[data-photo]'))
 			// Not one of the slideshow under the gallery
 			.find((element) => element && (!$galleryOpen || element.closest('#gallery')));
 
 	// Finds the photo at a point, also under the symbols. On a border it takes one beside it, because
-	// the pause symbol is often right on one. Single view is only for the wheel, because a click opens nothing there.
-	function photoAt(x: number, y: number, forWheel = false): ViewedPhoto | undefined {
+	// the pause symbol is often right on one.
+	function photoAt(x: number, y: number): ViewedPhoto | undefined {
 		if ($wallOpen && !$galleryOpen) return wallPhotos.at?.(x, y);
 		const d = MAX_BORDER / 2 + 1;
 		const around = [[0, 0], [-d, 0], [d, 0], [0, -d], [0, d], [-d, -d]];
-		const place = around.map(([dx, dy]) => placeAt(x + dx, y + dy, forWheel ? '[data-photo], [data-single-photo]' : '[data-photo]')).find((element) => element);
+		const place = around.map(([dx, dy]) => placeAt(x + dx, y + dy)).find((element) => element);
 		const image = place?.querySelector<HTMLImageElement>('img:not([alt=""])');
 		if (!place || !image?.naturalWidth) return;
 		const ratio = image.naturalWidth / image.naturalHeight;
-		const single = place.dataset.singlePhoto;
-		// In single view, from where its own zoom and pan have moved it, so that it doesn't jump
-		let from = (single ? image : place).getBoundingClientRect();
+		let from = place.getBoundingClientRect();
 		if (!$configStore.imageFill && !$galleryOpen) {
 			const w = Math.min(from.width, from.height * ratio);
 			const h = w / ratio;
@@ -91,7 +87,7 @@
 		}
 		const { left, top } = from;
 		return {
-			id: single ?? place.dataset.photo!,
+			id: place.dataset.photo!,
 			src: image.src,
 			ratio,
 			from: { left, top, width: from.width, height: from.height }
@@ -403,7 +399,6 @@
 	function appeared() {
 		const photo = $viewedPhoto;
 		shownAt = Infinity;
-		wheelOpened = false;
 		resetZoom();
 		requestAnimationFrame(() =>
 			requestAnimationFrame(() => {
@@ -930,7 +925,6 @@
 		gliding = handled = false;
 		zoom = 1;
 		pan = { x: 0, y: 0 };
-		spot = undefined;
 		fingers.clear();
 		startGesture();
 		original?.abort();
@@ -983,17 +977,8 @@
 		return deltaY % MAC_NOTCH === 0 ? Math.sign(deltaY) * Math.max(100, Math.abs(deltaY)) : deltaY;
 	}
 
-	// A fast swipe on a touchpad has some steps that look like those of a mouse
-	let touchpadAt = -Infinity;
-	function fromMouse(event: WheelEvent) {
-		if (event.deltaX || !isMouseWheel(event)) touchpadAt = event.timeStamp;
-		return event.timeStamp - touchpadAt > TOUCHPAD_MS;
-	}
-
-	let wheelOpened = false; // from the slideshow, which goes on at the normal size
+	const fromMouse = mouseDetector();
 	let zoomedAt = -Infinity; // when the wheel last zoomed
-	// What was under the mouse in the slideshow, at the normal size. It gets there as soon as the photo is large enough.
-	let spot: { from: Point; mouse: Point } | undefined;
 
 	// With Control it zooms, and without it too once the photo is zoomed. Pinching on a touchpad arrives with
 	// Control, in small steps.
@@ -1007,7 +992,7 @@
 			const sameTurn = mouse && event.timeStamp - zoomedAt < WHEEL_PAUSE_MS;
 			if (!(mouse && zoom > 1) && !sameTurn) return scrollPages(event);
 			if (zoom === 1 && pixels > 0) return void (zoomedAt = event.timeStamp);
-		} else if (!wheelOpened && closesByWheel(Math.abs(pixels) < 50 ? pixels * 5 : pixels)) return close();
+		} else if (closesByWheel(Math.abs(pixels) < 50 ? pixels * 5 : pixels)) return close();
 		zoomByWheel(event, pixels);
 	}
 
@@ -1017,41 +1002,9 @@
 		const value = zoom * Math.exp(Math.max(-0.4, Math.min(0.4, -pixels * (isMouse ? 0.002 : 0.01))));
 		const out = pixels > 0 && value < 1.01; // as many clicks out as in, although they don't add up exactly
 		const at = { x: event.clientX, y: event.clientY };
-		if (spot && Math.hypot(at.x - spot.mouse.x, at.y - spot.mouse.y) > SPOT_MOVE) spot = undefined;
 		if (isMouse) glide();
-		if (spot) zoomTo(out ? 1 : value, spot.from, at, { zoom: 1, x: 0, y: 0 });
-		else zoomTo(out ? 1 : value, settled(at), at);
+		zoomTo(out ? 1 : value, settled(at), at);
 		startGesture(); // the mouse button may be down
-		if (!out || !wheelOpened) return;
-		if (event.ctrlKey) catchWheel(); // it would change the layout
-		close();
-	}
-
-	// In the slideshow, the wheel opens the photo under the mouse and zooms into it
-	async function onSlideshowWheel(event: WheelEvent) {
-		const mouse = fromMouse(event);
-		if (!mouse || event.deltaY >= 0 || event.ctrlKey || event.shiftKey || $slideshowWaits || $wheelTaken) return;
-		if (!(event.target as Element | null)?.closest?.('[data-slideshow]') || inMenu(event)) return;
-		if (document.getElementById('quick-settings') || document.getElementById('filter-menu')) return;
-		const at = { x: event.clientX, y: event.clientY };
-		const photo = photoAt(at.x, at.y, true);
-		if (!photo || photo.video) return;
-		open(photo);
-		wheelOpened = true;
-		spot = { from: inBox(photo, at), mouse: at };
-		await tick(); // it is there at the normal size first, so that it glides
-		if ($viewedPhoto !== photo || !picture) return;
-		picture.getBoundingClientRect();
-		zoomByWheel(event, wheelPixels(event));
-	}
-
-	/** Where a point of a photo in the slideshow, which may be cropped there, is in the large view */
-	function inBox({ ratio, from }: ViewedPhoto, at: Point): Point {
-		const w = Math.max(from.width, from.height * ratio);
-		const x = (at.x - from.left - from.width / 2) / w;
-		const y = (at.y - from.top - from.height / 2) / (w / ratio);
-		const inside = (value: number) => Math.max(-0.5, Math.min(0.5, value));
-		return { x: width / 2 + inside(x) * box.width, y: height / 2 + inside(y) * box.height };
 	}
 
 	function wheel(node: HTMLElement) {
@@ -1113,7 +1066,6 @@
 	}
 
 	function glideTo(value: number, at: Point) {
-		spot = undefined;
 		glide();
 		zoomTo(value, settled(at), at);
 	}
@@ -1192,8 +1144,7 @@
 		} else if (zoom > 1) {
 			if (event.pointerType === 'mouse' && !dragging) (event.currentTarget as Element).setPointerCapture(event.pointerId);
 			dragging = true;
-			spot = undefined;
-			pan = limited(start.x + middle.x - start.middle.x, start.y + middle.y - start.middle.y);
+				pan = limited(start.x + middle.x - start.middle.x, start.y + middle.y - start.middle.y);
 		} else if (swipe && event.pointerType === 'touch') {
 			const x = at.x - swipe.x;
 			const sideways = Math.abs(x) > 2 * Math.abs(at.y - swipe.y);
@@ -1516,14 +1467,12 @@
 		for (const name of inputs) window.addEventListener(name, onInput, { capture: true, passive: true });
 		// Last, so that clicks that others have used don't arrive
 		window.addEventListener('click', onPhotoClick);
-		window.addEventListener('wheel', onSlideshowWheel, { passive: true });
 		const stopSteps = onStep(() => {
 			if ($viewedPhoto && ($galleryOpen || $wallOpen || $chosenFound) && !galleryState().photo) close();
 		});
 		return () => {
 			for (const name of inputs) window.removeEventListener(name, onInput, true);
 			window.removeEventListener('click', onPhotoClick);
-			window.removeEventListener('wheel', onSlideshowWheel);
 			stopSteps();
 			for (const [name, listener] of listeners) window.removeEventListener(name, listener, true);
 			stopPress();

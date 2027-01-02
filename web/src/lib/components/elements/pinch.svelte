@@ -2,7 +2,8 @@
 	import { onMount, untrack } from 'svelte';
 	import type { ClientSettingsDto } from '$lib/immichFrameApi';
 	import { holdingShield, slideshowWaits, wheelTaken } from '$lib/stores/viewer.store';
-	import { isMouseWheel, pinchTarget, stepTarget, wheelClicks } from '$lib/constants/pinch';
+	import { gridSizeTried } from '$lib/stores/grid.store';
+	import { isMouseWheel, mouseDetector, pinchTarget, stepTarget, wheelClicks } from '$lib/constants/pinch';
 
 	interface Props {
 		values: ClientSettingsDto;
@@ -50,8 +51,17 @@
 		fingers.set(event.pointerId, { x: event.clientX, y: event.clientY });
 		if (!startDistance) return;
 		target = pinchTarget(values, distance() / startDistance, window.innerWidth, window.innerHeight);
+		const [a, b] = [...fingers.values()];
+		preview(target, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 		window.clearTimeout(labelTimer);
 		label = target.text;
+	}
+
+	// The grid changes its size at once. Another layout only comes at the end, because it starts with other photos.
+	function preview({ changes }: NonNullable<typeof target>, at: { x: number; y: number }) {
+		if (values.layout !== 'grid') return;
+		if (changes?.gridSize) $gridSizeTried = { size: changes.gridSize, at };
+		else if (!changes) $gridSizeTried = undefined;
 	}
 
 	async function onUp(event: PointerEvent) {
@@ -64,21 +74,25 @@
 	}
 
 	async function apply() {
-		if (!target?.changes) return;
+		if (!target?.changes) return void ($gridSizeTried = undefined);
 		const error = await onchange(target.changes);
+		if (!startDistance && !wheelSteps) $gridSizeTried = undefined; // it is saved now, or goes back
 		if (!error) return;
 		label = error;
 		hideLabel(ERROR_MS);
 	}
 
-	// The wheel does the same with Control, one step for each notch. Up is for fewer and larger photos, as on a
-	// map. Pinching on a touchpad arrives as that too, in small steps.
+	// The wheel does the same, one step for each notch. Up is for fewer and larger photos, as on a map.
+	// Pinching on a touchpad arrives with Control, in small steps. Without it, two fingers there change the photos.
+	const fromMouse = mouseDetector();
+	const inSlideshow = (event: Event) => !!(event.target as Element | null)?.closest?.('[data-slideshow]');
 	let wheelSteps = 0;
 	let scrolled = 0; // in pixels, on a touchpad
 	let wheelTimer: number | undefined;
 
 	function onWheel(event: WheelEvent) {
-		if (!event.ctrlKey || inMenu(event) || $slideshowWaits || $wheelTaken || !event.deltaY) return;
+		const plain = fromMouse(event) && !event.shiftKey && inSlideshow(event);
+		if (!(event.ctrlKey || plain) || inMenu(event) || $slideshowWaits || $wheelTaken || !event.deltaY) return;
 		event.preventDefault(); // the browser would zoom the page
 		const now = wheelNotches(event);
 		window.clearTimeout(wheelTimer);
@@ -91,6 +105,7 @@
 			if (next.text === target.text) break; // the last one, so that turning back works at once
 			wheelSteps += Math.sign(now);
 			target = next;
+			preview(target, { x: event.clientX, y: event.clientY });
 		}
 		window.clearTimeout(labelTimer);
 		label = target.text;
@@ -115,6 +130,7 @@
 		if (!wheelSteps) return;
 		wheelSteps = 0;
 		if (!$slideshowWaits) apply();
+		else $gridSizeTried = undefined;
 	}
 
 	function onCancel(event: PointerEvent) {
@@ -124,6 +140,7 @@
 	function cancel() {
 		startDistance = 0;
 		target = undefined;
+		$gridSizeTried = undefined;
 		hideLabel(0);
 	}
 
@@ -165,6 +182,7 @@
 			window.removeEventListener('wheel', onWheel, true);
 			window.clearTimeout(labelTimer);
 			window.clearTimeout(wheelTimer);
+			$gridSizeTried = undefined;
 		};
 	});
 </script>

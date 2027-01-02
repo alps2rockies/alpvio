@@ -26,6 +26,17 @@ export const isMouseWheel = (event: WheelEvent) =>
 	(wheelUnits(event) !== 0 && wheelUnits(event) % 120 === 0 && Math.abs(event.deltaY) >= 30) ||
 	event.deltaY % MAC_NOTCH === 0;
 
+const TOUCHPAD_MS = 250; // without a small step, before a large one is from a mouse again
+
+/** Tells whether the wheel is that of a mouse. A fast swipe on a touchpad has some steps that look like it. */
+export function mouseDetector() {
+	let touchpadAt = -Infinity;
+	return (event: WheelEvent) => {
+		if (event.deltaX || !isMouseWheel(event)) touchpadAt = event.timeStamp;
+		return event.timeStamp - touchpadAt > TOUCHPAD_MS;
+	};
+}
+
 /** Of a mouse. More than 0 is down. Browsers send several as one when it turns fast. */
 export const wheelClicks = (event: WheelEvent) =>
 	Math.sign(event.deltaY) * Math.max(1, Math.round(Math.abs(wheelUnits(event)) / 120));
