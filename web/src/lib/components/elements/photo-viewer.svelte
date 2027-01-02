@@ -27,7 +27,7 @@
 	import { configStore } from '$lib/stores/config.store';
 	import { authSecretStore, clientIdentifierStore, filmStripStore, playDelayStore, playKenBurnsStore, playTransitionStore } from '$lib/stores/persist.store';
 	import { shieldPending } from '$lib/stores/shield.store';
-	import { chosenFound, deleteProblem, deletingMany, fileWanted, folderQuestionOpen, folderViewOpen, galleryOpen, markChanged, markChoice, namesHeld, oneListOpen, playingPhotos, removedPhotos, rightHeldAt, searchOpen, stripLift, videoControls, videoPlace, videosLeaving, viewedPhoto, viewedVideo, wallOpen, wallPhotos, wheelTaken, type Found, type ViewedPhoto } from '$lib/stores/viewer.store';
+	import { chosenFound, deleteProblem, deletingMany, fileWanted, folderQuestionOpen, folderViewOpen, galleryAmong, galleryOpen, markChanged, markChoice, namesHeld, playingPhotos, removedPhotos, rightHeldAt, searchOpen, stripLift, videoControls, videoPlace, videosLeaving, viewedPhoto, viewedVideo, wallOpen, wallPhotos, wheelTaken, type Found, type ViewedPhoto } from '$lib/stores/viewer.store';
 
 	const LONG_PRESS_MS = 500;
 	const LONG_PRESS_MOVE = 10; // in pixels. More is not a press but a swipe.
@@ -135,7 +135,7 @@
 	let position = $state(''); // such as 37 of 412
 
 	/** Which photos the arrows go through */
-	const among = () => $chosenFound?.search || ($galleryOpen && ($searchOpen || ($oneListOpen && 'all'))) || 'filter';
+	const among = () => $chosenFound?.search || ($galleryOpen && ($searchOpen || $galleryAmong)) || 'filter';
 	const lookAround = (id: string) => api.getPhotoAround(id, among());
 
 	let mark: string | undefined = $state(); // the type of favorite that it is or empty for none, once it is known
@@ -917,7 +917,7 @@
 			message = '';
 			endFlash();
 			const count = `${ids.length.toLocaleString()} photos`;
-			wholeFolder = { grid, start, photo, title: folder && !$oneListOpen && !$searchOpen && !$chosenFound?.search ? `${folder}, ${count}` : count };
+			wholeFolder = { grid, start, photo, title: folder && $galleryAmong !== 'all' && !$searchOpen && !$chosenFound?.search ? `${folder}, ${count}` : count };
 			$folderViewOpen = true;
 		} catch (err) {
 			if ($viewedPhoto === photo) say((err as Error).message);

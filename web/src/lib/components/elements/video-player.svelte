@@ -25,7 +25,7 @@
 	import { readable } from '$lib/hooks/readable';
 	import { galleryState, onStep } from '$lib/hooks/galleryHistory';
 	import { configStore } from '$lib/stores/config.store';
-	import { chosenFound, folderQuestionOpen, rightHeldAt, galleryOpen, leftFullscreen, markChanged, markChoice, namesHeld, oneListOpen, searchOpen, videoControls, videoPlace, videoPlaying, videosLeaving, viewedVideo, type ViewedVideo } from '$lib/stores/viewer.store';
+	import { chosenFound, folderQuestionOpen, rightHeldAt, galleryAmong, galleryOpen, leftFullscreen, markChanged, markChoice, namesHeld, searchOpen, videoControls, videoPlace, videoPlaying, videosLeaving, viewedVideo, type ViewedVideo } from '$lib/stores/viewer.store';
 
 	const CONTROLS_MS = 2500; // without any movement of the mouse, or after a tap
 	const SKIP = 5; // seconds, with the arrow keys
@@ -72,7 +72,7 @@
 		length = 0;
 		blocked = halted = false;
 		if (touch) showControls();
-		api.getPhotoAround(id, $chosenFound?.search || $searchOpen || ($oneListOpen ? 'all' : 'filter'), true).then(
+		api.getPhotoAround(id, $chosenFound?.search || $searchOpen || ($galleryOpen ? $galleryAmong : 'filter'), true).then(
 			(found) => {
 				if (isOld(id)) return;
 				around = found;
