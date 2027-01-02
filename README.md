@@ -257,8 +257,8 @@ this order. The one of the current mode is filled. The videos only have one if t
 
 ### Quick settings
 
-The menu at the top right changes the layout, timing or grid, transition, background, accent color, border size, fill, Ken Burns
-and Day / Night mode, for that screen only. The buttons beside the screen's name are Full screen (in browsers that allow it), Day / Night mode, and
+The menu at the top right changes the layout, timing or grid, transition, background, accent color, border size, fill, Ken Burns,
+2-Up (photos in the grid can take two frames) and Day / Night mode, for that screen only. The buttons beside the screen's name are Full screen (in browsers that allow it), Day / Night mode, and
 Settings, which opens the admin page. In the gallery and on the picture wall, it only has what applies there.
 
 ![The quick settings menu over a grid of photos](docs/quick-settings.jpg)
@@ -536,7 +536,7 @@ The admin page is the easiest way to change settings. They are stored in `/confi
 | `gridSize` | `5` | 1 to 22, the number of square frames along the longer side of the screen. A larger number gives more and smaller photos, up to about 288 frames |
 | `gridSpeed` | `4` | How many photos change every 10 seconds, 1 to 500 |
 | `gridShape` | `4:3` | The shape of the frames, from tall to wide: `9:16`, `2:3`, `3:4`, `4:5`, `1:1`, `5:4`, `4:3`, `3:2` or `16:9`. It doesn't affect which photos are shown |
-| `gridWideCells` | `true` | Lets a wide photo take two tall frames side by side, and a tall photo take two wide frames, one above the other. In square frames, or with `false`, every photo takes one |
+| `gridWideCells` | `true` | 2-Up: lets a wide photo take two tall frames side by side, and a tall photo take two wide frames, one above the other. In square frames, or with `false`, every photo takes one |
 
 - The numbers of frames across and down follow the window, also when a device is rotated.
 - Photos repeat if there are too few to fill the grid. Captions are off in the grid.

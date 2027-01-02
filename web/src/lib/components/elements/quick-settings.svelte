@@ -736,7 +736,7 @@
 	});
 </script>
 
-{#snippet checkbox(key: 'kenBurns' | 'imageFill' | 'wallMotion', text: string, disabled = false)}
+{#snippet checkbox(key: 'kenBurns' | 'imageFill' | 'wallMotion' | 'gridWideCells', text: string, disabled = false)}
 	<label class="flex items-center gap-3" class:opacity-50={disabled}>
 		<input
 			class="size-5"
@@ -1013,22 +1013,12 @@
 				<div class="flex flex-wrap gap-6">
 					{@render checkbox('imageFill', 'Fill')}
 					{@render checkbox('kenBurns', 'Ken Burns', !canMove(values))}
+					{#if isGrid}{@render checkbox('gridWideCells', '2-Up')}{/if}
 				</div>
 				{#if !canMove(values)}
 					<p class="mt-1 text-sm opacity-75">Ken Burns is off at grid size 17 and up</p>
 				{/if}
 			</div>
-			{#if isGrid}
-				<label class="flex items-center gap-3">
-					<input
-						class="size-5"
-						type="checkbox"
-						checked={values.gridWideCells !== false}
-						onchange={(event) => change({ gridWideCells: event.currentTarget.checked })}
-					/>
-					Photos can take two frames
-				</label>
-			{/if}
 			{/if}
 
 			<p role="status" class="text-sm font-semibold empty:hidden">{message}</p>
